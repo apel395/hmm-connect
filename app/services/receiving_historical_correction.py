@@ -451,7 +451,7 @@ def _correct(db, receipt_id, user, data):
         for field in ('supplier_document_total', 'tax_invoice_number', 'tax_invoice_date',
                       'supplier_document_url', 'shipping_fee_amount', 'admin_fee_amount',
                       'other_fee_amount', 'other_fee_description', 'shipping_fee_account_id',
-                      'admin_fee_account_id', 'other_fee_account_id'):
+                      'admin_fee_account_id', 'other_fee_account_id', 'discount_account_id'):
             setattr(invoice, field, getattr(receipt, field))
         for item in added:
             line = SupplierInvoiceLine(

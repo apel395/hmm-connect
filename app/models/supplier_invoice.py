@@ -28,6 +28,7 @@ class SupplierInvoice(Base, TimestampMixin):
     currency: Mapped[str] = mapped_column(String(3), default="IDR", nullable=False)
     subtotal: Mapped[Decimal] = mapped_column(Numeric(18,2), nullable=False)
     discount_amount: Mapped[Decimal] = mapped_column(Numeric(18,2), default=0, nullable=False)
+    discount_account_id: Mapped[int | None] = mapped_column(ForeignKey('chart_of_accounts.id'))
     tax_amount: Mapped[Decimal] = mapped_column(Numeric(18,2), default=0, nullable=False)
     withholding_tax_amount: Mapped[Decimal] = mapped_column(Numeric(18,2), default=0, nullable=False)
     supplier_document_url: Mapped[str | None] = mapped_column(Text)

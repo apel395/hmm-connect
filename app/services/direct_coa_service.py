@@ -167,10 +167,11 @@ class DirectCoaService:
         """Backward-compatible alias for the Receiving -> Invoice bridge."""
         return self.ap_suspense_account()
 
-    def purchase_discount_account(self) -> ChartOfAccount:
-        account = self.setting_account(
-            "PURCHASE_DISCOUNT_ACCOUNT",
-            "Purchase Discount",
+    def purchase_discount_account(self, account_id: int | None = None) -> ChartOfAccount:
+        account = (
+            self.account(account_id, "Purchase Discount")
+            if account_id
+            else self.setting_account("PURCHASE_DISCOUNT_ACCOUNT", "Purchase Discount")
         )
         if account is None:
             raise HTTPException(409, "Purchase Discount requires an active direct COA mapping")
@@ -256,7 +257,10 @@ class DirectCoaService:
         if Decimal(invoice.tax_amount or 0) > 0:
             check("INPUT_VAT", self.input_vat_account)
         if Decimal(getattr(invoice, "discount_amount", 0) or 0) > 0:
-            check("PURCHASE_DISCOUNT", self.purchase_discount_account)
+            check(
+                "PURCHASE_DISCOUNT",
+                lambda: self.purchase_discount_account(getattr(invoice, "discount_account_id", None)),
+            )
         if Decimal(getattr(invoice, "withholding_tax_amount", 0) or 0) > 0:
             check("WITHHOLDING_TAX", self.withholding_tax_payable_account)
 

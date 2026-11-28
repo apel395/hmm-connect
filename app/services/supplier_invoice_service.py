@@ -125,6 +125,7 @@ class SupplierInvoiceService:
             "currency": x.currency,
             "subtotal": x.subtotal,
             "discount_amount": x.discount_amount,
+            "discount_account_id": getattr(x, "discount_account_id", None),
             "tax_amount": x.tax_amount,
             "withholding_tax_amount": x.withholding_tax_amount,
             "shipping_fee_amount": getattr(x, "shipping_fee_amount", 0),
@@ -569,6 +570,7 @@ class SupplierInvoiceService:
             total_amount=invoice_total,
             balance_amount=invoice_total,
             discount_amount=Decimal(receipt.discount_amount or 0),
+            discount_account_id=getattr(receipt, "discount_account_id", None),
             withholding_tax_amount=ZERO,
             shipping_fee_amount=getattr(receipt, "shipping_fee_amount", None),
             admin_fee_amount=getattr(receipt, "admin_fee_amount", None),
@@ -800,6 +802,7 @@ class SupplierInvoiceService:
             currency=data.currency.upper(),
             subtotal=subtotal,
             discount_amount=data.discount_amount,
+            discount_account_id=data.discount_account_id,
             tax_amount=data.tax_amount,
             withholding_tax_amount=data.withholding_tax_amount,
             shipping_fee_amount=data.shipping_fee_amount,
@@ -1006,7 +1009,7 @@ class SupplierInvoiceService:
         payable_account = resolver.payable_account(invoice.supplier, invoice.location_id)
         input_vat_account = resolver.input_vat_account() if Decimal(invoice.tax_amount or 0) > ZERO else None
         discount_account = (
-            resolver.purchase_discount_account()
+            resolver.purchase_discount_account(getattr(invoice, "discount_account_id", None))
             if Decimal(invoice.discount_amount or 0) > ZERO
             else None
         )

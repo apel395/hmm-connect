@@ -56,6 +56,7 @@ class SupplierInvoiceInput(BaseModel):
     location_id: int | None = None
     currency: str = Field(default="IDR", min_length=3, max_length=3)
     discount_amount: Decimal = Field(default=Decimal("0"), ge=0)
+    discount_account_id: int | None = None
     tax_amount: Decimal = Field(default=Decimal("0"), ge=0)
     withholding_tax_amount: Decimal = Field(default=Decimal("0"), ge=0)
     supplier_document_url: str | None = None

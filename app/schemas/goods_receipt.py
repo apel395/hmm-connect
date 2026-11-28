@@ -46,6 +46,7 @@ class GoodsReceiptCreate(BaseModel):
     tax_invoice_date: date | None = None
     supplier_document_url: str | None = Field(default=None, max_length=2000)
     discount_amount: Decimal = Field(default=Decimal('0'), ge=0)
+    discount_account_id: int | None = None
     shipping_fee_amount: Decimal = Field(default=Decimal('0'), ge=0)
     admin_fee_amount: Decimal = Field(default=Decimal('0'), ge=0)
     other_fee_amount: Decimal = Field(default=Decimal('0'), ge=0)
@@ -150,6 +151,7 @@ class HistoricalReceiptCorrection(BaseModel):
     tax_invoice_date: date | None = None
     supplier_document_url: str | None = Field(default=None, max_length=2000)
     discount_amount: Decimal | None = Field(default=None, ge=0)
+    discount_account_id: int | None = None
     shipping_fee_amount: Decimal | None = Field(default=None, ge=0)
     admin_fee_amount: Decimal | None = Field(default=None, ge=0)
     other_fee_amount: Decimal | None = Field(default=None, ge=0)
@@ -212,6 +214,7 @@ class GoodsReceiptUpdate(BaseModel):
     tax_invoice_date: date | None = None
     supplier_document_url: str | None = Field(default=None, max_length=2000)
     discount_amount: Decimal = Field(default=Decimal('0'), ge=0)
+    discount_account_id: int | None = None
     shipping_fee_amount: Decimal = Field(default=Decimal('0'), ge=0)
     admin_fee_amount: Decimal = Field(default=Decimal('0'), ge=0)
     other_fee_amount: Decimal = Field(default=Decimal('0'), ge=0)

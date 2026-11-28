@@ -35,7 +35,7 @@ MONEY = Decimal("0.01")
 STOCK_CUTOFF = date(2026, 1, 1)
 
 
-RECEIVING_BILLING_FIELDS = ('supplier_document_total', 'supplier_invoice_number', 'supplier_invoice_date', 'supplier_invoice_due_date', 'tax_invoice_number', 'tax_invoice_date', 'supplier_document_url', 'discount_amount', 'shipping_fee_amount', 'admin_fee_amount', 'other_fee_amount', 'other_fee_description', 'shipping_fee_account_id', 'admin_fee_account_id', 'other_fee_account_id')
+RECEIVING_BILLING_FIELDS = ('supplier_document_total', 'supplier_invoice_number', 'supplier_invoice_date', 'supplier_invoice_due_date', 'tax_invoice_number', 'tax_invoice_date', 'supplier_document_url', 'discount_amount', 'discount_account_id', 'shipping_fee_amount', 'admin_fee_amount', 'other_fee_amount', 'other_fee_description', 'shipping_fee_account_id', 'admin_fee_account_id', 'other_fee_account_id')
 
 
 class GoodsReceiptService:
@@ -429,6 +429,7 @@ class GoodsReceiptService:
             tax_invoice_date=getattr(data, "tax_invoice_date", None),
             supplier_document_url=getattr(data, "supplier_document_url", None),
             discount_amount=getattr(data, "discount_amount", None),
+            discount_account_id=getattr(data, "discount_account_id", None),
             shipping_fee_amount=getattr(data, "shipping_fee_amount", None),
             admin_fee_amount=getattr(data, "admin_fee_amount", None),
             other_fee_amount=getattr(data, "other_fee_amount", None),

@@ -35,6 +35,7 @@ class GoodsReceipt(Base):
     tax_invoice_date: Mapped[date | None] = mapped_column(Date)
     supplier_document_url: Mapped[str | None] = mapped_column(Text)
     discount_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    discount_account_id: Mapped[int | None] = mapped_column(ForeignKey('chart_of_accounts.id'))
     shipping_fee_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
     admin_fee_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
     other_fee_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
