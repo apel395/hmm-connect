@@ -246,7 +246,9 @@ class GoodsReceiptService:
                 if name == "other" and not (getattr(receipt, "other_fee_description", None) or "").strip():
                     raise HTTPException(422, "Describe the other supplier charge")
         fees = sum((Decimal(getattr(receipt, f"{k}_fee_amount", 0) or 0) for k in ("shipping", "admin", "other")), ZERO)
-        receipt.total_amount = (receipt.subtotal + receipt.tax_amount - discount + fees).quantize(MONEY, rounding=ROUND_HALF_UP)
+        # Receiving records the gross goods value plus supplier charges. The
+        # discount is applied only when the supplier invoice/AP is recognized.
+        receipt.total_amount = (receipt.subtotal + receipt.tax_amount + fees).quantize(MONEY, rounding=ROUND_HALF_UP)
         if receipt.total_amount <= 0:
             raise HTTPException(422, "Total supplier invoice must be greater than zero")
 

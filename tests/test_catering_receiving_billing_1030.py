@@ -63,6 +63,7 @@ def test_complete_receiving_documents_auto_verify_invoice_and_charge_once(stock_
     )
     assert invoice.supplier_invoice_number == "VENDOR-CAT-1030"
     assert invoice.total_amount == invoice.subtotal + invoice.tax_amount - 1 + 3 + 2 + 1
+    assert posted.total_amount == posted.subtotal + posted.tax_amount + 3 + 2 + 1
     journal = db.query(JournalEntry).filter_by(reference_type="SUPPLIER_INVOICE",reference_id=invoice.id).one()
     assert journal.status == "DRAFT"
     assert sum(Decimal(x.debit or 0) for x in journal.lines) == sum(Decimal(x.credit or 0) for x in journal.lines)
@@ -138,9 +139,9 @@ def test_tax_snapshot_flush_preserves_supplier_fee_total(stock_db):
     receipt.shipping_fee_amount = Decimal("3.00")
     receipt.shipping_fee_account_id = expense.id
     GoodsReceiptService._recalculate_totals(receipt, db)
-    assert receipt.total_amount == Decimal("22.00")
+    assert receipt.total_amount == Decimal("23.00")
     db.flush()
-    assert receipt.total_amount == Decimal("22.00"), "Tax snapshot flush must preserve supplier adjustments"
+    assert receipt.total_amount == Decimal("23.00"), "Tax snapshot flush must preserve supplier adjustments"
 
 
 def test_closed_invoice_period_leaves_supplier_draft_without_blocking_receipt(stock_db):

@@ -84,6 +84,9 @@ def test_receiving_discount_account_falls_back_to_global_setting(stock_db):
 
     invoice, journal = _complete_discount_receipt(data, global_account_id)
     assert invoice.discount_account_id == global_account_id
+    receipt = invoice.goods_receipt
+    assert receipt.total_amount == receipt.subtotal + receipt.tax_amount
+    assert invoice.total_amount == receipt.total_amount - Decimal("1.00")
     assert any(
         line.account_id == global_account_id and Decimal(line.credit or 0) == Decimal("1.00")
         for line in journal.lines

@@ -499,6 +499,16 @@ class SupplierInvoiceService:
             for line in invoice.lines
         )
 
+    @staticmethod
+    def receipt_invoice_total(receipt: GoodsReceipt) -> Decimal:
+        """Supplier invoice total, independent of the gross receiving total."""
+        fees = sum((money(getattr(receipt, f"{kind}_fee_amount", 0))
+                    for kind in ("shipping", "admin", "other")), ZERO)
+        return money(
+            Decimal(receipt.subtotal or 0) + Decimal(receipt.tax_amount or 0)
+            - Decimal(receipt.discount_amount or 0) + fees
+        )
+
     def prepare_receipt_draft(self, receipt: GoodsReceipt, user) -> SupplierInvoice:
         """Prepare one non-payable invoice in the same transaction as RR posting.
 
@@ -536,14 +546,9 @@ class SupplierInvoiceService:
         if not supplier_id:
             raise HTTPException(409, "Receiving has no supplier for invoice preparation")
         invoice_date = receipt.received_at.astimezone(ZoneInfo("Asia/Jakarta")).date() if receipt.received_at.tzinfo else receipt.received_at.date()
-        # Do not rely on an earlier cached receipt total: compose from the
-        # accepted goods and the recorded supplier invoice adjustments once.
-        invoice_total = (
-            Decimal(receipt.subtotal or 0) + Decimal(receipt.tax_amount or 0)
-            - Decimal(receipt.discount_amount or 0)
-            + sum((Decimal(getattr(receipt, f"{kind}_fee_amount", 0) or 0)
-                   for kind in ("shipping", "admin", "other")), ZERO)
-        )
+        # Do not rely on the cached receiving total: the discount is an
+        # invoice/AP adjustment, not part of what Receiving counts.
+        invoice_total = self.receipt_invoice_total(receipt)
         if invoice_total <= ZERO:
             raise HTTPException(409, "Supplier invoice must have a positive total")
         invoice_number = (receipt.supplier_invoice_number or "").strip()
@@ -623,7 +628,7 @@ class SupplierInvoiceService:
             line.tax_amount = item.tax_amount
         invoice.subtotal = receipt.subtotal
         invoice.tax_amount = receipt.tax_amount
-        invoice.total_amount = receipt.total_amount
+        invoice.total_amount = self.receipt_invoice_total(receipt)
         sync_invoice_balance(invoice)
         record_audit(self.db, user, "SUPPLIER_INVOICE_AUTO_DRAFT_SYNCED", "SUPPLIER_INVOICE",
                      f"Updated provisional amounts in {invoice.internal_invoice_number} from {receipt.receipt_number}",

@@ -150,13 +150,11 @@ def _sync_purchasing_tax_snapshots(session, _flush_context, _instances):
                 header.subtotal = sum((Decimal(i.replacement_line_value) if i.replacement_line_value is not None else (Decimal(i.quantity or 0) * Decimal(i.unit_cost or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) for i in header.items), ZERO)
             header.tax_amount = sum((Decimal(i.tax_amount or 0) for i in header.items), ZERO)
             # Keep the model's flush-time tax snapshot authoritative without
-            # discarding supplier document charges captured at receiving.
+            # discarding supplier document charges captured at receiving. The
+            # discount is recorded here but applied only at invoice/AP posting.
             fees = sum((Decimal(getattr(header, f"{kind}_fee_amount", 0) or 0)
                         for kind in ("shipping", "admin", "other")), ZERO)
-            header.total_amount = (
-                header.subtotal + header.tax_amount
-                - Decimal(getattr(header, "discount_amount", 0) or 0) + fees
-            )
+            header.total_amount = header.subtotal + header.tax_amount + fees
         elif isinstance(header, SupplierInvoice):
             header.subtotal = sum((Decimal(i.quantity or 0) * Decimal(i.unit_price or 0) for i in header.lines), ZERO)
             # Historical imports can carry authoritative invoice-level PPN from
