@@ -39,8 +39,10 @@ export const receivingBillingPayload = (billing: ReceivingBilling): Partial<Rece
   };
 };
 
+// Receiving stays at gross goods value plus supplier charges. Discount belongs
+// to the supplier invoice/AP stage, so it must not reduce the receiving total.
 export const billingTotal = (subtotal: number, tax: number, b: ReceivingBilling) =>
-  subtotal + tax - b.discount_amount + b.shipping_fee_amount + b.admin_fee_amount + b.other_fee_amount;
+  subtotal + tax + b.shipping_fee_amount + b.admin_fee_amount + b.other_fee_amount;
 export const validateReceivingBilling = (b: ReceivingBilling, subtotal: number): string | null => {
   if (b.discount_amount < 0 || b.discount_amount > subtotal) return "Discount must not exceed the received goods subtotal.";
   if (["shipping_fee_amount", "admin_fee_amount", "other_fee_amount"].some(key => Number(b[key as keyof ReceivingBilling]) < 0)) return "Supplier charges cannot be negative.";
