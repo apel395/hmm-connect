@@ -54,7 +54,7 @@ Create a GitHub environment named `production` and configure:
 
 ### Secret
 
-- `AWS_LAMBDA_DEPLOY_ROLE_ARN`: IAM role assumed by GitHub Actions through OIDC
+- `AWS_LAMBDA_DEPLOY_ROLE_ARN`: IAM role assumed by GitHub Actions through OIDC. This role must also be allowed to call `lambda:GetFunctionConfiguration` and `lambda:UpdateFunctionConfiguration` on the deployed function so the workflow can sync `DEMO_USERNAMES`; see `infra/aws/github-deploy-lambda-config-policy.json`.
 
 ### Variables
 
