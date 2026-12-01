@@ -128,8 +128,8 @@ jobs:
           FUNCTION="${{ vars.AWS_LAMBDA_FUNCTION_NAME }}"
           DEMO_USERNAMES="$(tr -d '\r\n' < config/demo_usernames.txt)"
           CURRENT_ENV="$(aws lambda get-function-configuration --function-name "$FUNCTION" --query Environment.Variables --output json)"
-          UPDATED_ENV="$(jq --arg demo "$DEMO_USERNAMES" '. + {DEMO_USERNAMES: $demo}' <<<"$CURRENT_ENV")"
-          aws lambda update-function-configuration --function-name "$FUNCTION" --environment "Variables=$UPDATED_ENV" >/dev/null
+          UPDATED_ENV="$(jq -c --arg demo "$DEMO_USERNAMES" '{Variables: (. + {DEMO_USERNAMES: $demo})}' <<<"$CURRENT_ENV")"
+          aws lambda update-function-configuration --function-name "$FUNCTION" --environment "$UPDATED_ENV" >/dev/null
           aws lambda wait function-updated-v2 --function-name "$FUNCTION"
           echo "Lambda DEMO_USERNAMES synced from config/demo_usernames.txt"
 
