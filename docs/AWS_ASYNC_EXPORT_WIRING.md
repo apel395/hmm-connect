@@ -76,7 +76,7 @@ EXPORT_S3_PREFIX=exports
 EXPORT_TMP_DIR=/tmp/hmm-connect-exports
 DATABASE_URL=<existing-postgresql-url>
 DEMO_DATABASE_URL=<separate-demo-postgresql-url>
-DEMO_USERNAMES=<exact-demo-login-username>
+DEMO_USERNAMES=<comma-separated-exact-lower-case-usernames-from-config/demo_usernames.txt>
 SECRET_KEY=<existing-backend-secret>
 ```
 

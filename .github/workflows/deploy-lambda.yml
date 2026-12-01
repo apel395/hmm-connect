@@ -9,6 +9,7 @@ on:
       - "alembic/versions/**"
       - "scripts/validate_migration_chain.py"
       - "scripts/validate_lambda_dependencies.py"
+      - "config/demo_usernames.txt"
       - "lambda_handler.py"
       - "requirements-api.txt"
       - ".github/workflows/deploy-lambda.yml"
@@ -47,6 +48,19 @@ jobs:
             echo "Worker-only dependencies must not be packaged in Lambda."
             exit 1
           fi
+
+      - name: Validate demo username allowlist
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          raw = Path("config/demo_usernames.txt").read_text(encoding="utf-8")
+          names = [item.strip() for item in raw.replace("\n", ",").split(",") if item.strip()]
+          assert len(names) == 20, f"expected 20 demo usernames, got {len(names)}"
+          assert len(set(names)) == 20, "demo usernames must be unique"
+          assert all(name == name.lower() for name in names), "demo usernames must be lower-case"
+          print(f"demo_usernames={len(names)}")
+          PY
 
       - name: Validate async export deployment variables
         env:
@@ -108,6 +122,17 @@ jobs:
           aws lambda update-function-code --function-name "${{ vars.AWS_LAMBDA_FUNCTION_NAME }}" --zip-file fileb://hmm-connect-lambda.zip
           aws lambda wait function-updated-v2 --function-name "${{ vars.AWS_LAMBDA_FUNCTION_NAME }}"
 
+      - name: Sync Lambda demo username allowlist
+        run: |
+          set -euo pipefail
+          FUNCTION="${{ vars.AWS_LAMBDA_FUNCTION_NAME }}"
+          DEMO_USERNAMES="$(tr -d '\r\n' < config/demo_usernames.txt)"
+          CURRENT_ENV="$(aws lambda get-function-configuration --function-name "$FUNCTION" --query Environment.Variables --output json)"
+          UPDATED_ENV="$(jq --arg demo "$DEMO_USERNAMES" '. + {DEMO_USERNAMES: $demo}' <<<"$CURRENT_ENV")"
+          aws lambda update-function-configuration --function-name "$FUNCTION" --environment "Variables=$UPDATED_ENV" >/dev/null
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION"
+          echo "Lambda DEMO_USERNAMES synced from config/demo_usernames.txt"
+
       - name: Verify deployed function
         run: |
           set -euo pipefail
@@ -118,7 +143,8 @@ jobs:
           test "$(echo "$CONFIG" | jq -r '.LastUpdateStatus')" = "Successful"
           test -n "$(echo "$CONFIG" | jq -r '.ExportInstance // empty')"
           test -n "$(echo "$CONFIG" | jq -r '.ExportBucket // empty')"
-          test -n "$(echo "$CONFIG" | jq -r '.DemoUser // empty')"
+          EXPECTED_DEMO_USERS="$(tr -d '\r\n' < config/demo_usernames.txt)"
+          test "$(echo "$CONFIG" | jq -r '.DemoUser // empty')" = "$EXPECTED_DEMO_USERS"
           test "$(echo "$CONFIG" | jq -r '.DemoDbConfigured')" = "true"
 
       - name: Smoke test health endpoint

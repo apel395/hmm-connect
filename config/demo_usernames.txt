@@ -1,0 +1,1 @@
+demo,demo.admin,demo.finance,demo.ap,demo.purchasing,demo.ho-purchasing,demo.warehouse,demo.store,demo.chef,demo.gm,demo.pmboss,demo.department,demo.auditor,demo.viewer,demo.batam,demo.pekanbaru,demo.duri,demo.zamped,demo.rumin,demo.hotel

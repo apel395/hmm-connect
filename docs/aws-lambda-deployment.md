@@ -15,21 +15,38 @@ The normal FastAPI API is deployed as a ZIP package to AWS Lambda. Database migr
 
 ## Demo database routing
 
-The public URL does not change. Configure `DEMO_DATABASE_URL` with the separate demo DB URL and `DEMO_USERNAMES` with the exact demo username(s), for example `demo`. At `POST /api/v1/auth/login`, an exact allowlisted username authenticates against the demo DB and receives a signed `db=demo` claim. Every subsequent request uses that claim to select the database; all other accounts use the primary DB.
+The public URL does not change. Configure `DEMO_DATABASE_URL` with the separate demo DB URL and `DEMO_USERNAMES` with the exact lower-case usernames from `config/demo_usernames.txt`. At `POST /api/v1/auth/login`, an exact allowlisted username authenticates against the demo DB and receives a signed `db=demo` claim. Every subsequent request uses that claim to select the database; all other accounts use the primary DB. The deploy workflow syncs this allowlist to the Lambda environment and verifies it after deployment.
 
 Never point `DEMO_DATABASE_URL` at `DATABASE_URL`. If a demo username is configured but its database URL is missing, demo login fails closed with HTTP 503 instead of falling back to production data.
 
-Create or rotate the demo account only on EC2, after confirming the demo DB is migrated:
+The 20 training accounts are:
+
+`demo`, `demo.admin`, `demo.finance`, `demo.ap`, `demo.purchasing`, `demo.ho-purchasing`, `demo.warehouse`, `demo.store`, `demo.chef`, `demo.gm`, `demo.pmboss`, `demo.department`, `demo.auditor`, `demo.viewer`, `demo.batam`, `demo.pekanbaru`, `demo.duri`, `demo.zamped`, `demo.rumin`, `demo.hotel`.
+
+They share one demo-only password. Choose and distribute it with the training group; the preparation script defaults to `Demo2026!` and accepts `--password` or `DEMO_TRAINING_PASSWORD`.
+
+## Preparing the catering training demo
+
+Run this only on the EC2 administration host after confirming the demo DB is migrated. Take a backup first because the command resets every demo table:
 
 ```bash
 source .venv/bin/activate
 export DEMO_DATABASE_URL='postgresql://.../erp_demo'
-export DEMO_USERNAMES='demo'
-export DEMO_PASSWORD='<strong-password>'
+export DEMO_USERNAMES="$(tr -d '\r\n' < config/demo_usernames.txt)"
+export DEMO_TRAINING_PASSWORD='Demo2026!'
+pg_dump "$DEMO_DATABASE_URL" -Fc -f "/tmp/erp_demo_$(date +%Y%m%d%H%M%S).dump"
+python scripts/prepare_catering_demo.py --confirm-demo-reset
+```
+
+The script refuses to run when `DEMO_DATABASE_URL` is missing or names the primary database, when the Alembic heads differ, or when `DEMO_USERNAMES` does not exactly match the checked-in allowlist. It copies a read-only snapshot of primary master data into the demo DB, then adds demo-only users, catering billing defaults, a Hotel F&B outlet with POS checkout settings and tables, catering invoices, a posted Hotel POS sale, and purchasing/AP/GL documents. Primary data is never written.
+
+For a single-account rotation without resetting the workspace, use the older guarded helper:
+
+```bash
 python -m scripts.seed_demo_account --username demo --confirm-demo-database
 ```
 
-The script refuses a target database with the same name as the primary DB and clears any active demo session when rotating the password. Short demo-only passwords require the additional `--allow-weak-password` flag; never apply that flag to primary accounts.
+That helper refuses a target database with the same name as the primary DB and clears any active demo session when rotating the password. Short demo-only passwords require `--allow-weak-password`; never apply that flag to primary accounts.
 
 ## GitHub environment configuration
 
