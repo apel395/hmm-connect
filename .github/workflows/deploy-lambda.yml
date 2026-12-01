@@ -128,8 +128,20 @@ jobs:
           FUNCTION="${{ vars.AWS_LAMBDA_FUNCTION_NAME }}"
           DEMO_USERNAMES="$(tr -d '\r\n' < config/demo_usernames.txt)"
           CURRENT_ENV="$(aws lambda get-function-configuration --function-name "$FUNCTION" --query Environment.Variables --output json)"
-          UPDATED_ENV="$(jq -c --arg demo "$DEMO_USERNAMES" '{Variables: (. + {DEMO_USERNAMES: $demo})}' <<<"$CURRENT_ENV")"
-          aws lambda update-function-configuration --function-name "$FUNCTION" --environment "$UPDATED_ENV" >/dev/null
+          if [ "$CURRENT_ENV" = "null" ]; then CURRENT_ENV='{}'; fi
+          MERGED_ENV="$(jq -c --arg demo "$DEMO_USERNAMES" '. + {DEMO_USERNAMES: $demo}' <<<"$CURRENT_ENV")"
+          jq -n --argjson vars "$MERGED_ENV" '{Variables: $vars}' > lambda-env.json
+          set +e
+          aws lambda update-function-configuration \
+            --function-name "$FUNCTION" \
+            --environment file://lambda-env.json >/dev/null 2>lambda-env-update.err
+          UPDATE_STATUS=$?
+          set -e
+          if [ "$UPDATE_STATUS" -ne 0 ]; then
+            echo "::error::Lambda allowlist update failed: $(tr '\n' ' ' < lambda-env-update.err)"
+            exit "$UPDATE_STATUS"
+          fi
+          rm -f lambda-env.json lambda-env-update.err
           aws lambda wait function-updated-v2 --function-name "$FUNCTION"
           echo "Lambda DEMO_USERNAMES synced from config/demo_usernames.txt"
 
