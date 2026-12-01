@@ -23,7 +23,7 @@ The 20 training accounts are:
 
 `demo`, `demo.admin`, `demo.finance`, `demo.ap`, `demo.purchasing`, `demo.ho-purchasing`, `demo.warehouse`, `demo.store`, `demo.chef`, `demo.gm`, `demo.pmboss`, `demo.department`, `demo.auditor`, `demo.viewer`, `demo.batam`, `demo.pekanbaru`, `demo.duri`, `demo.zamped`, `demo.rumin`, `demo.hotel`.
 
-They share one demo-only password. Choose and distribute it with the training group; the preparation script defaults to `Demo2026!` and accepts `--password` or `DEMO_TRAINING_PASSWORD`.
+They share one demo-only password. Choose and distribute it with the training group; the preparation script defaults to `12345` and accepts `--password` or `DEMO_TRAINING_PASSWORD`.
 
 ## Preparing the catering training demo
 
@@ -33,7 +33,7 @@ Run this only on the EC2 administration host after confirming the demo DB is mig
 source .venv/bin/activate
 export DEMO_DATABASE_URL='postgresql://.../erp_demo'
 export DEMO_USERNAMES="$(tr -d '\r\n' < config/demo_usernames.txt)"
-export DEMO_TRAINING_PASSWORD='Demo2026!'
+export DEMO_TRAINING_PASSWORD='12345'
 pg_dump "$DEMO_DATABASE_URL" -Fc -f "/tmp/erp_demo_$(date +%Y%m%d%H%M%S).dump"
 python scripts/prepare_catering_demo.py --confirm-demo-reset
 ```

@@ -1265,8 +1265,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--password",
-        default=os.getenv("DEMO_TRAINING_PASSWORD", "Demo2026!"),
-        help="password applied to all demo accounts (default: Demo2026!)",
+        default=os.getenv("DEMO_TRAINING_PASSWORD", "12345"),
+        help="password applied to all demo accounts (default: 12345)",
     )
     args = parser.parse_args()
     if not args.confirm_demo_reset:
