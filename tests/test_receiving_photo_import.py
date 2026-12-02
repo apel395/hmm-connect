@@ -1,0 +1,141 @@
+import json
+from datetime import date
+from decimal import Decimal
+from io import BytesIO
+from uuid import UUID
+
+import httpx
+import pytest
+from fastapi import HTTPException, UploadFile
+
+from app.api.v1 import receiving_photo_imports as api
+from app.models.document_attachment import DocumentAttachment
+from app.models.fiscal_period import FiscalPeriod
+from app.models.goods_receipt import GoodsReceipt
+from app.models.stock_movement import StockMovement
+from app.models.supplier_invoice import SupplierInvoice
+from app.schemas.receiving_photo_import import SaveReceivingPhotoImport
+from app.scripts import receiving_photo_worker as worker
+from app.services.file_storage import LocalFileStorage
+from app.services.goods_receipt_service import GoodsReceiptService
+from test_receiving_line_destinations import setup_receiving
+from test_stock_opname_functional import stock_db
+
+
+@pytest.fixture
+def photo_import(stock_db, monkeypatch, tmp_path):
+    db, warehouse, user, products, _, _, supplier = setup_receiving(stock_db)
+    monkeypatch.setattr(api.settings, "RECEIVING_PHOTO_IMPORT_ENABLED", True)
+    monkeypatch.setattr(api.settings, "S3_BUCKET", "test-only")
+    storage = LocalFileStorage(tmp_path)
+    monkeypatch.setattr(api, "get_document_storage", lambda: storage)
+    for month, end in [(2, 28), (3, 31)]:
+        db.add(FiscalPeriod(fiscal_year=2026, fiscal_month=month, period_name=f"Test {month}",
+                            start_date=date(2026, month, 1), end_date=date(2026, month, end),
+                            is_open=True, is_closed=False, allow_backdated_entries=True))
+    monkeypatch.setattr("app.services.fiscal_period_service.FiscalPeriodService.business_today",
+                        lambda: date(2026, 5, 1))
+    db.commit()
+    photos = [
+        UploadFile(BytesIO(b"\xff\xd8\xffheader"), filename="header.jpg", headers={"content-type": "image/jpeg"}),
+        UploadFile(BytesIO(b"\xff\xd8\xffcontinuation"), filename="continuation.jpg", headers={"content-type": "image/jpeg"}),
+    ]
+    started = api.upload_receiving_photos(photos, db, user)
+    assert started["status"] == "QUEUED"
+    job_id = UUID(started["id"])
+    assert api.get_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
+    job = api.owned_job(db, job_id, user)
+    job.status = "READY"
+    db.commit()
+
+    payload = {
+        "supplier_id": supplier.id, "business_unit_id": user.default_business_unit_id,
+        "location_id": user.location_id, "department_id": user.default_department_id,
+        "warehouse_id": warehouse.id, "invoice_number": "062-INV-BPS-II-2026",
+        "invoice_date": "2026-02-26", "invoice_total": "150000.00",
+        "deliveries": [
+            {"date": day, "items": [{"product_id": products[0].id, "quantity": "5", "unit_cost": "15000"}]}
+            for day in ["2026-02-26", "2026-03-02"]
+        ],
+    }
+    return db, user, job_id, payload
+
+
+def test_two_delivery_dates_keep_evidence_and_retry_is_idempotent(photo_import):
+    db, user, job_id, payload = photo_import
+    reviewed = SaveReceivingPhotoImport.model_validate(payload)
+    saved = api.save_receiving_photo_drafts(job_id, reviewed, db, user)
+    assert saved["status"] == "SAVED"
+    assert api.save_receiving_photo_drafts(job_id, reviewed, db, user) == saved
+    receipts = [db.get(GoodsReceipt, receipt_id) for receipt_id in saved["receipt_ids"]]
+    assert [GoodsReceiptService.business_date(row.received_at) for row in receipts] == [
+        date(2026, 2, 26), date(2026, 3, 2),
+    ]
+    assert all(row.status == "DRAFT" and row.subtotal == Decimal("75000.00") for row in receipts)
+    assert all(row.supplier_invoice_number is None and payload["invoice_number"] in row.notes for row in receipts)
+    assert db.query(DocumentAttachment).count() == 4
+    assert all(row.document_number == payload["invoice_number"] for row in db.query(DocumentAttachment))
+    assert db.query(StockMovement).count() == db.query(SupplierInvoice).count() == 0
+
+
+def test_closed_second_delivery_rolls_back_first_draft(photo_import):
+    db, user, job_id, payload = photo_import
+    period = db.query(FiscalPeriod).filter_by(fiscal_year=2026, fiscal_month=3).one()
+    period.is_open = False
+    period.is_closed = True
+    db.commit()
+    with pytest.raises(HTTPException):
+        api.save_receiving_photo_drafts(job_id, SaveReceivingPhotoImport.model_validate(payload), db, user)
+    db.rollback()
+    assert db.query(GoodsReceipt).count() == db.query(DocumentAttachment).count() == 0
+    assert api.get_receiving_photo_import(job_id, db, user)["status"] == "READY"
+
+
+def test_single_delivery_keeps_invoice_fields(photo_import):
+    db, user, job_id, payload = photo_import
+    payload["deliveries"].pop()
+    saved = api.save_receiving_photo_drafts(job_id, SaveReceivingPhotoImport.model_validate(payload), db, user)
+    receipt = db.get(GoodsReceipt, saved["receipt_ids"][0])
+    assert receipt.supplier_invoice_number == payload["invoice_number"]
+    assert receipt.supplier_document_total == Decimal("150000.00")
+    assert receipt.supplier_invoice_date == date(2026, 2, 26)
+
+
+def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch):
+    extracted = {
+        "supplier_name": "Batam Provision Services", "invoice_number": "062-INV-BPS-II-2026",
+        "invoice_date": "2026-02-26", "invoice_total": None, "purchase_order_number": None,
+        "delivery_note_number": None, "warnings": ["Page 2 item is covered."],
+        "lines": [
+            {"page": 1, "description": "Bawang Bombay", "item_code": None, "unit": "Kg",
+             "unit_cost": "15000", "line_total": "150000", "quantities": [
+                 {"delivery_date": "2026-02-26", "quantity": "5"},
+                 {"delivery_date": "2026-03-02", "quantity": "5"},
+             ]},
+            {"page": 2, "description": None, "item_code": None, "unit": "Kg", "unit_cost": None,
+             "line_total": None, "quantities": [{"delivery_date": "2026-03-02", "quantity": None}]},
+        ],
+    }
+
+    class Storage:
+        def open(self, path):
+            return BytesIO(path.encode())
+
+    def responses(url, *, headers, json, timeout):
+        assert url == "https://api.openai.com/v1/responses"
+        assert json["store"] is False
+        content = json["input"][0]["content"]
+        assert sum(part["type"] == "input_image" for part in content) == 2
+        assert json["text"]["format"]["strict"] is True
+        return response
+
+    response = httpx.Response(
+        status_code=200, request=httpx.Request("POST", "https://api.openai.com/v1/responses"),
+        json={"status": "completed", "output": [{"content": [{"type": "output_text", "text": json.dumps(extracted)}]}]},
+    )
+    monkeypatch.setattr(worker, "S3FileStorage", lambda *_: Storage())
+    monkeypatch.setattr(worker.httpx, "post", responses)
+    assert worker.extract_photos([
+        {"path": "header.jpg", "mime_type": "image/jpeg"},
+        {"path": "continuation.jpg", "mime_type": "image/jpeg"},
+    ]) == extracted

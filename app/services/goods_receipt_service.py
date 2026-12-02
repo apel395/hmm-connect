@@ -373,7 +373,7 @@ class GoodsReceiptService:
         return journal
 
     @classmethod
-    def create(cls, db: Session, *, data: GoodsReceiptCreate, user):
+    def create(cls, db: Session, *, data: GoodsReceiptCreate, user, commit: bool = True):
         cls._check_access(user, "receiving.create")
         if data.source_type == "LIVE":
             data = data.model_copy(update={"received_at": datetime.now(timezone.utc)})
@@ -424,6 +424,7 @@ class GoodsReceiptService:
             source_type=data.source_type, external_reference=data.external_reference, receipt_type=data.receipt_type,
             destination_type=data.destination_type or "DIRECT_USE", warehouse_id=data.warehouse_id,
             notes=data.notes, business_unit_id=business_unit_id, location_id=location_id, department_id=department_id,
+            supplier_document_total=data.supplier_document_total,
             supplier_invoice_number=getattr(data, "supplier_invoice_number", None),
             supplier_invoice_date=getattr(data, "supplier_invoice_date", None),
             supplier_invoice_due_date=getattr(data, "supplier_invoice_due_date", None),
@@ -513,7 +514,10 @@ class GoodsReceiptService:
             document_status="DRAFT", reference_document=purchase_order.po_number if purchase_order else "DIRECT_RECEIPT",
             details={"source": "PO" if purchase_order else "DIRECT", "cost_overrides": cost_overrides, "line_destinations": [{"product_id": item.product_id, "destination_type": item.destination_type, "override_reason": item.destination_override_reason} for item in receipt.items], "subtotal": str(receipt.subtotal), "tax_amount": str(receipt.tax_amount), "total_amount": str(receipt.total_amount)},
         )
-        db.commit(); db.refresh(receipt); return receipt
+        if commit:
+            db.commit()
+            db.refresh(receipt)
+        return receipt
 
     @classmethod
     def update(cls, db: Session, *, receipt: GoodsReceipt, data: GoodsReceiptUpdate, user):

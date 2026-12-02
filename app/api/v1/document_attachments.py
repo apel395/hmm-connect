@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.dependencies.auth import get_current_user
+from app.dependencies.authorization import has_permission
 from app.models.document_attachment import DocumentAttachment
 from app.models.goods_receipt import GoodsReceipt
 from app.models.market_list import MarketList
@@ -29,6 +30,7 @@ from app.services.file_storage import (
     LocalFileStorage,
     S3FileStorage,
 )
+from app.services.location_access import require_location_access
 
 
 router = APIRouter(prefix="/document-attachments", tags=["Document Attachments"])
@@ -60,6 +62,15 @@ def normalized_entity_type(entity_type: str) -> str:
 def require_entity(db: Session, entity_type: str, entity_id: int) -> None:
     if not db.get(ENTITY_MODELS[entity_type], entity_id):
         raise HTTPException(status_code=404, detail="Referenced entity not found")
+
+
+def require_receipt_photo_access(db: Session, receipt_id: int, user) -> None:
+    receipt = db.get(GoodsReceipt, receipt_id)
+    if receipt is None:
+        raise HTTPException(404, "Goods receipt not found")
+    if not has_permission(user, "receiving.view"):
+        raise HTTPException(403, "Receiving view permission required")
+    require_location_access(receipt.location_id, user)
 
 
 def sanitized_filename(filename: str | None) -> str:
@@ -167,10 +178,13 @@ def list_attachments(
     entity_type: str = Query(),
     entity_id: int = Query(gt=0),
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    user=Depends(get_current_user),
 ):
     entity_type = normalized_entity_type(entity_type)
-    require_entity(db, entity_type, entity_id)
+    if entity_type == "GOODS_RECEIPT":
+        require_receipt_photo_access(db, entity_id, user)
+    else:
+        require_entity(db, entity_type, entity_id)
     return (
         db.query(DocumentAttachment)
         .filter(
@@ -187,12 +201,14 @@ def list_attachments(
 def download_attachment(
     attachment_id: int,
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    user=Depends(get_current_user),
     storage: FileStorageService = Depends(get_document_storage),
 ):
     attachment = db.get(DocumentAttachment, attachment_id)
     if not attachment or not attachment.is_active:
         raise HTTPException(status_code=404, detail="Attachment not found")
+    if attachment.entity_type == "GOODS_RECEIPT" and attachment.attachment_type == "HISTORICAL_INVOICE_PHOTO":
+        require_receipt_photo_access(db, attachment.entity_id, user)
     try:
         if not storage.exists(attachment.storage_path):
             raise HTTPException(status_code=404, detail="Attachment file not found")
@@ -222,6 +238,10 @@ def delete_attachment(
     attachment = db.get(DocumentAttachment, attachment_id)
     if not attachment or not attachment.is_active:
         raise HTTPException(status_code=404, detail="Attachment not found")
+    if attachment.entity_type == "GOODS_RECEIPT" and attachment.attachment_type == "HISTORICAL_INVOICE_PHOTO":
+        require_receipt_photo_access(db, attachment.entity_id, user)
+        if not has_permission(user, "receiving.edit"):
+            raise HTTPException(403, "Receiving edit permission required")
     attachment.is_active = False
     attachment.deleted_by_id = user.id
     attachment.deleted_at = datetime.now(timezone.utc)

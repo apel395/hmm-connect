@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.v1.receiving_photo_imports import router as photo_import_router
 from app.core.database import get_db
 from app.dependencies.auth import get_current_user
 from app.dependencies.authorization import has_permission, is_superuser, require_permission
@@ -48,6 +49,7 @@ from app.services.location_access import (
 )
 
 router = APIRouter(prefix="/goods-receipts", tags=["Goods Receipts"])
+router.include_router(photo_import_router)
 receiving_view_user = require_permission("receiving.view")
 receiving_create_user = require_permission("receiving.create")
 receiving_edit_user = require_permission("receiving.edit")

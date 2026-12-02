@@ -2,6 +2,7 @@ import argparse
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Thread
 
 import boto3
 from openpyxl import Workbook
@@ -282,6 +283,11 @@ def poll(interval: float) -> None:
     # dispatch, additional Lambda, queue broker or new systemd unit required.
     # Import jobs are polled less frequently than exports to limit DB traffic.
     from app.scripts.journal_import_worker import next_queued_job, run_job as run_journal_job
+
+    from app.scripts.receiving_photo_worker import run_photo_queue
+
+    if settings.RECEIVING_PHOTO_IMPORT_ENABLED:
+        Thread(target=run_photo_queue, name="receiving-photo-import", daemon=True).start()
 
     journal_poll_seconds = 10.0
     next_journal_check = 0.0
