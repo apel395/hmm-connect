@@ -424,7 +424,6 @@ class GoodsReceiptService:
             source_type=data.source_type, external_reference=data.external_reference, receipt_type=data.receipt_type,
             destination_type=data.destination_type or "DIRECT_USE", warehouse_id=data.warehouse_id,
             notes=data.notes, business_unit_id=business_unit_id, location_id=location_id, department_id=department_id,
-            supplier_document_total=data.supplier_document_total,
             supplier_invoice_number=getattr(data, "supplier_invoice_number", None),
             supplier_invoice_date=getattr(data, "supplier_invoice_date", None),
             supplier_invoice_due_date=getattr(data, "supplier_invoice_due_date", None),

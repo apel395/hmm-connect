@@ -211,11 +211,12 @@ def save_receiving_photo_drafts(
                 external_reference=data.delivery_note_number,
                 supplier_invoice_number=None if split else invoice_number,
                 supplier_invoice_date=None if split else data.invoice_date,
-                supplier_document_total=None if split else data.invoice_total,
                 notes=notes or None,
                 items=delivery.items,
             ),
         )
+        if not split:
+            receipt.supplier_document_total = data.invoice_total
         receipt_ids.append(receipt.id)
         for photo in job.photos:
             db.add(DocumentAttachment(
