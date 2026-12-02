@@ -1,5 +1,4 @@
 import PrintPreviewButton from "@/components/print/PrintPreviewButton";
-import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Loading from "@/components/ui/Loading";
@@ -37,17 +36,6 @@ const money = (value: unknown) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-
-const taxBadge = (item: any) => {
-  const category = String(item.tax_category ?? "").toUpperCase();
-  if (category === "REVIEW_REQUIRED") {
-    return <Badge variant="warning">Tax Review</Badge>;
-  }
-  if (item.is_taxable) {
-    return <Badge variant="info">PPN {Number(item.tax_rate ?? 0)}%</Badge>;
-  }
-  return <Badge variant="secondary">Non-PPN</Badge>;
-};
 
 function errorMessage(error: unknown) {
   const candidate = error as {
@@ -226,8 +214,6 @@ export default function PurchaseRequisitionDetailPage() {
                     <th className="pd-amount">Qty</th>
                     <th className="pd-amount">Estimated Price</th>
                     <th className="pd-amount">Subtotal</th>
-                    <th>Tax</th>
-                    <th className="pd-amount">PPN</th>
                     <th className="pd-amount">Line Total</th>
                   </tr>
                 </thead>
@@ -245,8 +231,6 @@ export default function PurchaseRequisitionDetailPage() {
                         <td className="pd-amount">{item.quantity}</td>
                         <td className="pd-amount">{money(item.estimated_price)}</td>
                         <td className="pd-amount">{money(lineSubtotal)}</td>
-                        <td>{taxBadge(item)}</td>
-                        <td className="pd-amount">{money(lineTax)}</td>
                         <td className="pd-amount pd-strong">{money(lineSubtotal + lineTax)}</td>
                       </tr>
                     );
@@ -257,7 +241,6 @@ export default function PurchaseRequisitionDetailPage() {
             <PurchasingTotals
               rows={[
                 { label: "Subtotal", value: money(subtotal) },
-                { label: "PPN", value: money(taxAmount) },
                 { label: "Grand Total", value: money(total), emphasis: true },
               ]}
             />
