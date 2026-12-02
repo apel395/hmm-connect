@@ -15,7 +15,6 @@ export interface PurchaseRequisition {
   status:string;
   notes:string;
   subtotal:number;
-  tax_amount:number;
   total_amount:number;
   items:PurchaseRequisitionItem[];
   allowed_actions?: {
@@ -36,9 +35,6 @@ export interface PurchaseRequisitionItem {
   quantity:number;
   estimated_price:number;
   total_price:number;
-  is_taxable:boolean;
-  tax_rate:number;
-  tax_amount:number;
   line_total?:number;
   remark?:string;
 }

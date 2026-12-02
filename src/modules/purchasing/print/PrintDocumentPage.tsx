@@ -14,7 +14,7 @@ interface PrintDocument {
   request_date?:string;order_date?:string;received_at?:string;expected_date?:string;expiry_date?:string;
   supplier_name?:string;requester_name?:string;status?:string;destination_type?:string;warehouse_name?:string|null;
   delivery_note_number?:string|null;external_reference?:string|null;business_unit_name?:string|null;department_name?:string|null;location_name?:string|null;
-  business_unit_id?:number|null;department_id?:number|null;location_id?:number|null;notes?:string|null;total_amount?:number;total_value?:number;
+  business_unit_id?:number|null;department_id?:number|null;location_id?:number|null;notes?:string|null;subtotal?:number;total_amount?:number;total_value?:number;
   printed_by:string;generated_at:string;created_by_name?:string|null;created_at?:string;received_by_name?:string|null;items:PrintItem[];approval_history?:ApprovalRecord[];activity_history?:Array<{action:string;actor_name?:string|null;occurred_at?:string|null}>;source_pr_number?:string|null;purchase_order_number?:string|null;is_partial_receipt?:boolean;remaining_items?:Array<{product_code?:string;product_name?:string;uom?:string;remaining_quantity?:number}>;
 }
 const money=(value:unknown)=>Number(value??0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -35,7 +35,7 @@ export default function PrintDocumentPage({kind}:{kind:"purchase-requisitions"|"
   const isPo=kind==="purchase-orders";
   const number=data.pr_number??data.ml_number??data.po_number??data.receipt_number;
   const date=data.request_date??data.order_date??data.received_at;
-  const total=isReceipt?(data.total_value??data.items.reduce((sum,item)=>sum+Number(item.line_total??Number(item.quantity)*Number(item.unit_cost??0)),0)):(data.total_amount??data.items.reduce((sum,item)=>sum+Number(item.total_price??Number(item.quantity)*Number(item.unit_price??item.estimated_price??0)),0));
+  const total=isReceipt?(data.total_value??data.items.reduce((sum,item)=>sum+Number(item.line_total??Number(item.quantity)*Number(item.unit_cost??0)),0)):isPr?(data.subtotal??data.items.reduce((sum,item)=>sum+Number(item.total_price??Number(item.quantity)*Number(item.unit_price??item.estimated_price??0)),0)):(data.total_amount??data.items.reduce((sum,item)=>sum+Number(item.total_price??Number(item.quantity)*Number(item.unit_price??item.estimated_price??0)),0));
   const deliveryDeadline=isPo?(data.expected_date??(data.order_date?addCalendarDays(data.order_date,3):undefined)):undefined;
   const fields=[
     ...((isPr||isMl)?[{label:"REQUESTER",value:data.requester_name}]:[{label:"SUPPLIER",value:data.supplier_name}]),

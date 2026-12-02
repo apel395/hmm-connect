@@ -69,9 +69,6 @@ export default function PurchaseRequisitionForm({ onClose, onSubmit, initialData
         code: item.product_code,
         name: item.product_name,
         uom: item.uom,
-        tax_category: item.tax_category,
-        is_taxable: item.is_taxable,
-        tax_rate: item.tax_rate,
       })));
       setItems((initialData.items ?? []).map((item: any) => ({
         product_id: Number(item.product_id),

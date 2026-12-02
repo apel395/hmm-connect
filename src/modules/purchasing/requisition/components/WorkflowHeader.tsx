@@ -227,6 +227,7 @@ export default function WorkflowHeader({
           <div className="mt-1 font-semibold">
 
             {Number(
+              document.subtotal ??
               document.total_amount ??
               0,
             ).toLocaleString(

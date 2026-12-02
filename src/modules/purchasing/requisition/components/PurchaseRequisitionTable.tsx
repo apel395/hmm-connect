@@ -141,7 +141,8 @@ export default function PurchaseRequisitionTable({
                     <TD className="text-right">
 
                       {Number(
-                        row.total_amount ??
+                        row.subtotal ??
+                          row.total_amount ??
                           0,
                       ).toLocaleString(
                         "en-US",

@@ -3,9 +3,7 @@ import CurrencyInput from "@/components/form/CurrencyInput";
 import ProductCombobox, { type ProductComboboxOption } from "@/components/form/ProductCombobox";
 import QuantityInput from "@/components/form/QuantityInput";
 
-export interface Product extends ProductComboboxOption {
-  tax_category?:"STANDARD"|"EXEMPT"|"NON_VAT"|"SPECIAL"|"REVIEW_REQUIRED";
-}
+export type Product = ProductComboboxOption;
 export interface PurchaseRequisitionItemRow { product_id:number; quantity:number; estimated_price:number }
 interface Props { items:PurchaseRequisitionItemRow[]; products:Product[]; loadingProducts?:boolean; onChange:(rows:PurchaseRequisitionItemRow[])=>void; onProductLoaded?:(product:Product)=>void }
 
@@ -38,7 +36,7 @@ export default function PurchaseRequisitionItems({items, products, loadingProduc
         const product = products.find((item) => item.id === row.product_id);
         const subtotal = row.quantity * row.estimated_price;
         return <tr key={index} className="border-t">
-          <td className="p-2"><ProductCombobox value={row.product_id || undefined} products={products} remote excludeMarket requireTaxReady disabled={loadingProducts} onChange={(productId) => updateRow(index,"product_id",productId)} onSelect={(selected)=>selectProduct(index, selected as Product)}/></td>
+          <td className="p-2"><ProductCombobox value={row.product_id || undefined} products={products} remote excludeMarket disabled={loadingProducts} onChange={(productId) => updateRow(index,"product_id",productId)} onSelect={(selected)=>selectProduct(index, selected as Product)}/></td>
           <td className="p-3 text-sm text-slate-700">{product?.uom ?? product?.usage_uom ?? "—"}</td>
           <td className="p-2"><QuantityInput value={row.quantity} min={0.01} onValueChange={(value) => updateRow(index,"quantity",value)}/></td>
           <td className="p-2"><CurrencyInput value={row.estimated_price} onValueChange={(value) => updateRow(index,"estimated_price",value)}/>{product?.last_purchase_price !== null && product?.last_purchase_price !== undefined ? <div className="mt-1 text-[11px] text-slate-500">Last PO: Rp {money(Number(product.last_purchase_price))}</div> : null}</td>

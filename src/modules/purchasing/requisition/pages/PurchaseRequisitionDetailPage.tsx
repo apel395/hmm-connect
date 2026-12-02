@@ -94,11 +94,7 @@ export default function PurchaseRequisitionDetailPage() {
         0,
       ),
   );
-  const taxAmount = Number(
-    data.tax_amount ??
-      (data.items ?? []).reduce((sum: number, item: any) => sum + Number(item.tax_amount ?? 0), 0),
-  );
-  const total = Number(data.total_amount ?? subtotal + taxAmount);
+  const total = subtotal;
 
   const pendingStep = approval?.steps?.find((step: any) => step.status === "PENDING");
   const currentApprover =
@@ -220,7 +216,6 @@ export default function PurchaseRequisitionDetailPage() {
                 <tbody>
                   {(data.items ?? []).map((item: any, index: number) => {
                     const lineSubtotal = Number(item.line_subtotal ?? item.quantity * item.estimated_price);
-                    const lineTax = Number(item.tax_amount ?? 0);
                     return (
                       <tr key={item.id ?? index}>
                         <td className="pd-primary-cell">
@@ -231,7 +226,7 @@ export default function PurchaseRequisitionDetailPage() {
                         <td className="pd-amount">{item.quantity}</td>
                         <td className="pd-amount">{money(item.estimated_price)}</td>
                         <td className="pd-amount">{money(lineSubtotal)}</td>
-                        <td className="pd-amount pd-strong">{money(lineSubtotal + lineTax)}</td>
+                        <td className="pd-amount pd-strong">{money(lineSubtotal)}</td>
                       </tr>
                     );
                   })}
