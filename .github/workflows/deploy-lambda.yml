@@ -123,6 +123,7 @@ jobs:
           aws lambda wait function-updated-v2 --function-name "${{ vars.AWS_LAMBDA_FUNCTION_NAME }}"
 
       - name: Sync Lambda demo username allowlist
+        # Source of truth: config/demo_usernames.txt, validated and synced on every deploy.
         run: |
           set -euo pipefail
           FUNCTION="${{ vars.AWS_LAMBDA_FUNCTION_NAME }}"
