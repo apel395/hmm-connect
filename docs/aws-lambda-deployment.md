@@ -93,3 +93,24 @@ Database passwords may contain URL-encoded characters such as `%40`. `alembic/en
 - `requirements-worker.txt`: Alembic, Excel import, tests, local Uvicorn, and administrative tooling
 
 The workflow enforces a 200 MB uncompressed safety limit, below Lambda's 250 MB extracted ZIP limit.
+
+### Historical invoice photo intake
+
+Deploy the Receiving photo import migration before enabling the feature. Set
+`RECEIVING_PHOTO_IMPORT_ENABLED=true` for the API and EC2 export worker and keep
+the existing private `S3_BUCKET` and `S3_PREFIX` configured on both. The application
+stores original photos under `receiving-photo-imports/` inside the document prefix.
+The API needs document write and cleanup access and the worker needs document read
+access. Review drafts and their Supporting Documents use the existing document access flow.
+
+Configure `RECEIVING_PHOTO_OPENAI_API_KEY` on EC2 only and allow the worker to
+reach `api.openai.com` over HTTPS. The optional `RECEIVING_PHOTO_OPENAI_MODEL`
+defaults to `gpt-4.1-mini`. The worker sends invoice images to the OpenAI
+Responses API with response storage disabled. Restart the existing export worker
+after deploying the backend code. Photo extraction uses its own worker thread.
+The demo database leaves photo import disabled.
+
+For a release check, use a test user with Receiving create and post permissions
+and a sample invoice with two delivery dates in open periods. Confirm two drafts,
+scope-protected photo access, and idempotent save. Verify Item Master creation
+with a system administrator using the standard BUY item form.
