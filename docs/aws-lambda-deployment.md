@@ -38,7 +38,7 @@ pg_dump "$DEMO_DATABASE_URL" -Fc -f "/tmp/erp_demo_$(date +%Y%m%d%H%M%S).dump"
 python scripts/prepare_catering_demo.py --confirm-demo-reset
 ```
 
-The script refuses to run when `DEMO_DATABASE_URL` is missing or names the primary database, when the Alembic heads differ, or when `DEMO_USERNAMES` does not exactly match the checked-in allowlist. It copies a read-only snapshot of primary master data into the demo DB, then adds demo-only users, catering billing defaults, a Hotel F&B outlet with POS checkout settings and tables, catering invoices, a posted Hotel POS sale, and purchasing/AP/GL documents. Primary data is never written.
+The script refuses to run when `DEMO_DATABASE_URL` is missing or names the primary database, when the Alembic heads differ, or when `DEMO_USERNAMES` does not exactly match the checked-in allowlist. It copies a read-only snapshot of primary master data into the demo DB, then adds demo-only users, catering billing defaults, a Hotel F&B outlet with POS checkout settings and tables, catering invoices, a posted Hotel POS sale, and purchasing/AP/GL documents. The purchasing set includes completed PR approval history and one Batam PR pending Store, Chef, and PM/Camp Boss approval for live training. Primary data is never written.
 
 For a single-account rotation without resetting the workspace, use the older guarded helper:
 

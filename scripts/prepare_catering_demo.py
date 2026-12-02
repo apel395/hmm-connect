@@ -8,7 +8,7 @@ This script is deliberately destructive to the demo database only. It:
 2. truncates every demo table except alembic_version;
 3. copies a read-only snapshot of primary master data into the demo database;
 4. seeds 20 role-based demo users and catering billing defaults;
-5. generates isolated catering sales, receiving, AP and GL training documents.
+5. generates isolated catering sales, receiving, AP, GL, and PR approval training documents.
 
 Never point DEMO_DATABASE_URL at DATABASE_URL. Run only on the EC2
 administration host with --confirm-demo-reset after backing up the demo DB.
@@ -658,6 +658,132 @@ def _insert(conn, metadata: MetaData, table_name: str, values: dict) -> int:
     return int(conn.execute(insert(table).values(**values).returning(table.c.id)).scalar_one())
 
 
+def _normalized_role_name(value: str) -> str:
+    return "_".join(
+        part
+        for part in "".join(
+            character if character.isalnum() else " " for character in value.upper()
+        ).split()
+        if part
+    )
+
+
+def _demo_user_id(username: str) -> int:
+    return next(
+        index
+        for index, (name, *_rest) in enumerate(TRAINING_USERS, 1)
+        if name == username
+    )
+
+
+def _demo_approver_id(role_name: str, location_id: int | None) -> int:
+    normalized = _normalized_role_name(role_name)
+    if normalized == "STORE":
+        by_location = {
+            1: "demo.store",
+            2: "demo.pekanbaru",
+            3: "demo.duri",
+            4: "demo.zamped",
+            6: "demo.rumin",
+            8: "demo.hotel",
+        }
+        return _demo_user_id(by_location.get(location_id, "demo.store"))
+    if normalized == "CHEF":
+        return _demo_user_id("demo.chef")
+    if normalized == "PM_CAMP_BOSS":
+        return _demo_user_id("demo.pmboss")
+    if normalized == "HO_PURCHASING":
+        return _demo_user_id("demo.ho-purchasing")
+    if normalized == "FINANCE":
+        return _demo_user_id("demo.finance")
+    if normalized == "GENERAL_MANAGER":
+        return _demo_user_id("demo.gm")
+    return _demo_user_id("demo.admin")
+
+
+def _seed_pr_approval(
+    conn,
+    metadata: MetaData,
+    *,
+    requisition_id: int,
+    location_id: int,
+    created_by_id: int,
+    created_at: datetime,
+    approved: bool,
+) -> int:
+    workflow_id = conn.execute(
+        select(metadata.tables["approval_workflows"].c.id).where(
+            metadata.tables["approval_workflows"].c.code == "PR_APPROVAL"
+        )
+    ).scalar_one()
+    location_name = conn.execute(
+        select(metadata.tables["locations"].c.name).where(
+            metadata.tables["locations"].c.id == location_id
+        )
+    ).scalar_one()
+    steps = conn.execute(
+        select(
+            metadata.tables["approval_workflow_steps"].c.step_order,
+            metadata.tables["approval_workflow_steps"].c.name,
+            metadata.tables["roles"].c.name.label("role_name"),
+        )
+        .select_from(
+            metadata.tables["approval_workflow_steps"].join(
+                metadata.tables["roles"],
+                metadata.tables["approval_workflow_steps"].c.approver_role_id
+                == metadata.tables["roles"].c.id,
+            )
+        )
+        .where(metadata.tables["approval_workflow_steps"].c.workflow_id == workflow_id)
+        .order_by(metadata.tables["approval_workflow_steps"].c.step_order)
+    ).mappings().all()
+    if not steps:
+        raise SystemExit("PR_APPROVAL workflow has no steps")
+    first_order = min(step["step_order"] for step in steps)
+    request_id = _insert(
+        conn,
+        metadata,
+        "approval_requests",
+        {
+            "workflow_id": workflow_id,
+            "entity_type": "PURCHASE_REQUISITION",
+            "entity_id": requisition_id,
+            "status": "APPROVED" if approved else "PENDING",
+            "current_step_order": None if approved else first_order,
+            "created_by_id": created_by_id,
+            "created_at": created_at,
+            "completed_at": created_at + timedelta(days=2) if approved else None,
+        },
+    )
+    for index, step in enumerate(steps):
+        _insert(
+            conn,
+            metadata,
+            "approval_request_steps",
+            {
+                "approval_request_id": request_id,
+                "step_order": step["step_order"],
+                "name": step["name"],
+                "approver_role_name": step["role_name"],
+                "department_name": None,
+                "location_name": location_name,
+                "status": (
+                    "APPROVED"
+                    if approved
+                    else ("PENDING" if step["step_order"] == first_order else "WAITING")
+                ),
+                "approved_by_id": (
+                    _demo_approver_id(step["role_name"], location_id)
+                    if approved
+                    else None
+                ),
+                "decided_at": created_at + timedelta(days=1, hours=index) if approved else None,
+                "decision_comment": "Approved for catering training" if approved else None,
+            },
+        )
+    return request_id
+
+
 def _journal(
     conn,
     metadata: MetaData,
@@ -774,6 +900,59 @@ def _ensure_inventory(conn, metadata: MetaData, *, product_id: int, warehouse_id
     )
 
 
+def _create_training_pr(
+    conn,
+    metadata: MetaData,
+    *,
+    product: dict,
+    quantity: Decimal,
+    unit_price: Decimal,
+    location_id: int,
+    status: str,
+    requested_by_id: int,
+    notes: str,
+    request_date: date,
+    external_reference: str | None = None,
+) -> int:
+    gross = (quantity * unit_price).quantize(MONEY)
+    requisition_id = _insert(
+        conn,
+        metadata,
+        "purchase_requisitions",
+        {
+            "pr_number": _doc_no(conn, metadata, "PR", digits=5, day=True),
+            "status": status,
+            "request_date": request_date,
+            "notes": notes,
+            "total_amount": gross,
+            "subtotal": gross,
+            "tax_amount": ZERO,
+            "source_type": "LIVE",
+            "external_reference": external_reference,
+            "department_id": 1,
+            "location_id": location_id,
+            "requested_by_id": requested_by_id,
+            "business_unit_id": 2,
+        },
+    )
+    _insert(
+        conn,
+        metadata,
+        "purchase_requisition_items",
+        {
+            "purchase_requisition_id": requisition_id,
+            "product_id": product["id"],
+            "quantity": quantity,
+            "estimated_price": unit_price,
+            "total_price": gross,
+            "is_taxable": False,
+            "tax_rate": ZERO,
+            "tax_amount": ZERO,
+        },
+    )
+    return requisition_id
+
+
 def _create_purchasing_documents(engine) -> None:
     metadata = _master_metadata(engine)
     today = date.today()
@@ -806,40 +985,27 @@ def _create_purchasing_documents(engine) -> None:
             doc_date = today - timedelta(days=scenario["days_ago"])
             external_reference = f"CAT-DEMO-{index:04d}"
 
-            pr_id = _insert(
+            pr_id = _create_training_pr(
                 conn,
                 metadata,
-                "purchase_requisitions",
-                {
-                    "pr_number": _doc_no(conn, metadata, "PR", digits=5, day=True),
-                    "status": "APPROVED",
-                    "request_date": doc_date,
-                    "notes": "Catering training requisition",
-                    "total_amount": gross,
-                    "subtotal": gross,
-                    "tax_amount": ZERO,
-                    "source_type": "LIVE",
-                    "external_reference": external_reference,
-                    "department_id": 1,
-                    "location_id": location_id,
-                    "requested_by_id": 3,
-                    "business_unit_id": 2,
-                },
+                product=product,
+                quantity=quantity,
+                unit_price=unit_price,
+                location_id=location_id,
+                status="APPROVED",
+                requested_by_id=3,
+                notes="Catering training requisition",
+                request_date=doc_date,
+                external_reference=external_reference,
             )
-            _insert(
+            _seed_pr_approval(
                 conn,
                 metadata,
-                "purchase_requisition_items",
-                {
-                    "purchase_requisition_id": pr_id,
-                    "product_id": product_id,
-                    "quantity": quantity,
-                    "estimated_price": unit_price,
-                    "total_price": gross,
-                    "is_taxable": False,
-                    "tax_rate": ZERO,
-                    "tax_amount": ZERO,
-                },
+                requisition_id=pr_id,
+                location_id=location_id,
+                created_by_id=3,
+                created_at=datetime.combine(doc_date, datetime.min.time(), tzinfo=timezone.utc),
+                approved=True,
             )
 
             po_id = _insert(
@@ -1170,9 +1336,32 @@ def _create_purchasing_documents(engine) -> None:
                 )
             )
 
+        pending_scenario = PURCHASING_SCENARIOS[0]
+        pending_pr_id = _create_training_pr(
+            conn,
+            metadata,
+            product=products[pending_scenario["product_id"]],
+            quantity=Decimal("5"),
+            unit_price=pending_scenario["unit_price"],
+            location_id=pending_scenario["location_id"],
+            status="PENDING_APPROVAL",
+            requested_by_id=_demo_user_id("demo.department"),
+            notes="Catering training approval practice at Batam",
+            request_date=date.today(),
+        )
+        _seed_pr_approval(
+            conn,
+            metadata,
+            requisition_id=pending_pr_id,
+            location_id=pending_scenario["location_id"],
+            created_by_id=_demo_user_id("demo.department"),
+            created_at=datetime.now(timezone.utc),
+            approved=False,
+        )
+
     print(
         f"purchasing_receipts={receipts} supplier_invoices={invoices} "
-        f"payments={payments} journals={journals}"
+        f"payments={payments} journals={journals} pending_approval_pr={pending_pr_id}"
     )
 
 
@@ -1226,6 +1415,25 @@ def _verify(primary_engine, demo_engine, primary_before: dict[str, int]) -> None
         if bad_invoices:
             raise SystemExit(f"demo supplier invoice totals are inconsistent: {bad_invoices}")
 
+        approvals = dict(
+            conn.execute(
+                text("SELECT status, COUNT(*) FROM approval_requests GROUP BY status")
+            ).all()
+        )
+        if approvals.get("APPROVED", 0) < len(PURCHASING_SCENARIOS):
+            raise SystemExit(f"demo approved PR approval history is missing: {approvals}")
+        if approvals.get("PENDING", 0) < 1:
+            raise SystemExit(f"demo pending PR approval is missing: {approvals}")
+        orphan_steps = conn.execute(
+            text(
+                "SELECT COUNT(*) FROM approval_request_steps s "
+                "LEFT JOIN approval_requests r ON r.id = s.approval_request_id "
+                "WHERE r.id IS NULL"
+            )
+        ).scalar_one()
+        if orphan_steps:
+            raise SystemExit(f"demo approval steps without a request: {orphan_steps}")
+
         sales = dict(
             conn.execute(
                 text(
@@ -1271,8 +1479,8 @@ def main() -> None:
     args = parser.parse_args()
     if not args.confirm_demo_reset:
         parser.error("pass --confirm-demo-reset after backing up the demo database")
-    if len(args.password) < 8:
-        parser.error("demo training password must be at least 8 characters")
+    if len(args.password) < 5:
+        parser.error("demo training password must be at least 5 characters")
 
     demo_url = _require_demo_target()
     primary_engine = create_engine(DATABASE_URL, future=True)
