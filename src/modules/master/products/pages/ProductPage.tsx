@@ -1,3 +1,5 @@
+import { useReceivingPhotoAvailability } from "@/modules/purchasing/goods-receipts/hooks/useReceivingPhotoImport";
+import ReceivingPhotoImportDialog from "@/modules/purchasing/goods-receipts/components/ReceivingPhotoImportDialog";
 import { toast } from "sonner";
 import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { Printer } from "lucide-react";
@@ -28,6 +30,8 @@ export default function ProductPage({ catalogType = "CATERING", itemType = "BUY"
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const canCreateProduct = isSuperuser(user);
+  const photoAvailability = useReceivingPhotoAvailability(canCreateProduct && itemType === "BUY");
+  const [photoImport, setPhotoImport] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [selected, setSelected] = useState<Product | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
@@ -176,6 +180,7 @@ export default function ProductPage({ catalogType = "CATERING", itemType = "BUY"
         description="Item Master"
         actions={<div className="flex items-center gap-2">
           <Button onClick={handleExport} disabled={exportBusy}>{exportLabel}</Button>
+          {canCreateProduct && itemType === "BUY" && photoAvailability.data === true && <Button variant="outline" onClick={() => setPhotoImport(true)}>Add from Photos</Button>}
           {canCreateProduct && <Button onClick={handleCreate}>New Product</Button>}
           <Button variant="outline" onClick={() => window.print()}><Printer size={16}/> Print</Button>
 </div>}
@@ -213,6 +218,7 @@ export default function ProductPage({ catalogType = "CATERING", itemType = "BUY"
     </div>
     {formOpen && classification.isError && <div role="alert" className="fixed bottom-4 right-4 z-[100] rounded border border-red-200 bg-white p-3 text-sm text-red-700">Item classifications could not be loaded. <Button size="sm" variant="outline" onClick={() => classification.refetch()}>Retry</Button></div>}
     <ProductForm itemType={itemType} catalogType={catalogType} open={formOpen} product={selected} groups={classification.data ?? []} loading={classification.isLoading || createMutation.isPending || updateMutation.isPending} onClose={() => { setFormOpen(false); setSelected(null); }} onSubmit={handleSubmit}/>
+    {photoImport && <ReceivingPhotoImportDialog itemCatalog={catalogType} onClose={() => setPhotoImport(false)} />}
     <ProductDetailDialog productId={detailId} accounts={accountLookup.data ?? []} onClose={() => setDetailId(null)} onEdit={(product) => { setDetailId(null); handleEdit(product); }}/>
   </DataWorkspace>;
 }

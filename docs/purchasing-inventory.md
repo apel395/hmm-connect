@@ -135,3 +135,11 @@ Purchasing Reports menyediakan Unfinished/Archive. Arsip hanya berlaku pada doku
 ## Checklist akhir hari
 
 Periksa receiving yang menunggu approval/posting, jurnal receiving yang masih draft, selisih stock card terhadap stock, issue yang belum diposting, dan dokumen yang belum memiliki supplier invoice. Gunakan source link untuk memeriksa penyebab sebelum membuat koreksi.
+
+### Foto invoice historis
+
+Pilih **Upload Invoice Photos** di Receiving, lalu unggah semua halaman satu invoice sebagai JPEG atau PNG. Maksimal delapan halaman dengan ukuran total 4 MB. Foto dengan judul kolom kuantitas membantu pembacaan halaman lanjutan. Periksa foto dan hasil pembacaan sebelum memilih supplier, item BUY, unit bisnis, lokasi, departemen, dan gudang sesuai tujuan item. Jika satuan pada invoice berbeda dari Item Master, periksa konversi kuantitas dan harga satuan. Referensi PO/DO dari foto dicatat sebagai bukti eksternal.
+
+**Save Receiving Drafts** menyimpan satu draft per tanggal penerimaan. Semua tanggal mengikuti pemeriksaan periode Historical Entry. Foto tersedia pada **Supporting Documents** di detail draft. Jika satu invoice meliputi beberapa tanggal, foto dan nomor invoice menjadi bukti bersama. Setelah posting Receiving, Finance dapat membatalkan draft AP sementara per receipt dan menggabungkan baris penerimaan pada satu Supplier Invoice.
+
+Administrator dapat membuka **Create Item Master** dari baris yang belum dipetakan. Pada Hotel atau Catering Buy Items, **Add from Photos** membuka daftar item untuk dicocokkan atau dibuat satu per satu tanpa membuat Receiving. Nama dan purchase UOM diisi dari hasil baca. Lengkapi kelompok, subkelompok, usage UOM, konversi, dan konfigurasi akuntansi sesuai Item Master.

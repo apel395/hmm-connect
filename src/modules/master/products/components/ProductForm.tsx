@@ -37,6 +37,7 @@ interface Props {
   itemType?: ItemType;
   open: boolean;
   product?: Product | null;
+  purchaseSeed?: { name: string; uom: string };
   groups?: ProductGroup[];
   loading?: boolean;
   onClose: () => void;
@@ -64,7 +65,7 @@ const blank = () => ({
   asset_account_id: null as number | null,
 });
 
-export default function ProductForm({ catalogType = "CATERING", itemType, open, product, groups = [], loading, onClose, onSubmit }: Props) {
+export default function ProductForm({ catalogType = "CATERING", itemType, open, product, purchaseSeed, groups = [], loading, onClose, onSubmit }: Props) {
   const [form, setForm] = useState(blank());
   const [salesTaxType, setSalesTaxType] = useState<"NONE" | "PBJT" | "PPN">("NONE");
   const uomListId = useId();
@@ -203,8 +204,8 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
       purchase_account_id: product.purchase_account_id ?? null,
       cogs_account_id: product.cogs_account_id ?? null,
       asset_account_id: product.asset_account_id ?? null,
-    } : {...blank(), item_type: itemType ?? "BUY", inventory_treatment: itemType === "SELL" ? "NON_STOCK" : "REVIEW_REQUIRED"});
-  }, [open, product, catalogType, itemType]);
+    } : {...blank(), ...(purchaseSeed ?? {}), item_type: itemType ?? "BUY", inventory_treatment: itemType === "SELL" ? "NON_STOCK" : "REVIEW_REQUIRED"});
+  }, [open, product, purchaseSeed, catalogType, itemType]);
 
   const update = (key: string, value: unknown) => setForm((current) => ({ ...current, [key]: value }));
 
