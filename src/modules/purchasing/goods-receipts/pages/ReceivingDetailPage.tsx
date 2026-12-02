@@ -1,3 +1,4 @@
+import DocumentAttachments from "@/modules/document-attachments/DocumentAttachments";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -307,6 +308,7 @@ export default function ReceivingDetailPage() {
         </div>
       )}
 
+      {historical && <DocumentAttachments entityType="GOODS_RECEIPT" entityId={data.id} title="Supporting Documents" readOnly />}
       {!historical && data.status === "DRAFT" && data.approval_status !== "APPROVED" &&
         <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
           Receiving is not posted yet. It must complete Store → PM/Camp Boss approval by two different people before posting.
