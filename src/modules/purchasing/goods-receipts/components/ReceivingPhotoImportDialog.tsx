@@ -15,35 +15,21 @@ import { useSuppliers } from "@/modules/master/suppliers/hooks/useSuppliers";
 import { useWarehouses } from "@/modules/master/warehouses/hooks/useWarehouses";
 import { getAllAccountLookup } from "@/modules/master/chart-of-accounts/api";
 import { readPurchasingError } from "../../fieldErrors";
-import { PURCHASING_FIELD } from "../../components/purchasingFields";
+import { PURCHASING_FIELD, PURCHASING_TEXTAREA } from "../../components/purchasingFields";
 import { destinationError, destinationFor, type LineRouting } from "../destination";
 import ReceivingDestinationField from "./ReceivingDestinationField";
 import PhotoItemMatchPicker from "./PhotoItemMatchPicker";
 import { receivingPhotoImportPath as path, usePhotoItemMatches } from "../hooks/useReceivingPhotoImport";
 
-const documentTypes = {
-  RECEIVING_REPORT: "Receiving Report",
-  SUPPLIER_INVOICE: "Supplier invoice",
-  PURCHASE_RECEIPT: "Purchase receipt / Bukti Pembelian",
-  PURCHASE_ORDER: "Purchase order",
-  DELIVERY_NOTE: "Delivery note",
-  OTHER: "Other purchasing document",
-} as const;
-type DocumentType = keyof typeof documentTypes;
-type TaxStatus = "PRINTED" | "NOT_SHOWN" | "UNREADABLE" | "UNKNOWN";
-type DocumentTax = { status: TaxStatus; amount: string | null; included_in_total: boolean | null };
-
 type Extraction = {
-  document_type?: DocumentType | "UNKNOWN";
-  tax?: DocumentTax;
+  document_type?: string;
   supplier_name: string | null;
   document_number?: string | null;
   document_date?: string | null;
   header_delivery_date?: string | null;
-  invoice_number: string | null;
-  invoice_date: string | null;
-  invoice_total: string | null;
-  purchase_order_number: string | null;
+  invoice_number?: string | null;
+  invoice_date?: string | null;
+  purchase_order_number?: string | null;
   delivery_note_number: string | null;
   warnings: string[];
   lines: {
@@ -52,7 +38,6 @@ type Extraction = {
     item_code: string | null;
     unit: string | null;
     unit_cost: string | null;
-    line_total: string | null;
     quantities: { delivery_date: string | null; quantity: string | null }[];
   }[];
 };
@@ -75,45 +60,16 @@ type ReviewLine = LineRouting & {
   unit: string;
   quantity: string;
   cost: string;
+  taxRate: string;
   product?: ProductComboboxOption;
   matchOverride?: boolean;
   expenseAccount?: number | null;
 };
 
-const emptyLine: Omit<ReviewLine, "id"> = { page: 0, source: "", printedName: "", unit: "", quantity: "", cost: "" };
+const emptyLine: Omit<ReviewLine, "id"> = { page: 0, source: "", printedName: "", unit: "", quantity: "", cost: "", taxRate: "" };
 const options = (rows: { id: number; name: string; code?: string }[]) =>
   rows.map(row => ({ id: row.id, label: row.code ? `${row.code} · ${row.name}` : row.name, keywords: [row.name] }));
 const money = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 });
-
-function TaxEvidenceFields({ tax, onChange }: { tax: DocumentTax; onChange: (tax: DocumentTax) => void }) {
-  return <div className="space-y-2 rounded border border-slate-200 p-3 sm:col-span-2">
-    <label className="block text-xs">Document tax
-      <select className={PURCHASING_FIELD} value={tax.status} onChange={event => onChange({
-        status: event.target.value as TaxStatus, amount: null, included_in_total: null,
-      })}>
-        <option value="NOT_SHOWN">Tax not shown</option>
-        <option value="UNREADABLE">Tax unreadable</option>
-        <option value="UNKNOWN">Tax unconfirmed</option>
-        <option value="PRINTED">Tax amount printed</option>
-      </select>
-    </label>
-    {tax.status === "PRINTED" && <div className="grid gap-2 sm:grid-cols-2">
-      <label className="text-xs">Printed tax amount
-        <input className={PURCHASING_FIELD} type="number" min="0" step="0.01" required
-          value={tax.amount ?? ""} onChange={event => onChange({ ...tax, amount: event.target.value || null })} />
-      </label>
-      <label className="text-xs">Tax in printed total
-        <select className={PURCHASING_FIELD} value={tax.included_in_total === null ? "" : String(tax.included_in_total)}
-          onChange={event => onChange({ ...tax, included_in_total: event.target.value ? event.target.value === "true" : null })}>
-          <option value="">Unconfirmed</option>
-          <option value="true">Included</option>
-          <option value="false">Separate</option>
-        </select>
-      </label>
-    </div>}
-    <p className="text-xs text-slate-600">Finance confirms tax in AP. Drafts use the reviewed item amounts.</p>
-  </div>;
-}
 
 function PhotoPreview({ file }: { file?: File }) {
   const [url, setUrl] = useState("");
@@ -134,14 +90,6 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
 }) {
   const extracted = job.extraction!;
   const queryClient = useQueryClient();
-  const [documentType, setDocumentType] = useState<DocumentType | "">(
-    extracted.document_type && extracted.document_type !== "UNKNOWN"
-      ? extracted.document_type : extracted.invoice_number ? "SUPPLIER_INVOICE" : "",
-  );
-  const isReport = documentType === "RECEIVING_REPORT";
-  const isInvoice = documentType === "SUPPLIER_INVOICE";
-  const [documentNumber, setDocumentNumber] = useState(extracted.document_number ?? "");
-  const [documentDate, setDocumentDate] = useState(extracted.document_date ?? "");
   const [receivingDate, setReceivingDate] = useState(() => {
     if (extracted.header_delivery_date) return extracted.header_delivery_date;
     if (extracted.document_type === "PURCHASE_ORDER") return "";
@@ -151,17 +99,15 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
     if (dates.size > 1 || extracted.document_type === "RECEIVING_REPORT") return "";
     return extracted.document_date ?? extracted.invoice_date ?? "";
   });
-  const [tax, setTax] = useState<DocumentTax>(extracted.tax ?? { status: "UNKNOWN", amount: null, included_in_total: null });
   const { isSuperuser } = useAuthorization();
   const [newItem, setNewItem] = useState<ReviewLine>();
   const [catalog, setCatalog] = useState<PurchaseCatalog | "">("");
-  const [invoiceNumber, setInvoiceNumber] = useState(extracted.invoice_number ?? "");
-  const [invoiceDate, setInvoiceDate] = useState(extracted.invoice_date ?? "");
-  const [printedTotal, setPrintedTotal] = useState(extracted.invoice_total ?? "");
-  const [poNumber, setPoNumber] = useState(extracted.purchase_order_number ?? "");
-  const [doNumber, setDoNumber] = useState(extracted.delivery_note_number ?? "");
+  const [reference, setReference] = useState(
+    extracted.delivery_note_number ?? extracted.document_number ?? extracted.purchase_order_number ?? extracted.invoice_number ?? "",
+  );
+  const [notes, setNotes] = useState("");
   const [supplierSearch, setSupplierSearch] = useState(extracted.supplier_name ?? "");
-  const [supplier, setSupplier] = useState<number>();
+  const [supplierChoice, setSupplierChoice] = useState<number | null>();
   const [unit, setUnit] = useState<number>();
   const [location, setLocation] = useState<number>();
   const [department, setDepartment] = useState<number>();
@@ -178,6 +124,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
       unit: line.unit ?? "",
       quantity: entry.quantity ?? "",
       cost: line.unit_cost ?? "",
+      taxRate: "",
     })),
   ));
   const itemMatches = usePhotoItemMatches(job.id, catalog);
@@ -194,12 +141,13 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
       inventory_treatment: undefined, destination_type: null, destination_override_reason: null, expenseAccount: undefined })));
   }
 
-  const mismatches = extracted.lines.filter(line => {
-    if (!line.line_total || !line.unit_cost || !line.quantities.length || line.quantities.some(cell => !cell.quantity)) return false;
-    const quantity = line.quantities.reduce((total, cell) => total + Number(cell.quantity), 0);
-    return Math.abs(quantity * Number(line.unit_cost) - Number(line.line_total)) >= 0.01;
-  });
   const suppliers = useSuppliers(supplierSearch.trim(), 50);
+  const printedSupplier = extracted.supplier_name?.trim().toLowerCase();
+  const exactSuppliers = printedSupplier && supplierSearch.trim().toLowerCase() === printedSupplier
+    ? (suppliers.data ?? []).filter(row => row.name.trim().toLowerCase() === printedSupplier)
+    : [];
+  const supplier = supplierChoice === undefined && exactSuppliers.length === 1
+    ? exactSuppliers[0].id : supplierChoice ?? undefined;
   const units = useQuery({ queryKey: ["business-units", "receiving-photo"], queryFn: () => filterBusinessUnits({ is_active: true }) });
   const locations = useQuery({
     queryKey: ["locations", "receiving-photo", unit],
@@ -237,8 +185,8 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
     event.preventDefault();
     setError("");
     if (save.isPending) return;
-    if (!documentType || !catalog) {
-      setError("Choose the document type and BUY catalog.");
+    if (!catalog) {
+      setError("Choose the BUY catalog.");
       return;
     }
     if (!supplier || !unit || !location || !department || (needsWarehouse && !warehouse)) {
@@ -258,18 +206,14 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
     save.mutate({
       supplier_id: supplier, business_unit_id: unit, location_id: location, department_id: department,
       warehouse_id: needsWarehouse ? warehouse : null,
-      document_type: documentType, catalog_type: catalog, document_tax: tax,
-      invoice_number: isInvoice ? invoiceNumber || null : null,
-      invoice_date: isInvoice ? invoiceDate || null : null,
-      invoice_total: isInvoice ? printedTotal || null : null,
-      document_number: isInvoice ? null : documentNumber || null,
-      document_date: isInvoice ? null : documentDate || null,
-      reported_document_total: isInvoice ? null : printedTotal || null,
-      purchase_order_number: poNumber || null, delivery_note_number: doNumber || null,
+      catalog_type: catalog,
+      delivery_note_number: reference.trim() || null,
+      notes: notes.trim() || null,
       deliveries: [{
         date: receivingDate,
         items: lines.map(line => ({
           product_id: line.product!.id, quantity: line.quantity, unit_cost: line.cost,
+          is_taxable: Number(line.taxRate) > 0, tax_rate: line.taxRate || "0",
           destination_type: line.destination_type ?? null,
           destination_override_reason: line.destination_override_reason ?? null,
           expense_account_id: destinationFor(line) === "DIRECT_USE" ? line.expenseAccount : null,
@@ -289,7 +233,8 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
 
   const reviewedTotal = lines.reduce((sum, line) =>
     sum + Math.round(Number(line.quantity) * Number(line.cost) * 100), 0) / 100;
-  const difference = printedTotal ? Math.abs(Math.round((Number(printedTotal) - reviewedTotal) * 100)) / 100 : 0;
+  const reviewedTax = lines.reduce((sum, line) =>
+    sum + Math.round(Number(line.quantity) * Number(line.cost) * Number(line.taxRate)), 0) / 100;
 
   return (
     <form id="receiving-photo-review" onSubmit={submit} className="grid gap-4 xl:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
@@ -304,19 +249,18 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
       </div>
       <div className="min-w-0 space-y-3">
         {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-800">{error}</p>}
-        {(extracted.warnings.length > 0 || mismatches.length > 0) && (
+        {extracted.warnings.length > 0 && (
           <div className="space-y-1 rounded bg-amber-50 p-2 text-sm text-amber-900">
             {extracted.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
-            {mismatches.map((line, index) => <p key={index}>Page {line.page}: check the printed total for {line.description || "the unreadable item"}.</p>)}
           </div>
         )}
         <fieldset disabled={save.isPending} className="grid gap-3 sm:grid-cols-2">
           <label className="text-xs">Search supplier master
             <input value={supplierSearch} className={PURCHASING_FIELD}
-              onChange={event => { setSupplierSearch(event.target.value); setSupplier(undefined); }} />
+              onChange={event => { setSupplierSearch(event.target.value); setSupplierChoice(undefined); }} />
           </label>
-          <SearchableSelect label="Supplier" value={supplier} options={options(suppliers.data ?? [])} onChange={setSupplier}
-            placeholder={suppliers.isLoading ? "Searching suppliers…" : extracted.supplier_name || "Choose supplier"} />
+          <SearchableSelect label="Supplier" value={supplier} options={options(suppliers.data ?? [])} onChange={value => setSupplierChoice(value ?? null)}
+            placeholder={suppliers.isLoading ? "Searching suppliers…" : "Choose supplier"} />
           <SearchableSelect label="Business Unit" value={unit} options={options(units.data ?? [])}
             onChange={value => {
               setUnit(value);
@@ -333,13 +277,6 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
           {needsWarehouse && <SearchableSelect label="Warehouse" value={warehouse}
             options={options(warehouses.filter(row => row.is_active && Number(row.location_id) === location))}
             onChange={setWarehouse} disabled={!location} />}
-          <label className="text-xs">Document type
-            <select className={PURCHASING_FIELD} value={documentType} required
-              onChange={event => setDocumentType(event.target.value as DocumentType | "")}>
-              <option value="">Choose document type</option>
-              {Object.entries(documentTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
           <label className="text-xs">BUY catalog
             <select className={PURCHASING_FIELD} value={catalog} required
               onChange={event => changeCatalog(event.target.value as PurchaseCatalog | "")}>
@@ -348,41 +285,17 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
               <option value="CATERING">Catering Buy Items</option>
             </select>
           </label>
-          <label className="text-xs">Receiving date
+          <label className="text-xs">Receipt Date
             <input type="date" min="2026-01-01" className={PURCHASING_FIELD} value={receivingDate} required
               onChange={event => setReceivingDate(event.target.value)} />
           </label>
-          {documentType === "PURCHASE_ORDER" && <p className="self-end pb-2 text-xs text-slate-600">
-            Confirm the actual receiving date and quantities against the purchase order.
+          <label className="text-xs">Delivery Note / Reference
+            <input className={PURCHASING_FIELD} maxLength={100} value={reference}
+              onChange={event => setReference(event.target.value)} />
+          </label>
+          {extracted.document_type === "PURCHASE_ORDER" && <p className="self-end pb-2 text-xs text-slate-600">
+            Confirm the actual receipt date and quantities against the purchase order.
           </p>}
-          {isInvoice ? <>
-            <label className="text-xs">Supplier invoice number
-              <input className={PURCHASING_FIELD} maxLength={100} value={invoiceNumber} onChange={event => setInvoiceNumber(event.target.value)} />
-            </label>
-            <label className="text-xs">Invoice date
-              <input type="date" className={PURCHASING_FIELD} value={invoiceDate} onChange={event => setInvoiceDate(event.target.value)} />
-            </label>
-          </> : <>
-            <label className="text-xs">Document number
-              <input className={PURCHASING_FIELD} maxLength={100} value={documentNumber}
-                onChange={event => setDocumentNumber(event.target.value)} />
-            </label>
-            <label className="text-xs">Document date
-              <input type="date" className={PURCHASING_FIELD} value={documentDate}
-                onChange={event => setDocumentDate(event.target.value)} />
-            </label>
-          </>}
-          <label className="text-xs">{isReport ? "Printed Receiving Report total" : "Printed document total"}
-            <input type="number" min={isInvoice ? "0.01" : "0"} step="0.01" className={PURCHASING_FIELD}
-              value={printedTotal} onChange={event => setPrintedTotal(event.target.value)} />
-          </label>
-          <TaxEvidenceFields tax={tax} onChange={setTax} />
-          <label className="text-xs">Supplier PO reference
-            <input className={PURCHASING_FIELD} maxLength={100} value={poNumber} onChange={event => setPoNumber(event.target.value)} />
-          </label>
-          <label className="text-xs">Delivery note reference
-            <input className={PURCHASING_FIELD} maxLength={100} value={doNumber} onChange={event => setDoNumber(event.target.value)} />
-          </label>
         </fieldset>
         {itemMatches.isLoading && <p role="status" className="text-xs text-slate-600">Checking Item Master…</p>}
         {itemMatches.isError && <Button type="button" variant="outline" onClick={() => void itemMatches.refetch()}>Retry Item Master check</Button>}
@@ -390,7 +303,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
           <div className="overflow-x-auto rounded border">
             <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="bg-slate-100">
-                <tr>{["Printed item", "Item master / destination", isReport ? "Qty RR" : "Qty", "Unit cost", ""].map(label => <th scope="col" className="p-2" key={label}>{label}</th>)}</tr>
+                <tr>{["Printed item", "Item master / destination", "Qty", "Unit cost", "PPN %", ""].map(label => <th scope="col" className="p-2" key={label}>{label}</th>)}</tr>
               </thead>
               <tbody>
                 {lines.map((line, index) => (
@@ -425,6 +338,8 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
                       className={PURCHASING_FIELD} value={line.quantity} onChange={event => patch(line.id, { quantity: event.target.value })} /></td>
                     <td className="w-28 p-2"><input aria-label={`Unit cost for row ${index + 1}`} type="number" min="0.0001" step="0.0001"
                       className={PURCHASING_FIELD} value={line.cost} onChange={event => patch(line.id, { cost: event.target.value })} /></td>
+                    <td className="w-24 p-2"><input aria-label={`PPN rate for row ${index + 1}`} type="number" min="0" max="100" step="0.01"
+                      className={PURCHASING_FIELD} value={line.taxRate} onChange={event => patch(line.id, { taxRate: event.target.value })} /></td>
                     <td className="p-2"><button type="button" className="text-red-700 hover:underline" aria-label={`Remove row ${index + 1}`}
                       onClick={() => setLines(current => current.filter(row => row.id !== line.id))}>Remove</button></td>
                   </tr>
@@ -436,9 +351,13 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
             onClick={() => setLines(current => [...current, { ...emptyLine, id: crypto.randomUUID() }])}>Add Item</Button>
         </fieldset>
         {lines.length > 0 && <div className="space-y-1 text-sm">
-          <p className="font-medium">Reviewed item subtotal · Rp {money.format(reviewedTotal)}</p>
-          {difference !== 0 && <p className="text-amber-800">Printed total differs from the reviewed item subtotal by Rp {money.format(difference)}.</p>}
+          <p>Subtotal · Rp {money.format(reviewedTotal)}</p>
+          <p>PPN · Rp {money.format(reviewedTax)}</p>
+          <p className="font-medium">Grand Total · Rp {money.format(reviewedTotal + reviewedTax)}</p>
         </div>}
+        <label className="block text-xs">Notes
+          <textarea className={PURCHASING_TEXTAREA} value={notes} onChange={event => setNotes(event.target.value)} />
+        </label>
       </div>
       {newItem && catalog && <InvoiceProductForm name={newItem.printedName} uom={newItem.unit} catalog={catalog}
         onClose={() => setNewItem(undefined)}
