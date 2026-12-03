@@ -1,5 +1,6 @@
 import hashlib
 import json
+from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
@@ -16,10 +17,11 @@ from app.models.goods_receipt import GoodsReceipt
 from app.models.product import Product
 from app.models.stock_movement import StockMovement
 from app.models.supplier_invoice import SupplierInvoice
-from app.schemas.receiving_photo_import import SaveReceivingPhotoImport, StartPhotoUpload
+from app.schemas.receiving_photo_import import PhotoPageExtraction, SaveReceivingPhotoImport, StartPhotoUpload
 from app.scripts import receiving_photo_worker as worker
 from app.services.file_storage import LocalFileStorage
 from app.services.goods_receipt_service import GoodsReceiptService
+from app.services.receiving_photo_review import assemble_photo_pages
 from test_receiving_line_destinations import setup_receiving
 from test_stock_opname_functional import stock_db
 
@@ -125,28 +127,43 @@ def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch)
         def open(self, path):
             return BytesIO(path.encode())
 
+    calls = []
+    encode = json.dumps
+
     def responses(url, *, headers, json, timeout):
         assert url == "https://api.openai.com/v1/responses"
         assert json["store"] is False
         content = json["input"][0]["content"]
-        assert sum(part["type"] == "input_image" for part in content) == 3
+        assert sum(part["type"] == "input_image" for part in content) == 1
         assert json["text"]["format"]["strict"] is True
-        return response
+        page = len(calls) + 1
+        calls.append(content[0]["text"])
+        if page > 1:
+            assert '"delivery_date_columns": ["2026-02-26", "2026-03-02"]' in content[0]["text"]
+        data = {
+            **extracted,
+            "page_content": "ITEM_TABLE" if page <= 2 else "SUPPORTING_PAGE",
+            "header_delivery_date": None,
+            "delivery_date_columns": ["2026-02-26", "2026-03-02"] if page == 1 else [],
+            "warnings": extracted["warnings"] if page == 2 else [],
+            "lines": [{**extracted["lines"][page - 1], "row_number": page, "printed_tax": None}] if page <= 2 else [],
+        }
+        return httpx.Response(
+            status_code=200, request=httpx.Request("POST", url),
+            json={"status": "completed", "output": [{"content": [{"type": "output_text", "text": encode(data)}]}]},
+        )
 
-    response = httpx.Response(
-        status_code=200, request=httpx.Request("POST", "https://api.openai.com/v1/responses"),
-        json={"status": "completed", "output": [{"content": [{"type": "output_text", "text": json.dumps(extracted)}]}]},
-    )
     monkeypatch.setattr(worker, "S3FileStorage", lambda *_: Storage())
     monkeypatch.setattr(worker.httpx, "post", responses)
-    assert worker.extract_photos([
+    actual = worker.extract_photos([
         {"path": "header.jpg", "mime_type": "image/jpeg"},
         {"path": "continuation.jpg", "mime_type": "image/jpeg"},
         {"path": "signature.jpg", "mime_type": "image/jpeg"},
-    ]) == {**extracted, "warnings": [
-        *extracted["warnings"], "No item rows were read from page 3. Check the source photo.",
-    ]}
-
+    ])
+    assert len(calls) == 3
+    assert [line["quantities"] for line in actual["lines"]] == [line["quantities"] for line in extracted["lines"]]
+    assert actual["invoice_number"] == extracted["invoice_number"]
+    assert actual["warnings"] == ["Page 2: Page 2 item is covered.", "No item rows were read from page 3. Check the source photo."]
 
 def test_receiving_report_keeps_delivery_dates_and_tax_as_evidence(photo_import):
     db, user, job_id, payload = photo_import
@@ -253,3 +270,104 @@ def test_large_document_resumes_missing_pages_and_preserves_order(photo_import):
     payload["deliveries"].pop()
     api.save_receiving_photo_drafts(job_id, SaveReceivingPhotoImport.model_validate(payload), db, user)
     assert db.query(DocumentAttachment).count() == 3
+
+
+def _report_page(rows, *, header_date=None, total=None, tax=None):
+    return PhotoPageExtraction.model_validate({
+        "document_type": "RECEIVING_REPORT",
+        "page_content": "ITEM_TABLE",
+        "header_delivery_date": header_date,
+        "delivery_date_columns": [],
+        "supplier_name": "Fixture Supplier" if header_date else None,
+        "invoice_number": None, "invoice_date": None, "invoice_total": total,
+        "purchase_order_number": None, "delivery_note_number": None,
+        "warnings": [],
+        "tax": {"status": "PRINTED" if tax else "NOT_SHOWN", "amount": tax, "included_in_total": True if tax else None},
+        "lines": [
+            {"page": 1, "row_number": row, "printed_tax": "10", "description": f"Item {row}",
+             "item_code": None, "unit": "PORSI", "unit_cost": "100", "line_total": "100",
+             "quantities": [{"delivery_date": "2026-03-03", "quantity": "1"}]}
+            for row in rows
+        ],
+    })
+
+
+def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, monkeypatch):
+    db, user, job_id, _ = photo_import
+    job = api.owned_job(db, job_id, user)
+    job.photos = [*job.photos, {**job.photos[1], "path": "tail.jpg"}]
+    job.status = "QUEUED"
+    db.commit()
+
+    @contextmanager
+    def session(_):
+        yield db
+
+    attempts = []
+    pages = [
+        _report_page(range(1, 82), header_date="2026-03-03"),
+        _report_page(range(82, 182)),
+        _report_page(range(182, 205), total="22440", tax="2040"),
+    ]
+
+    def read(content, schema, *, page_mode=False):
+        page = int(content[0]["text"].split()[2])
+        attempts.append(page)
+        assert page_mode
+        if page != 1:
+            assert '"header_delivery_date": "2026-03-03"' in content[0]["text"]
+        if attempts == [1, 2]:
+            raise httpx.ReadTimeout("simulated timeout")
+        return pages[page - 1]
+
+    monkeypatch.setattr(worker, "session_for", session)
+    monkeypatch.setattr(worker.settings, "RECEIVING_PHOTO_OPENAI_API_KEY", "fixture-key")
+    monkeypatch.setattr(worker, "S3FileStorage", lambda *_: None)
+    monkeypatch.setattr(worker, "_image_input", lambda *_: {"type": "input_image"})
+    monkeypatch.setattr(worker, "_read_with_openai", read)
+    worker.process_next_photo_import()
+    assert job.status == "FAILED"
+    assert "Page 2 timed out" in job.error_message
+    assert list(job.extraction[worker.PAGE_STATE]) == ["1"]
+    assert api.get_receiving_photo_import(job_id, db, user)["extraction"] is None
+    api.complete_receiving_photo_upload(job_id, db, user)
+    worker.process_next_photo_import()
+    assert attempts == [1, 2, 2, 3]
+    assert job.status == "READY"
+    assert [line["row_number"] for line in job.extraction["lines"]] == list(range(1, 205))
+    assert [sum(line["page"] == page for line in job.extraction["lines"]) for page in [1, 2, 3]] == [81, 100, 23]
+    assert job.extraction["warnings"] == []
+
+
+def test_report_review_flags_missing_rows_duplicates_and_tax_mismatch():
+    data = assemble_photo_pages([
+        _report_page([1, 3], total=None),
+        _report_page([3, 4], total="350", tax="90"),
+    ])
+    assert any("Duplicate printed row numbers: 3" in warning for warning in data["warnings"])
+    assert any("missing from extraction: 2" in warning for warning in data["warnings"])
+    assert any("row amounts do not reconcile" in warning for warning in data["warnings"])
+    assert any("row taxes differ" in warning for warning in data["warnings"])
+
+
+def test_worker_identifies_incomplete_provider_output(monkeypatch):
+    class Storage:
+        def open(self, path):
+            return BytesIO(path.encode())
+
+    def responses(url, *, headers, json, timeout):
+        return httpx.Response(
+            status_code=200, request=httpx.Request("POST", url),
+            json={"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}},
+        )
+
+    monkeypatch.setattr(worker, "S3FileStorage", lambda *_: Storage())
+    monkeypatch.setattr(worker.httpx, "post", responses)
+    with pytest.raises(worker.PageReadError) as result:
+        worker.extract_photos([
+            {"path": "header.jpg", "mime_type": "image/jpeg"},
+            {"path": "continuation.jpg", "mime_type": "image/jpeg"},
+        ])
+    message, detail = worker._failure_message(result.value)
+    assert "Page 1 reached the model's output limit" in message
+    assert "status=incomplete reason=max_output_tokens" in detail
