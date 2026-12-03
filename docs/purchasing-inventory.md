@@ -136,10 +136,12 @@ Purchasing Reports menyediakan Unfinished/Archive. Arsip hanya berlaku pada doku
 
 Periksa receiving yang menunggu approval/posting, jurnal receiving yang masih draft, selisih stock card terhadap stock, issue yang belum diposting, dan dokumen yang belum memiliki supplier invoice. Gunakan source link untuk memeriksa penyebab sebelum membuat koreksi.
 
-### Foto invoice historis
+### Foto Receiving historis
 
-Pilih **Upload Invoice Photos** di Receiving, lalu unggah semua halaman satu invoice sebagai JPEG atau PNG. Maksimal delapan halaman dengan ukuran total 4 MB. Foto dengan judul kolom kuantitas membantu pembacaan halaman lanjutan. Periksa foto dan hasil pembacaan sebelum memilih supplier, item BUY, unit bisnis, lokasi, departemen, dan gudang sesuai tujuan item. Jika satuan pada invoice berbeda dari Item Master, periksa konversi kuantitas dan harga satuan. Referensi PO/DO dari foto dicatat sebagai bukti eksternal.
+Buka **Receiving → Upload Receiving Photos**, lalu unggah semua halaman satu Receiving Report atau invoice supplier sebagai JPEG atau PNG. Maksimal 12 halaman, 4 MB per halaman, dan 24 MB per dokumen. Halaman dapat ditambah bertahap dan diurutkan sebelum **Read Photos**. Periksa foto dan hasil pembacaan sebelum memilih supplier, katalog BUY, unit bisnis, lokasi, departemen, dan gudang sesuai tujuan item.
 
-**Save Receiving Drafts** menyimpan satu draft per tanggal penerimaan. Semua tanggal mengikuti pemeriksaan periode Historical Entry. Foto tersedia pada **Supporting Documents** di detail draft. Jika satu invoice meliputi beberapa tanggal, foto dan nomor invoice menjadi bukti bersama. Setelah posting Receiving, Finance dapat membatalkan draft AP sementara per receipt dan menggabungkan baris penerimaan pada satu Supplier Invoice.
+Untuk **Receiving Report**, periksa tanggal pengiriman dan kolom **Qty RR** per baris. Form menampilkan rentang tanggal penerimaan dan total cetak report. Kolom tanggal dan nomor invoice tersedia untuk dokumen bertipe invoice supplier. Jika hasil OCR lama belum mengenali tipe dokumen, pilih tipe yang tercetak pada foto.
 
-Administrator dapat membuka **Create Item Master** dari baris yang belum dipetakan. Pada Hotel atau Catering Buy Items, **Add from Photos** membuka daftar item untuk dicocokkan atau dibuat satu per satu tanpa membuat Receiving. Nama dan purchase UOM diisi dari hasil baca. Lengkapi kelompok, subkelompok, usage UOM, konversi, dan konfigurasi akuntansi sesuai Item Master.
+Sistem mencocokkan item dengan kode, nama, dan satuan di katalog BUY yang dipilih. Cocokkan kandidat yang perlu ditinjau sebelum membuat item. Jika satuan dokumen berbeda dari Item Master, periksa konversi kuantitas dan harga satuan. Administrator dapat memakai **Create Item Master** untuk item yang belum ditemukan. **Add from Photos** di katalog Hotel dan Catering juga memeriksa item yang sudah ada.
+
+**Save Receiving Drafts** menyimpan satu draft per tanggal penerimaan sesuai aturan periode Historical Entry. Foto sumber disimpan di **Supporting Documents**. Bukti pajak yang tercetak disimpan di catatan Receiving tanpa menambah pajak ke nilai item. Pajak kosong, tidak terbaca, atau belum terkonfirmasi dapat ditinjau di AP bersama invoice supplier. Untuk satu invoice yang meliputi beberapa tanggal, gunakan bukti bersama dan konsolidasikan baris Receiving dalam satu Supplier Invoice di AP.
