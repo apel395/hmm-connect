@@ -1,7 +1,11 @@
 import base64
+import json
 import logging
+import re
 import time
-from datetime import datetime, timedelta, timezone
+from collections.abc import Callable
+from datetime import date, datetime, timedelta, timezone
+from typing import TypeVar
 
 import httpx
 from sqlalchemy import or_, select
@@ -10,8 +14,9 @@ from app.core.config import settings
 from app.core.database import session_for
 from app.core.db_scope import PRIMARY_DB_KEY
 from app.models.receiving_photo_import import ReceivingPhotoImport
-from app.schemas.receiving_photo_import import PhotoExtraction
-from app.services.file_storage import S3FileStorage
+from app.schemas.receiving_photo_import import PhotoExtraction, PhotoPageExtraction
+from app.services.file_storage import FileStorageError, S3FileStorage
+from app.services.receiving_photo_review import assemble_photo_pages
 
 log = logging.getLogger(__name__)
 
@@ -41,27 +46,52 @@ item's 1-based source photo number. Read every photo in the order uploaded. Keep
 """
 
 
-def extract_photos(photos: list[dict]) -> dict:
-    storage = S3FileStorage(settings.S3_BUCKET, settings.S3_PREFIX)
-    content = [{"type": "input_text", "text": "Read the document across all attached pages."}]
-    for index, photo in enumerate(photos, start=1):
-        with storage.open(photo["path"]) as stream:
-            encoded = base64.b64encode(stream.read()).decode("ascii")
-        content.extend([
-            {"type": "input_text", "text": f"Photo {index}"},
-            {"type": "input_image", "image_url": f"data:{photo['mime_type']};base64,{encoded}", "detail": "high"},
-        ])
+PAGE_INSTRUCTIONS = """
+Read only the attached page, even if its text is rotated sideways. Previous-page context is supporting information.
+Keep its document type and shared date headings only when they align with the visible table on this page.
+For a Receiving Report continuation with no per-row date column, use a verified single header delivery date from
+the context. Leave an unreadable printed row date blank. For an invoice continuation, carry forward the ordered
+delivery-date columns only when their positions match. For header_delivery_date, copy a single date printed in
+DELIVERY DATE on the attached page, or null. For delivery_date_columns, copy only dates printed above quantity
+columns on the attached page in left-to-right order. Use [] if none are printed. Do not copy the prior page's rows.
+Use row_number for the printed item row number (positive integer) and printed_tax for the printed tax amount on
+that row. Leave either null when absent or unclear. Keep page subtotals and line tax out of document summary fields.
+Use page_content ITEM_TABLE when the page contains item rows, or SUPPORTING_PAGE for pages with no line items
+such as signatures or terms. Set UNREADABLE when a visible item table cannot be read. A supporting page has no lines.
+"""
+
+ExtractionType = TypeVar("ExtractionType", PhotoExtraction, PhotoPageExtraction)
+PAGE_STATE = "receiving_photo_pages_v1"
+
+
+class PageReadError(RuntimeError):
+    def __init__(self, page: int):
+        self.page = page
+        super().__init__(f"Could not read document page {page}")
+
+
+class JobClaimLost(RuntimeError):
+    pass
+
+
+def _image_input(storage: S3FileStorage, photo: dict) -> dict:
+    with storage.open(photo["path"]) as stream:
+        encoded = base64.b64encode(stream.read()).decode("ascii")
+    return {"type": "input_image", "image_url": f"data:{photo['mime_type']};base64,{encoded}", "detail": "high"}
+
+
+def _read_with_openai(content: list[dict], schema: type[ExtractionType], *, page_mode: bool = False) -> ExtractionType:
     response = httpx.post(
         "https://api.openai.com/v1/responses",
         headers={"Authorization": f"Bearer {settings.RECEIVING_PHOTO_OPENAI_API_KEY}"},
         json={
             "model": settings.RECEIVING_PHOTO_OPENAI_MODEL,
             "store": False,
-            "instructions": INSTRUCTIONS,
+            "instructions": INSTRUCTIONS + (PAGE_INSTRUCTIONS if page_mode else ""),
             "input": [{"role": "user", "content": content}],
             "text": {"format": {
-                "type": "json_schema", "name": "receiving_invoice", "strict": True,
-                "schema": PhotoExtraction.model_json_schema(),
+                "type": "json_schema", "name": "receiving_page" if page_mode else "receiving_invoice", "strict": True,
+                "schema": schema.model_json_schema(),
             }},
             "max_output_tokens": 32768,
         },
@@ -70,19 +100,91 @@ def extract_photos(photos: list[dict]) -> dict:
     response.raise_for_status()
     body = response.json()
     if body.get("status") != "completed":
-        raise ValueError("Invoice extraction did not complete")
+        raise ValueError("Document extraction did not complete")
     output = [
         chunk["text"] for item in body.get("output", [])
         for chunk in item.get("content", []) if chunk.get("type") == "output_text"
     ]
-    extraction = PhotoExtraction.model_validate_json("".join(output))
-    if not extraction.lines:
-        raise ValueError("No document lines were extracted")
-    pages_with_items = {line.page for line in extraction.lines}
-    for page in range(1, len(photos) + 1):
-        if page not in pages_with_items:
-            extraction.warnings.append(f"No item rows were read from page {page}. Check the source photo.")
-    return extraction.model_dump()
+    return schema.model_validate_json("".join(output))
+
+
+def _iso_date(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        return None
+
+
+def extract_photos(
+    photos: list[dict],
+    *,
+    completed_pages: dict | None = None,
+    save_page: Callable[[int, dict], None] | None = None,
+) -> dict:
+    storage = S3FileStorage(settings.S3_BUCKET, settings.S3_PREFIX)
+    if len(photos) == 1:
+        extraction = _read_with_openai(
+            [{"type": "input_text", "text": "Read the document across all attached pages."}, _image_input(storage, photos[0])],
+            PhotoExtraction,
+        )
+        if not extraction.lines:
+            raise ValueError("No document lines were extracted")
+        return extraction.model_dump()
+
+    pages: list[PhotoPageExtraction] = []
+    context: dict = {}
+    for index, photo in enumerate(photos, 1):
+        cached = (completed_pages or {}).get(str(index))
+        if cached is not None:
+            page = PhotoPageExtraction.model_validate(cached)
+        else:
+            try:
+                page = _read_with_openai([
+                    {"type": "input_text", "text": f"Read photo {index} of {len(photos)}. Prior-page context: {json.dumps(context)}"},
+                    _image_input(storage, photo),
+                ], PhotoPageExtraction, page_mode=True)
+                if page.page_content == "UNREADABLE" or (not page.lines and page.page_content != "SUPPORTING_PAGE"):
+                    raise ValueError("The page item table was unreadable")
+            except Exception as exc:
+                raise PageReadError(index) from exc
+            if save_page:
+                save_page(index, page.model_dump())
+
+        pages.append(page)
+        if page.document_type != "UNKNOWN":
+            context.setdefault("document_type", page.document_type)
+        header_date = _iso_date(page.header_delivery_date)
+        if header_date:
+            context.setdefault("header_delivery_date", header_date)
+        columns = [_iso_date(value) for value in page.delivery_date_columns]
+        if columns and all(columns):
+            context.setdefault("delivery_date_columns", columns)
+    return assemble_photo_pages(pages)
+
+
+def _failure_message(error: Exception) -> tuple[str, str]:
+    cause = error.__cause__ if isinstance(error, PageReadError) and error.__cause__ else error
+    label = f"Page {error.page}" if isinstance(error, PageReadError) else "The document"
+    detail = f"{label}: {type(cause).__name__}"
+    if isinstance(cause, httpx.HTTPStatusError):
+        try:
+            code = (cause.response.json().get("error") or {}).get("code")
+        except (ValueError, AttributeError):
+            code = None
+        detail += f" {cause.response.status_code}"
+        if isinstance(code, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", code):
+            detail += f" {code}"
+        if code in ("credit_balance_exhausted", "insufficient_quota"):
+            return "OpenAI API credits are unavailable. Once credits are available, select the same pages and retry.", detail
+    if isinstance(cause, httpx.TimeoutException):
+        return f"{label} timed out. Select the same pages and click Read Photos to retry.", detail
+    if isinstance(cause, FileStorageError):
+        return f"{label} could not be read from storage. Select the same pages and retry.", detail
+    if isinstance(cause, ValueError) and str(cause) == "No document lines were extracted":
+        return "No item rows were found. Select photos that show the item table.", detail
+    return f"{label} could not be extracted. Select the same pages and click Read Photos to retry.", detail
 
 
 def process_next_photo_import() -> None:
@@ -105,18 +207,42 @@ def process_next_photo_import() -> None:
         if job is None:
             return
         job_id, photos = job.id, job.photos
+        completed_pages = dict((job.extraction or {}).get(PAGE_STATE, {}))
         job.status, job.started_at = "PROCESSING", started
         db.commit()
+
+    def save_page(index: int, page: dict) -> None:
+        nonlocal started
+        with session_for(PRIMARY_DB_KEY) as db:
+            current = db.scalar(
+                select(ReceivingPhotoImport)
+                .where(
+                    ReceivingPhotoImport.id == job_id,
+                    ReceivingPhotoImport.started_at == started,
+                    ReceivingPhotoImport.status == "PROCESSING",
+                )
+                .with_for_update()
+            )
+            if current is None:
+                raise JobClaimLost
+            completed_pages[str(index)] = page
+            heartbeat = datetime.now(timezone.utc)
+            current.extraction = {PAGE_STATE: completed_pages.copy()}
+            current.started_at = heartbeat
+            db.commit()
+            started = heartbeat
 
     result, error = None, None
     try:
         if not settings.RECEIVING_PHOTO_OPENAI_API_KEY:
             error = "Photo extraction is missing its worker configuration."
         else:
-            result = extract_photos(photos)
+            result = extract_photos(photos, completed_pages=completed_pages, save_page=save_page)
+    except JobClaimLost:
+        return
     except Exception as exc:
-        log.warning("Receiving photo extraction failed for %s (%s)", job_id, type(exc).__name__)
-        error = "Could not read the invoice. Re-upload the pages to retry."
+        error, detail = _failure_message(exc)
+        log.warning("Receiving photo extraction failed for %s (%s)", job_id, detail)
 
     with session_for(PRIMARY_DB_KEY) as db:
         job = db.scalar(
@@ -126,7 +252,9 @@ def process_next_photo_import() -> None:
         )
         if job and job.status == "PROCESSING":
             job.status = "FAILED" if error else "READY"
-            job.extraction, job.error_message = result, error
+            if result is not None:
+                job.extraction = result
+            job.error_message = error
             db.commit()
 
 

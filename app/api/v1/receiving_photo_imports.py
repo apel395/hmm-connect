@@ -65,7 +65,7 @@ def job_payload(job):
     return {
         "id": job.id,
         "status": job.status,
-        "extraction": job.extraction,
+        "extraction": job.extraction if job.status in ("READY", "SAVED") else None,
         "error_message": job.error_message,
         "receipt_ids": job.receipt_ids or [],
         "uploaded_pages": [index for index, photo in enumerate(job.photos, 1) if "path" in photo],

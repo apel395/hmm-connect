@@ -76,6 +76,18 @@ class PhotoExtraction(BaseModel):
     warnings: list[str]
 
 
+class PhotoPageLine(PhotoLine):
+    row_number: int | None
+    printed_tax: str | None
+
+
+class PhotoPageExtraction(PhotoExtraction):
+    page_content: Literal["ITEM_TABLE", "SUPPORTING_PAGE", "UNREADABLE"]
+    header_delivery_date: str | None
+    delivery_date_columns: list[str]
+    lines: list[PhotoPageLine]
+
+
 class ReviewedItem(GoodsReceiptItemCreate):
     product_id: int = Field(gt=0)
     quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)

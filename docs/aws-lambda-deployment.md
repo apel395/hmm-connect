@@ -110,6 +110,12 @@ Responses API with response storage disabled. Restart the existing export worker
 after deploying the backend code. Photo extraction uses its own worker thread.
 The demo database leaves photo import disabled.
 
+For documents with multiple photos, the worker reads each page separately and
+checkpoints successful pages. A failed import can be resumed by selecting the
+same files in the same order and clicking **Read Photos**. The assembled report
+includes review warnings for row numbering and discrepancies in printed totals
+or tax. Finance confirms tax in AP.
+
 For a release check, use a test user with Receiving create and post permissions
 and a sample invoice with two delivery dates in open periods. Confirm two drafts,
 scope-protected photo access, and idempotent save. Verify Item Master creation
