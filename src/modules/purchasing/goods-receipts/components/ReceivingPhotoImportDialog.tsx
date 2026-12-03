@@ -33,7 +33,6 @@ type Extraction = {
   purchase_order_number?: string | null;
   delivery_note_number: string | null;
   warnings: string[];
-  single_pass_read?: boolean;
   printed_totals?: Partial<Record<"subtotal" | "ppn" | "grand_total", string>>;
   printed_page_numbers?: (number | null)[];
   lines: {
@@ -666,15 +665,6 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
             && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}
-          {!itemCatalog && job?.status === "READY" && job.extraction && !job.extraction.single_pass_read && (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>Re-read these photos to check received quantities and printed totals.</span>
-              <Button variant="outline" disabled={saving} loading={reread.isPending} onClick={() => {
-                setError("");
-                reread.mutate(job.id);
-              }}>Re-read and check totals</Button>
-            </div>
-          )}
           {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={files} onSaving={setSaving} onSaved={saved => {
             queryClient.setQueryData(["receiving-photo-import", saved.id], saved);
             void queryClient.invalidateQueries({ queryKey: ["goods-receipts"] });
@@ -693,6 +683,11 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
             onClick={() => { setError(""); retry.mutate(job.id); }}>Retry saved photos</Button>}
           {(!job || job.status === "FAILED" || busy) && files.length > 0 &&
             <Button disabled={busy} onClick={readPhotos}>Read Photos</Button>}
+          {!itemCatalog && job?.status === "READY" && <Button type="button" variant="outline"
+            disabled={saving} loading={reread.isPending} onClick={() => {
+              setError("");
+              reread.mutate(job.id);
+            }}>Re-read and check totals</Button>}
           {!itemCatalog && job?.status === "READY" && <Button type="submit" form="receiving-photo-review" disabled={reread.isPending} loading={saving}>Save Receiving Draft</Button>}
         </DialogFooter>
       </DialogContent>
