@@ -226,7 +226,9 @@ def complete_receiving_photo_upload(
 def reread_receiving_photo_import(job_id: UUID, db: Session = Depends(get_db), user=Depends(receive_user)):
     require_photo_import(db, user)
     job = owned_job(db, job_id, user, lock=True)
-    if job.status == "READY" and not (job.extraction or {}).get("single_pass_read"):
+    if job.status == "READY":
+        if not job.photos or not all("path" in photo for photo in job.photos):
+            raise HTTPException(409, "Upload all document pages before re-reading them")
         job.status, job.error_message, job.extraction = "QUEUED", None, None
         db.commit()
     return job_payload(job)

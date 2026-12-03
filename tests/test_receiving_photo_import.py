@@ -484,19 +484,17 @@ def test_invoice_preserves_last_page_totals_and_reports_numbering_errors():
     assert any("missing from extraction: 2" in warning for warning in result["warnings"])
 
 
-def test_reread_requeues_legacy_ready_job_and_preserves_photos(photo_import):
+@pytest.mark.parametrize("single_pass_read", [False, True])
+def test_reread_requeues_ready_job_and_preserves_photos(photo_import, single_pass_read):
     db, user, job_id, payload = photo_import
     job = api.owned_job(db, job_id, user)
     original_photos = job.photos
-    job.extraction = {"lines": [], "line_ppn_read": True, "receiving_quantity_checked": True}
+    job.extraction = {"lines": [], "single_pass_read": single_pass_read}
     db.commit()
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
     assert job.photos == original_photos
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
-    job.status = "READY"
-    job.extraction = {"line_ppn_read": True, "printed_totals_checked": True, "receiving_quantity_checked": True, "field_reconciliation_checked": True, "single_pass_read": True}
-    db.commit()
-    assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "READY"
+    assert job.extraction is None
     job.status = "SAVED"
     job.extraction = {"lines": []}
     db.commit()
