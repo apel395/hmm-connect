@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import NAMESPACE_URL, UUID, uuid5
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -226,10 +226,47 @@ def complete_receiving_photo_upload(
 def reread_receiving_photo_import(job_id: UUID, db: Session = Depends(get_db), user=Depends(receive_user)):
     require_photo_import(db, user)
     job = owned_job(db, job_id, user, lock=True)
-    if job.status == "READY" and not (job.extraction or {}).get("field_reconciliation_checked"):
+    if job.status == "READY" and not (job.extraction or {}).get("single_pass_read"):
         job.status, job.error_message, job.extraction = "QUEUED", None, None
         db.commit()
     return job_payload(job)
+
+
+@router.get("")
+def list_receiving_photo_drafts(db: Session = Depends(get_db), user=Depends(receive_user)):
+    require_photo_import(db, user)
+    jobs = db.scalars(
+        select(ReceivingPhotoImport)
+        .where(
+            ReceivingPhotoImport.user_id == user.id,
+            ReceivingPhotoImport.status.in_(("QUEUED", "PROCESSING", "READY", "FAILED")),
+        )
+        .order_by(ReceivingPhotoImport.created_at.desc(), ReceivingPhotoImport.id)
+        .limit(30)
+    )
+    return {"jobs": [
+        {"id": job.id, "status": job.status, "name": job.photos[0].get("name"), "created_at": job.created_at}
+        for job in jobs if job.photos
+    ]}
+
+
+@router.get("/{job_id}/photos/{page}")
+def get_receiving_photo_source(
+    job_id: UUID, page: int, db: Session = Depends(get_db), user=Depends(receive_user),
+):
+    require_photo_import(db, user)
+    job = owned_job(db, job_id, user)
+    if not 1 <= page <= len(job.photos) or "path" not in job.photos[page - 1]:
+        raise HTTPException(404, "Document photo not found")
+    photo = job.photos[page - 1]
+    try:
+        with get_document_storage().open(photo["path"]) as source:
+            content = source.read(MAX_PHOTO_BYTES + 1)
+    except FileStorageError as exc:
+        raise HTTPException(503, "Could not read the stored photo") from exc
+    if len(content) > MAX_PHOTO_BYTES:
+        raise HTTPException(413, "Stored photo exceeds the upload size limit")
+    return Response(content, media_type=photo["mime_type"], headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/{job_id}")
