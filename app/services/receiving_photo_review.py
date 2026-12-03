@@ -4,7 +4,10 @@ from decimal import Decimal
 
 from app.schemas.receiving_photo_import import PhotoPageExtraction
 
-HEADERS = ("supplier_name", "invoice_number", "invoice_date", "purchase_order_number", "delivery_note_number")
+HEADERS = (
+    "supplier_name", "document_number", "document_date", "header_delivery_date",
+    "invoice_number", "invoice_date", "purchase_order_number", "delivery_note_number",
+)
 CENT = Decimal("0.01")
 
 
@@ -56,8 +59,9 @@ def assemble_photo_pages(pages: list[PhotoPageExtraction]) -> dict:
     page_totals = {_amount(page.invoice_total) for page in pages} - {None}
     if len(page_totals) > 1:
         warnings.append("Pages show different printed document totals. Confirm the total on the final page.")
-    if document_type == "RECEIVING_REPORT":
+    if document_type not in ("SUPPLIER_INVOICE", "UNKNOWN"):
         headers.update(invoice_number=None, invoice_date=None)
+    if document_type == "RECEIVING_REPORT":
         numbers = [line["row_number"] for line in lines if line["row_number"] is not None and line["row_number"] > 0]
         counts = Counter(numbers)
         duplicates = sorted(number for number, count in counts.items() if count > 1)

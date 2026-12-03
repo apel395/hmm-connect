@@ -48,7 +48,9 @@ class PhotoLine(BaseModel):
     quantities: list[PhotoQuantity]
 
 
-PhotoDocumentType = Literal["SUPPLIER_INVOICE", "RECEIVING_REPORT"]
+PhotoDocumentType = Literal[
+    "SUPPLIER_INVOICE", "RECEIVING_REPORT", "PURCHASE_RECEIPT", "PURCHASE_ORDER", "DELIVERY_NOTE", "OTHER",
+]
 PhotoTaxStatus = Literal["PRINTED", "NOT_SHOWN", "UNREADABLE", "UNKNOWN"]
 PhotoCatalog = Literal["CATERING", "HOTEL"]
 
@@ -64,9 +66,12 @@ class PhotoTax(BaseModel):
 class PhotoExtraction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    document_type: Literal["SUPPLIER_INVOICE", "RECEIVING_REPORT", "UNKNOWN"]
+    document_type: PhotoDocumentType | Literal["UNKNOWN"]
     tax: PhotoTax
     supplier_name: str | None
+    document_number: str | None
+    document_date: str | None
+    header_delivery_date: str | None
     invoice_number: str | None
     invoice_date: str | None
     invoice_total: str | None
@@ -83,7 +88,6 @@ class PhotoPageLine(PhotoLine):
 
 class PhotoPageExtraction(PhotoExtraction):
     page_content: Literal["ITEM_TABLE", "SUPPORTING_PAGE", "UNREADABLE"]
-    header_delivery_date: str | None
     delivery_date_columns: list[str]
     lines: list[PhotoPageLine]
 
@@ -117,6 +121,9 @@ class ReviewedPhotoTax(BaseModel):
 class SaveReceivingPhotoImport(BaseModel):
     document_type: PhotoDocumentType | None = None
     catalog_type: PhotoCatalog | None = None
+    document_number: str | None = Field(default=None, max_length=100)
+    document_date: date | None = None
+    reported_document_total: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=2)
     reported_receiving_total: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=2)
     document_tax: ReviewedPhotoTax | None = None
     supplier_id: int = Field(gt=0)

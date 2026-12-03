@@ -58,7 +58,7 @@ def read_photo(file: UploadFile, limit: int) -> tuple[bytes, str]:
         return data, "image/jpeg"
     if data.startswith(b"\x89PNG\r\n\x1a\n") and file.content_type == "image/png":
         return data, "image/png"
-    raise HTTPException(415, "Use JPEG or PNG invoice photos")
+    raise HTTPException(415, "Use JPEG or PNG document photos")
 
 
 def job_payload(job):
@@ -78,7 +78,7 @@ def owned_job(db, job_id, user, *, lock=False):
     )
     job = db.scalar(query.with_for_update() if lock else query)
     if job is None:
-        raise HTTPException(404, "Invoice photo import not found")
+        raise HTTPException(404, "Document photo import not found")
     return job
 
 
@@ -110,7 +110,7 @@ def upload_receiving_photos(
 ):
     require_photo_import(db, user)
     if not 1 <= len(photos) <= MAX_LEGACY_FILES:
-        raise HTTPException(422, "Upload 1 to 8 pages of one invoice")
+        raise HTTPException(422, "Upload 1 to 8 pages of one document")
     inputs = []
     remaining = MAX_PHOTO_BYTES
     for file in photos:
@@ -147,7 +147,7 @@ def upload_receiving_photos(
             except FileStorageError:
                 pass
         if isinstance(exc, FileStorageError):
-            raise HTTPException(503, "Could not store invoice photos") from exc
+            raise HTTPException(503, "Could not store document photos") from exc
         raise
     return job_payload(job)
 
@@ -254,19 +254,29 @@ def save_receiving_photo_drafts(
     if job.status == "SAVED":
         return job_payload(job)
     if job.status != "READY":
-        raise HTTPException(409, "Read the invoice photos before saving")
+        raise HTTPException(409, "Read the document photos before saving")
     dates = {delivery.date for delivery in data.deliveries}
     if len(dates) != len(data.deliveries):
         raise HTTPException(422, "Combine items belonging to the same receiving date")
     document_type = data.document_type or (job.extraction or {}).get("document_type")
     is_report = document_type == "RECEIVING_REPORT"
-    invoice_number = None if is_report else (data.invoice_number or "").strip() or None
-    invoice_date = None if is_report else data.invoice_date
-    invoice_total = None if is_report else data.invoice_total
-    report_total = data.reported_receiving_total
-    if is_report and report_total is None:
+    source_label = {
+        "RECEIVING_REPORT": "Receiving Report",
+        "PURCHASE_RECEIPT": "Purchase receipt",
+        "PURCHASE_ORDER": "Purchase order",
+        "DELIVERY_NOTE": "Delivery note",
+        "OTHER": "Purchasing document",
+    }.get(document_type)
+    invoice_number = None if source_label else (data.invoice_number or "").strip() or None
+    invoice_date = None if source_label else data.invoice_date
+    invoice_total = None if source_label else data.invoice_total
+    source_number = (data.document_number or "").strip() or None
+    source_total = data.reported_document_total
+    if source_total is None:
+        source_total = data.reported_receiving_total
+    if is_report and source_total is None:
         # Older clients sent the printed report total in the invoice field.
-        report_total = data.invoice_total
+        source_total = data.invoice_total
     product_ids = {item.product_id for delivery in data.deliveries for item in delivery.items}
     product_query = select(Product.id).where(
         Product.id.in_(product_ids), Product.is_active.is_(True), Product.item_type == "BUY",
@@ -312,7 +322,9 @@ def save_receiving_photo_drafts(
         f"Supplier invoice: {invoice_number}" if invoice_number else None,
         f"Invoice date: {invoice_date}" if invoice_date else None,
         f"Printed invoice total: {invoice_total}" if invoice_total is not None else None,
-        f"Printed Receiving Report total: {report_total}" if is_report and report_total is not None else None,
+        f"{source_label} reference: {source_number}" if source_label and source_number else None,
+        f"{source_label} date: {data.document_date}" if source_label and data.document_date else None,
+        f"Printed {source_label} total: {source_total}" if source_label and source_total is not None else None,
         tax_note,
         f"Supplier PO reference: {data.purchase_order_number}" if data.purchase_order_number else None,
         "Shared invoice across delivery dates. Consolidate the receipt lines in AP." if split and invoice_number else None,
@@ -337,7 +349,7 @@ def save_receiving_photo_drafts(
                 items=[
                     item.model_copy(update={"is_taxable": False, "tax_rate": 0})
                     for item in delivery.items
-                ] if is_report or tax is not None else delivery.items,
+                ] if source_label or tax is not None else delivery.items,
             ),
         )
         if not split:
@@ -346,7 +358,8 @@ def save_receiving_photo_drafts(
         for photo in job.photos:
             db.add(DocumentAttachment(
                 entity_type="GOODS_RECEIPT", entity_id=receipt.id, attachment_type=ATTACHMENT_TYPE,
-                document_number=invoice_number, document_date=delivery.date if is_report else invoice_date,
+                document_number=invoice_number or source_number,
+                document_date=invoice_date if not source_label else data.document_date or (delivery.date if is_report else None),
                 original_file_name=photo["name"], stored_file_name=photo["stored_name"],
                 storage_provider=storage.provider_name, storage_path=photo["path"],
                 mime_type=photo["mime_type"], file_size=photo["size"], checksum_sha256=photo["checksum"],

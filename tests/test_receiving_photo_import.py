@@ -110,6 +110,7 @@ def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch)
         "document_type": "SUPPLIER_INVOICE",
         "tax": {"status": "NOT_SHOWN", "amount": None, "included_in_total": None},
         "supplier_name": "Batam Provision Services", "invoice_number": "062-INV-BPS-II-2026",
+        "document_date": "2026-02-26", "document_number": "062-INV-BPS-II-2026",
         "invoice_date": "2026-02-26", "invoice_total": None, "purchase_order_number": None,
         "delivery_note_number": None, "warnings": ["Page 2 item is covered."],
         "lines": [
@@ -210,6 +211,36 @@ def test_legacy_report_client_does_not_promote_report_total_to_invoice(photo_imp
     assert "Printed Receiving Report total: 150000.00" in receipt.notes
 
 
+@pytest.mark.parametrize(("document_type", "label"), [
+    ("PURCHASE_RECEIPT", "Purchase receipt"),
+    ("PURCHASE_ORDER", "Purchase order"),
+    ("DELIVERY_NOTE", "Delivery note"),
+    ("OTHER", "Purchasing document"),
+])
+def test_purchasing_document_saves_source_header_and_one_receiving_date(photo_import, document_type, label):
+    db, user, job_id, payload = photo_import
+    payload["deliveries"][0]["items"].extend(payload["deliveries"].pop()["items"])
+    payload.update(
+        document_type=document_type,
+        document_number="SOURCE-001",
+        document_date="2026-02-20",
+        reported_document_total="150000.00",
+    )
+    saved = api.save_receiving_photo_drafts(job_id, SaveReceivingPhotoImport.model_validate(payload), db, user)
+    receipt, = [db.get(GoodsReceipt, receipt_id) for receipt_id in saved["receipt_ids"]]
+    assert GoodsReceiptService.business_date(receipt.received_at) == date(2026, 2, 26)
+    assert len(receipt.items) == 2
+    assert receipt.supplier_invoice_number is None
+    assert receipt.supplier_invoice_date is None
+    assert receipt.supplier_document_total is None
+    assert f"{label} reference: SOURCE-001" in receipt.notes
+    assert f"{label} date: 2026-02-20" in receipt.notes
+    assert f"Printed {label} total: 150000.00" in receipt.notes
+    for attachment in db.query(DocumentAttachment).filter_by(entity_id=receipt.id):
+        assert attachment.document_number == "SOURCE-001"
+        assert attachment.document_date == date(2026, 2, 20)
+
+
 def test_photo_item_matching_checks_inactive_items_and_groups_repeated_names(photo_import):
     db, user, job_id, payload = photo_import
     item = db.get(Product, payload["deliveries"][0]["items"][0]["product_id"])
@@ -277,6 +308,8 @@ def _report_page(rows, *, header_date=None, total=None, tax=None):
         "document_type": "RECEIVING_REPORT",
         "page_content": "ITEM_TABLE",
         "header_delivery_date": header_date,
+        "document_date": "2026-03-01" if header_date else None,
+        "document_number": "RR-123" if header_date else None,
         "delivery_date_columns": [],
         "supplier_name": "Fixture Supplier" if header_date else None,
         "invoice_number": None, "invoice_date": None, "invoice_total": total,
@@ -328,7 +361,12 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
     worker.process_next_photo_import()
     assert job.status == "FAILED"
     assert "Page 2 timed out" in job.error_message
-    assert list(job.extraction[worker.PAGE_STATE]) == ["1"]
+    cached_page = job.extraction[worker.PAGE_STATE]["1"]
+    # A checkpoint saved by the previous worker has no generic document header.
+    job.extraction = {worker.PAGE_STATE: {
+        "1": {key: value for key, value in cached_page.items() if key not in ("document_number", "document_date")},
+    }}
+    db.commit()
     assert api.get_receiving_photo_import(job_id, db, user)["extraction"] is None
     api.complete_receiving_photo_upload(job_id, db, user)
     worker.process_next_photo_import()
@@ -336,6 +374,7 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
     assert job.status == "READY"
     assert [line["row_number"] for line in job.extraction["lines"]] == list(range(1, 205))
     assert [sum(line["page"] == page for line in job.extraction["lines"]) for page in [1, 2, 3]] == [81, 100, 23]
+    assert job.extraction["header_delivery_date"] == "2026-03-03"
     assert job.extraction["warnings"] == []
 
 
