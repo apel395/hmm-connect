@@ -33,7 +33,7 @@ type Extraction = {
   purchase_order_number?: string | null;
   delivery_note_number: string | null;
   warnings: string[];
-  field_reconciliation_checked?: boolean;
+  single_pass_read?: boolean;
   printed_totals?: Partial<Record<"subtotal" | "ppn" | "grand_total", string>>;
   printed_page_numbers?: (number | null)[];
   lines: {
@@ -60,6 +60,13 @@ type Job = {
   uploaded_pages?: number[];
 };
 
+type PhotoDraftSummary = {
+  id: string;
+  status: Job["status"];
+  name: string | null;
+  created_at: string;
+};
+
 type ReviewLine = LineRouting & {
   id: string;
   page: number;
@@ -82,17 +89,28 @@ const options = (rows: { id: number; name: string; code?: string }[]) =>
   rows.map(row => ({ id: row.id, label: row.code ? `${row.code} · ${row.name}` : row.name, keywords: [row.name] }));
 const money = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 });
 
-function PhotoPreview({ file }: { file?: File }) {
+function PhotoPreview({ file, jobId, page }: { file?: File; jobId?: string; page?: number }) {
   const [url, setUrl] = useState("");
+  const storedPhoto = useQuery({
+    queryKey: ["receiving-photo-source", jobId, page],
+    queryFn: async () => (await api.get<Blob>(`${path}/${jobId}/photos/${page}`, { responseType: "blob" })).data,
+    enabled: !file && Boolean(jobId && page),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const photo = file ?? storedPhoto.data;
   useEffect(() => {
-    if (!file) return;
-    const source = URL.createObjectURL(file);
+    if (!photo) return;
+    const source = URL.createObjectURL(photo);
     setUrl(source);
     return () => URL.revokeObjectURL(source);
-  }, [file]);
+  }, [photo]);
 
-  return file && url ? <a href={url} target="_blank" rel="noreferrer">
-    <img className="mx-auto max-h-[65vh] w-full rounded border bg-white object-contain" src={url} alt={file.name} />
+  if (!file && storedPhoto.isError) {
+    return <Button variant="outline" type="button" onClick={() => void storedPhoto.refetch()}>Retry source photo</Button>;
+  }
+  return photo && url ? <a href={url} target="_blank" rel="noreferrer">
+    <img className="mx-auto max-h-[65vh] w-full rounded border bg-white object-contain" src={url} alt={file?.name ?? `Source photo ${page}`} />
   </a> : null;
 }
 
@@ -100,6 +118,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
   job: Job; files: File[]; onSaved: (job: Job) => void; onSaving: (pending: boolean) => void;
 }) {
   const extracted = job.extraction!;
+  const photoPages = job.uploaded_pages ?? files.map((_, index) => index + 1);
   const queryClient = useQueryClient();
   const [receivingDate, setReceivingDate] = useState(() => {
     if (extracted.suggested_receiving_date !== undefined) return extracted.suggested_receiving_date ?? "";
@@ -272,14 +291,14 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
     <form id="receiving-photo-review" onSubmit={submit} className="grid gap-4 xl:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
       <div className="space-y-2 xl:sticky xl:top-0 xl:self-start">
         <div className="flex flex-wrap gap-1" aria-label="Source photos">
-          {files.map((file, index) => <Button key={`${file.name}-${index}`} type="button" size="sm"
-            variant={currentPhoto === index ? "primary" : "outline"} onClick={() => setCurrentPhoto(index)}>
-            Photo {index + 1}
+          {photoPages.map(page => <Button key={page} type="button" size="sm"
+            variant={currentPhoto === page - 1 ? "primary" : "outline"} onClick={() => setCurrentPhoto(page - 1)}>
+            Photo {page}
           </Button>)}
         </div>
         {extracted.printed_page_numbers?.[currentPhoto] != null &&
           <p className="text-sm text-slate-600">Printed page {extracted.printed_page_numbers[currentPhoto]}</p>}
-        <PhotoPreview file={files[currentPhoto]} />
+        <PhotoPreview file={files[currentPhoto]} jobId={job.id} page={currentPhoto + 1} />
       </div>
       <div className="min-w-0 space-y-3">
         {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-800">{error}</p>}
@@ -356,7 +375,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
                       {line.source || (line.page ? "Unreadable item" : "Manual row")}
                       {dppDiffers && <span className="block text-amber-800">Check printed DPP Rp {money.format(Number(printedDpp))}</span>}
                       {line.unit && <span className="block text-slate-500">{line.unit}</span>}
-                      {line.page > 0 && line.page <= files.length && <button type="button" className="text-blue-700 underline" onClick={() => setCurrentPhoto(line.page - 1)}>Photo {line.page}</button>}
+                      {line.page > 0 && photoPages.includes(line.page) && <button type="button" className="text-blue-700 underline" onClick={() => setCurrentPhoto(line.page - 1)}>Photo {line.page}</button>}
                     </td>
                     <td className="w-64 p-2">
                       <PhotoItemMatchPicker catalog={catalog} match={matchFor(line)} product={line.product}
@@ -541,11 +560,22 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
     refetchInterval: query => ["QUEUED", "PROCESSING"].includes(query.state.data?.status ?? "") ? 2500 : false,
   });
   const job = status.data;
+  const drafts = useQuery({
+    queryKey: ["receiving-photo-drafts"],
+    queryFn: async () => (await api.get<{ jobs: PhotoDraftSummary[] }>(path)).data.jobs,
+    enabled: !itemCatalog && !jobId,
+  });
+  const retry = useMutation({
+    mutationFn: async (id: string) => (await api.post<Job>(`${path}/uploads/${id}/complete`)).data,
+    onSuccess: data => queryClient.setQueryData(["receiving-photo-import", data.id], data),
+    onError: failure => setError(readPurchasingError(failure).message),
+  });
   const upload = useMutation({
     mutationFn: () => uploadDocumentPhotos(files, setUploadProgress),
     onSuccess: data => {
       queryClient.setQueryData(["receiving-photo-import", data.id], data);
       setJobId(data.id);
+      void queryClient.invalidateQueries({ queryKey: ["receiving-photo-drafts"] });
     },
     onError: failure => setError(readPurchasingError(failure).message),
   });
@@ -557,7 +587,7 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
     },
     onError: failure => setError(readPurchasingError(failure).message),
   });
-  const busy = upload.isPending || reread.isPending || job?.status === "QUEUED" || job?.status === "PROCESSING";
+  const busy = upload.isPending || reread.isPending || retry.isPending || job?.status === "QUEUED" || job?.status === "PROCESSING";
   const [saving, setSaving] = useState(false);
 
   function readPhotos() {
@@ -584,10 +614,28 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
   }
 
   return (
-    <Dialog open onOpenChange={value => { if (!value && !saving) onClose(); }}>
+    <Dialog open onOpenChange={value => { if (!value && !saving && !upload.isPending) onClose(); }}>
       <DialogContent className="max-w-[1450px]">
         <DialogHeader><DialogTitle>{itemCatalog ? "Add Item Master from Photos" : "Upload Historical Receiving Photos"}</DialogTitle></DialogHeader>
         <DialogBody className="space-y-4">
+          {!itemCatalog && !jobId && drafts.data && drafts.data.length > 0 && <div>
+            <h3 className="mb-2 text-sm font-semibold">Recent photo drafts</h3>
+            <ul className="space-y-1">
+              {drafts.data.map(draft => <li key={draft.id}>
+                <Button variant="outline" type="button" disabled={upload.isPending} onClick={() => {
+                  setFiles([]);
+                  setError("");
+                  setJobId(draft.id);
+                }}>{draft.name ?? "Document photos"} · {new Date(draft.created_at).toLocaleDateString("id-ID")} · {
+                  draft.status === "READY" ? "Ready to review" : draft.status === "FAILED" ? "Read failed" : "Reading"
+                }</Button>
+              </li>)}
+            </ul>
+          </div>}
+          {!itemCatalog && !jobId && drafts.isError && <Button type="button" variant="outline"
+            onClick={() => void drafts.refetch()}>Retry loading photo drafts</Button>}
+          {!itemCatalog && jobId && !upload.isPending && <Button type="button" variant="outline" disabled={saving || reread.isPending}
+            onClick={() => changeFiles([])}>Back to photo drafts</Button>}
           {(!job || job.status === "FAILED" || busy) && <>
             <label className="block text-sm">Add JPEG or PNG pages of one purchasing document, such as a receipt, purchase order, or Receiving Report. Up to 12 pages, 4 MB per page and 24 MB total.
               <input type="file" accept="image/jpeg,image/png" multiple disabled={busy} className="mt-1 block max-w-full"
@@ -613,10 +661,12 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           </>}
           {(error || job?.error_message) && <p role="alert" className="text-sm text-red-800">{error || job?.error_message}</p>}
           {busy && <p role="status" className="text-sm">{upload.isPending ? uploadProgress : job?.status === "QUEUED" ? "Waiting for the extraction worker…" : "Reading document photos…"}</p>}
+          {!itemCatalog && (job?.status === "QUEUED" || job?.status === "PROCESSING") &&
+            <p className="text-sm text-slate-600">You can close this window and reopen the result from Recent photo drafts.</p>}
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
             && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}
-          {!itemCatalog && job?.status === "READY" && job.extraction && !job.extraction.field_reconciliation_checked && (
+          {!itemCatalog && job?.status === "READY" && job.extraction && !job.extraction.single_pass_read && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span>Re-read these photos to check received quantities and printed totals.</span>
               <Button variant="outline" disabled={saving} loading={reread.isPending} onClick={() => {
@@ -628,6 +678,7 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={files} onSaving={setSaving} onSaved={saved => {
             queryClient.setQueryData(["receiving-photo-import", saved.id], saved);
             void queryClient.invalidateQueries({ queryKey: ["goods-receipts"] });
+            void queryClient.invalidateQueries({ queryKey: ["receiving-photo-drafts"] });
           }} />}
           {!itemCatalog && job?.status === "SAVED" && <div role="status" className="space-y-2">
             <p>{job.receipt_ids.length} Receiving draft{job.receipt_ids.length === 1 ? "" : "s"} saved.</p>
@@ -637,8 +688,11 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           </div>}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" disabled={saving} onClick={onClose}>Close</Button>
-          {(!job || job.status === "FAILED" || busy) && <Button disabled={!files.length || busy} onClick={readPhotos}>Read Photos</Button>}
+          <Button variant="outline" disabled={saving || upload.isPending} onClick={onClose}>Close</Button>
+          {job?.status === "FAILED" && !files.length && <Button loading={retry.isPending}
+            onClick={() => { setError(""); retry.mutate(job.id); }}>Retry saved photos</Button>}
+          {(!job || job.status === "FAILED" || busy) && files.length > 0 &&
+            <Button disabled={busy} onClick={readPhotos}>Read Photos</Button>}
           {!itemCatalog && job?.status === "READY" && <Button type="submit" form="receiving-photo-review" disabled={reread.isPending} loading={saving}>Save Receiving Draft</Button>}
         </DialogFooter>
       </DialogContent>
