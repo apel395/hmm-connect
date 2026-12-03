@@ -27,6 +27,7 @@ type Extraction = {
   document_number?: string | null;
   document_date?: string | null;
   header_delivery_date?: string | null;
+  suggested_receiving_date?: string | null;
   invoice_number?: string | null;
   invoice_date?: string | null;
   purchase_order_number?: string | null;
@@ -101,6 +102,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
   const extracted = job.extraction!;
   const queryClient = useQueryClient();
   const [receivingDate, setReceivingDate] = useState(() => {
+    if (extracted.suggested_receiving_date !== undefined) return extracted.suggested_receiving_date ?? "";
     if (extracted.header_delivery_date) return extracted.header_delivery_date;
     if (extracted.document_type === "PURCHASE_ORDER") return "";
     const dates = new Set(extracted.lines.flatMap(line =>
