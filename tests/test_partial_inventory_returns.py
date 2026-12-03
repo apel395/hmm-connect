@@ -16,7 +16,7 @@ from app.models.stock_movement import StockMovement
 from app.schemas.inventory_return import ReturnInput, ReplacementInput, ReturnCreditInput
 from app.services import inventory_return_service as service
 from app.services.fiscal_period_service import FiscalPeriodService
-from app.api.v1.inventory_period_report import period_report
+from app.api.v1.inventory_period_report import _inventory_category, period_report
 from app.api.v1.inventory_returns import create as api_create
 
 
@@ -148,6 +148,13 @@ def test_closed_period_and_authorization(setup_return):
     assert db.query(StockMovement).count() == 0
 
 
+def test_period_report_inventory_category_mapping():
+    assert _inventory_category('100-300-100', 'Food Inventory') == 'Makanan'
+    assert _inventory_category(None, 'Beverage Inventory') == 'Minuman'
+    assert _inventory_category('100-300-700', 'Material Inventory') == 'Lainnya'
+    assert _inventory_category(None, None) == 'Lainnya'
+
+
 def test_period_report_returns_replacements_and_full_filtered_totals(setup_return):
     db, source, accounts, user, _, today = setup_return
     row = new_return(setup_return)
@@ -162,6 +169,11 @@ def test_period_report_returns_replacements_and_full_filtered_totals(setup_retur
     assert first['items'][0]['opening_quantity'] == 10
     assert first['items'][0]['closing_quantity'] == 7
     assert first['summary']['opening_value'] + first['summary']['in_value'] - first['summary']['out_value'] == first['summary']['closing_value']
+    categories = first['totals_by_category']
+    assert [row['category'] for row in categories] == ['Makanan', 'Minuman', 'Lainnya']
+    assert sum(row['stock_lines'] for row in categories) == first['total_items']
+    assert sum(row['closing_value'] for row in categories) == first['summary']['closing_value']
+    assert sum(row['closing_value'] for row in first['totals_by_account']) == first['summary']['closing_value']
     service.replace_goods(db,row.id,ReplacementInput(received_date=today,delivery_note='R',
         items=[{'return_item_id':row.items[0].id,'quantity':3}]),user);db.commit()
     final = period_report(page=1,**args)

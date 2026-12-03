@@ -1,10 +1,12 @@
 from app.services.stock_movement_value import sql_movement_value, sql_signed_movement_value
 from datetime import date
+from decimal import Decimal
 from math import ceil
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, case, func, or_, select, union
 from app.core.database import get_db
 from app.dependencies.auth import get_current_user
+from app.models.chart_of_account import ChartOfAccount
 from app.models.inventory import Inventory
 from app.models.product import Product
 from app.models.warehouse import Warehouse
@@ -16,6 +18,19 @@ from app.services.organization_access import resolve_organization_access
 from app.api.v1.inventory import _effective_movement_date
 
 router = APIRouter(prefix='/inventory/period-report', tags=['Inventory Reports'])
+
+
+def _inventory_category(account_number: str | None, account_name: str | None) -> str:
+    code = (account_number or "").strip()
+    name = (account_name or "").lower()
+    if code.startswith("100-300-100") or "food" in name or "makanan" in name:
+        return "Makanan"
+    if code.startswith("100-300-500") or "beverage" in name or "minuman" in name:
+        return "Minuman"
+    return "Lainnya"
+
+
+CATEGORY_ORDER = ["Makanan", "Minuman", "Lainnya"]
 
 
 @router.get('')
@@ -62,9 +77,9 @@ def period_report(date_from: date, date_to: date, warehouse_id: int | None = Non
     movements = db.query(StockMovement.product_id.label('product_id'), StockMovement.warehouse_id.label('warehouse_id'),
         *[value.label(name) for name, value in expressions.items()]).outerjoin(GoodsReceipt,
         GoodsReceipt.id == StockMovement.goods_receipt_id).group_by(StockMovement.product_id, StockMovement.warehouse_id).subquery()
-    q = db.query(Product, Warehouse, Inventory, *[func.coalesce(movements.c[name], 0).label(name) for name in expressions])
+    q = db.query(Product, Warehouse, Inventory, ChartOfAccount, *[func.coalesce(movements.c[name], 0).label(name) for name in expressions])
     q = q.select_from(keys).join(Product, Product.id == keys.c.product_id).join(Warehouse, Warehouse.id == keys.c.warehouse_id)
-    q = q.outerjoin(Location, Location.id == Warehouse.location_id).outerjoin(Inventory,
+    q = q.outerjoin(Location, Location.id == Warehouse.location_id).outerjoin(ChartOfAccount, ChartOfAccount.id == Product.inventory_account_id).outerjoin(Inventory,
         and_(Inventory.product_id == keys.c.product_id, Inventory.warehouse_id == keys.c.warehouse_id)).outerjoin(movements,
         and_(movements.c.product_id == keys.c.product_id, movements.c.warehouse_id == keys.c.warehouse_id))
     q = apply_warehouse_scope(q, user)
@@ -89,23 +104,74 @@ def period_report(date_from: date, date_to: date, warehouse_id: int | None = Non
     # Never sum quantities across KG, PCS, LTR, etc.
     by_uom = q.with_entities(Product.uom, func.sum(opening_qty), func.sum(movements.c.in_quantity),
         func.sum(movements.c.out_quantity), func.sum(closing_qty)).group_by(Product.uom).all()
-    rows = []
-    from decimal import Decimal
-    for result in q.order_by(Warehouse.code, Product.code, Product.id).offset((page - 1) * page_size).limit(page_size):
-        product, warehouse, inventory, *values = result
+
+    def _row_payload(product, warehouse, inventory, account, *values):
         stats = dict(zip(expressions, values))
         quantity = Decimal(inventory.quantity or 0) if inventory else Decimal('0')
         value = quantity * Decimal(inventory.average_cost or 0) if inventory else Decimal('0')
         closing = quantity - stats.pop('later_quantity')
         end_value = value - stats.pop('later_value')
         first_id = stats.pop('first_movement_id')
-        rows.append({'id': inventory.id if inventory else -int(first_id), 'product_id': product.id, 'product_code': product.code, 'product_name': product.name,
+        category = _inventory_category(getattr(account, 'account_number', None), getattr(account, 'account_name', None))
+        return {
+            'id': inventory.id if inventory else -int(first_id),
+            'product_id': product.id, 'product_code': product.code, 'product_name': product.name,
             'warehouse_id': warehouse.id, 'warehouse': warehouse.name, 'uom': product.uom,
-            **stats, 'opening_quantity': closing - stats['in_quantity'] + stats['out_quantity'],
-            'closing_quantity': closing, 'opening_value': end_value - stats['in_value'] + stats['out_value'],
-            'closing_value': end_value, 'missing_inventory_snapshot': inventory is None})
-    return {'items': rows, 'total_items': total, 'total_pages': ceil(total / page_size),
+            'inventory_category': category,
+            'inventory_account_code': getattr(account, 'account_number', None),
+            'inventory_account_name': getattr(account, 'account_name', None),
+            **stats,
+            'opening_quantity': closing - stats['in_quantity'] + stats['out_quantity'],
+            'closing_quantity': closing,
+            'opening_value': end_value - stats['in_value'] + stats['out_value'],
+            'closing_value': end_value,
+            'missing_inventory_snapshot': inventory is None,
+        }
+
+    account_rows = q.with_entities(
+        ChartOfAccount.id.label('account_id'),
+        ChartOfAccount.account_number.label('account_number'),
+        ChartOfAccount.account_name.label('account_name'),
+        func.count().label('stock_lines'),
+        func.coalesce(func.sum(opening_qty), 0).label('opening_value'),
+        func.coalesce(func.sum(movements.c.in_value), 0).label('in_value'),
+        func.coalesce(func.sum(movements.c.out_value), 0).label('out_value'),
+        func.coalesce(func.sum(closing_value), 0).label('closing_value'),
+    ).group_by(ChartOfAccount.id, ChartOfAccount.account_number, ChartOfAccount.account_name).all()
+    totals_by_account = []
+    for account_id, account_number, account_name, stock_lines, opening, incoming, outgoing, closing in account_rows:
+        totals_by_account.append({
+            'account_id': account_id,
+            'account_code': account_number,
+            'account_name': account_name,
+            'inventory_category': _inventory_category(account_number, account_name),
+            'stock_lines': int(stock_lines or 0),
+            'opening_value': Decimal(opening or 0),
+            'in_value': Decimal(incoming or 0),
+            'out_value': Decimal(outgoing or 0),
+            'closing_value': Decimal(closing or 0),
+        })
+    totals_by_account.sort(key=lambda row: row['account_code'] or '')
+
+    category_totals = {name: {
+        'category': name, 'opening_value': Decimal('0'), 'in_value': Decimal('0'),
+        'out_value': Decimal('0'), 'closing_value': Decimal('0'), 'stock_lines': 0,
+    } for name in CATEGORY_ORDER}
+    for account in totals_by_account:
+        bucket = category_totals[account['inventory_category']]
+        bucket['stock_lines'] += account['stock_lines']
+        for key in ('opening_value', 'in_value', 'out_value', 'closing_value'):
+            bucket[key] += account[key]
+
+    rows = [_row_payload(*result) for result in q.order_by(Warehouse.code, Product.code, Product.id).offset((page - 1) * page_size).limit(page_size)]
+    return {
+        'items': rows,
+        'total_items': total,
+        'total_pages': ceil(total / page_size),
         'summary': dict(zip(('opening_value', 'in_value', 'out_value', 'closing_value'), summary)),
         'quantity_totals_by_uom': [{'uom': uom, 'opening': opening or 0, 'in_quantity': inc or 0,
                                   'out_quantity': out or 0, 'closing': closing or 0} for uom, opening, inc, out, closing in by_uom],
-        'basis': 'CURRENT_SNAPSHOT_ROLLED_BACK_BY_RECORDED_MOVEMENTS'}
+        'totals_by_category': [category_totals[name] for name in CATEGORY_ORDER],
+        'totals_by_account': totals_by_account,
+        'basis': 'CURRENT_SNAPSHOT_ROLLED_BACK_BY_RECORDED_MOVEMENTS',
+    }
