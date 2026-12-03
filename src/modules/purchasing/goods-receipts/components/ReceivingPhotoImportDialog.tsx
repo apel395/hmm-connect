@@ -48,10 +48,11 @@ type Extraction = {
 
 type Job = {
   id: string;
-  status: "QUEUED" | "PROCESSING" | "READY" | "SAVED" | "FAILED";
+  status: "UPLOADING" | "QUEUED" | "PROCESSING" | "READY" | "SAVED" | "FAILED";
   extraction: Extraction | null;
   error_message: string | null;
   receipt_ids: number[];
+  uploaded_pages?: number[];
 };
 
 type ReviewLine = LineRouting & {
@@ -481,9 +482,47 @@ function ItemMasterReview({ job, files, catalog }: { job: Job; files: File[]; ca
   </div>;
 }
 
+const maxPageBytes = 4 * 1024 * 1024;
+const maxDocumentPages = 12;
+const maxDocumentBytes = 24 * 1024 * 1024;
+const multipart = { headers: { "Content-Type": "multipart/form-data" } };
+
+async function uploadDocumentPhotos(files: File[], onProgress: (message: string) => void): Promise<Job> {
+  const size = files.reduce((total, file) => total + file.size, 0);
+  if (files.length <= 8 && size <= maxPageBytes) {
+    const form = new FormData();
+    files.forEach(file => form.append("photos", file));
+    return (await api.post<Job>(path, form, multipart)).data;
+  }
+
+  const pages: { checksum: string; size: number }[] = [];
+  for (const file of files) {
+    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    pages.push({ checksum, size: file.size });
+  }
+  if (new Set(pages.map(page => page.checksum)).size < pages.length) {
+    throw new Error("The upload contains an identical photo twice.");
+  }
+  const job = (await api.post<Job>(`${path}/uploads`, { pages })).data;
+  if (job.status !== "UPLOADING" && job.status !== "FAILED") return job;
+
+  const received = new Set(job.uploaded_pages);
+  for (const [index, file] of files.entries()) {
+    const page = index + 1;
+    if (received.has(page)) continue;
+    onProgress(`Uploading page ${page} of ${files.length}…`);
+    const form = new FormData();
+    form.append("photo", file);
+    await api.post(`${path}/uploads/${job.id}/pages/${page}`, form, multipart);
+  }
+  return (await api.post<Job>(`${path}/uploads/${job.id}/complete`)).data;
+}
+
 export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { onClose: () => void; itemCatalog?: PurchaseCatalog }) {
   const [files, setFiles] = useState<File[]>([]);
   const [jobId, setJobId] = useState<string>();
+  const [uploadProgress, setUploadProgress] = useState("");
   const [error, setError] = useState("");
   const queryClient = useQueryClient();
   const status = useQuery({
@@ -494,11 +533,7 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
   });
   const job = status.data;
   const upload = useMutation({
-    mutationFn: async () => {
-      const form = new FormData();
-      files.forEach(file => form.append("photos", file));
-      return (await api.post<Job>(path, form, { headers: { "Content-Type": "multipart/form-data" } })).data;
-    },
+    mutationFn: () => uploadDocumentPhotos(files, setUploadProgress),
     onSuccess: data => {
       queryClient.setQueryData(["receiving-photo-import", data.id], data);
       setJobId(data.id);
@@ -509,12 +544,26 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
   const [saving, setSaving] = useState(false);
 
   function readPhotos() {
-    if (!files.length || files.length > 8 || files.reduce((size, file) => size + file.size, 0) > 4 * 1024 * 1024) {
-      setError("Select 1 to 8 JPEG or PNG photos, up to 4 MB total.");
+    if (!files.length || files.length > maxDocumentPages || files.some(file => !file.size || file.size > maxPageBytes)
+      || files.reduce((size, file) => size + file.size, 0) > maxDocumentBytes) {
+      setError("Select 1 to 12 JPEG or PNG photos, up to 4 MB per page and 24 MB total.");
       return;
     }
     setError("");
+    setUploadProgress("Preparing document pages…");
     upload.mutate();
+  }
+
+  function changeFiles(next: File[]) {
+    setFiles(next);
+    setJobId(undefined);
+    setError("");
+  }
+
+  function movePage(index: number, offset: number) {
+    const next = [...files];
+    [next[index], next[index + offset]] = [next[index + offset], next[index]];
+    changeFiles(next);
   }
 
   return (
@@ -523,14 +572,30 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
         <DialogHeader><DialogTitle>{itemCatalog ? "Add Item Master from Photos" : "Upload Historical Receiving Photos"}</DialogTitle></DialogHeader>
         <DialogBody className="space-y-4">
           {(!job || job.status === "FAILED" || busy) && <>
-            <label className="block text-sm">Select all JPEG or PNG pages of one Receiving Report or supplier invoice, up to 4 MB total.
+            <label className="block text-sm">Add JPEG or PNG pages of one Receiving Report or supplier invoice. Up to 12 pages, 4 MB per page and 24 MB total.
               <input type="file" accept="image/jpeg,image/png" multiple disabled={busy} className="mt-1 block max-w-full"
-                onChange={event => { setFiles(Array.from(event.target.files ?? [])); setJobId(undefined); setError(""); }} />
+                onChange={event => {
+                  const added = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = "";
+                  if (added.length) changeFiles([...files, ...added]);
+                }} />
             </label>
-            <ol className="space-y-1 text-sm text-slate-600">{files.map((file, index) => <li key={`${file.name}-${index}`}>{index + 1}. {file.name}</li>)}</ol>
+            <ol className="space-y-1 text-sm text-slate-600">{files.map((file, index) => (
+              <li className="flex flex-wrap items-center gap-2" key={`${file.name}-${index}`}>
+                <span className="min-w-0 break-all">Page {index + 1} · {file.name}</span>
+                <div className="flex items-center gap-1">
+                  <Button type="button" size="sm" variant="outline" disabled={busy || index === 0}
+                    aria-label={`Move page ${index + 1} up`} onClick={() => movePage(index, -1)}>Up</Button>
+                  <Button type="button" size="sm" variant="outline" disabled={busy || index === files.length - 1}
+                    aria-label={`Move page ${index + 1} down`} onClick={() => movePage(index, 1)}>Down</Button>
+                  <Button type="button" size="sm" variant="outline" disabled={busy}
+                    aria-label={`Remove page ${index + 1}`} onClick={() => changeFiles(files.filter((_, i) => i !== index))}>Remove</Button>
+                </div>
+              </li>
+            ))}</ol>
           </>}
           {(error || job?.error_message) && <p role="alert" className="text-sm text-red-800">{error || job?.error_message}</p>}
-          {busy && <p role="status" className="text-sm">{job?.status === "QUEUED" ? "Waiting for the extraction worker…" : "Reading document photos…"}</p>}
+          {busy && <p role="status" className="text-sm">{upload.isPending ? uploadProgress : job?.status === "QUEUED" ? "Waiting for the extraction worker…" : "Reading document photos…"}</p>}
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
             && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}

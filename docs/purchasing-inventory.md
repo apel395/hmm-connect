@@ -138,7 +138,7 @@ Periksa receiving yang menunggu approval/posting, jurnal receiving yang masih dr
 
 ### Foto Receiving historis
 
-Buka **Receiving → Upload Receiving Photos**, lalu unggah semua halaman satu Receiving Report atau invoice supplier sebagai JPEG atau PNG. Maksimal delapan halaman dengan ukuran total 4 MB. Periksa foto dan hasil pembacaan sebelum memilih supplier, katalog BUY, unit bisnis, lokasi, departemen, dan gudang sesuai tujuan item.
+Buka **Receiving → Upload Receiving Photos**, lalu unggah semua halaman satu Receiving Report atau invoice supplier sebagai JPEG atau PNG. Maksimal 12 halaman, 4 MB per halaman, dan 24 MB per dokumen. Halaman dapat ditambah bertahap dan diurutkan sebelum **Read Photos**. Periksa foto dan hasil pembacaan sebelum memilih supplier, katalog BUY, unit bisnis, lokasi, departemen, dan gudang sesuai tujuan item.
 
 Untuk **Receiving Report**, periksa tanggal pengiriman dan kolom **Qty RR** per baris. Form menampilkan rentang tanggal penerimaan dan total cetak report. Kolom tanggal dan nomor invoice tersedia untuk dokumen bertipe invoice supplier. Jika hasil OCR lama belum mengenali tipe dokumen, pilih tipe yang tercetak pada foto.
 
