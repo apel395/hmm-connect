@@ -29,6 +29,7 @@ import {
 } from "@/utils/inventoryPrint";
 import { todayLocal } from "@/utils/dateConstraints";
 
+type Category = "Makanan" | "Minuman" | "Lainnya";
 type Row = {
   id: number;
   product_id: number;
@@ -37,6 +38,7 @@ type Row = {
   warehouse_id: number;
   warehouse: string;
   uom: string;
+  inventory_category?: Category;
   missing_inventory_snapshot: boolean;
 } & Record<string, number | string | boolean>;
 type Page = {
@@ -50,6 +52,14 @@ type Page = {
     in_quantity: number;
     out_quantity: number;
     closing: number;
+  }>;
+  totals_by_category?: Array<{
+    category: Category;
+    opening_value: number;
+    in_value: number;
+    out_value: number;
+    closing_value: number;
+    stock_lines: number;
   }>;
 };
 const input = `${FORM_UI.controlBase} ${FORM_UI.density.compact.control}`;
@@ -65,6 +75,8 @@ const columns = [
 ] as const;
 
 /** One purpose-built report shared by print preview and filtered Excel export. */
+const categoryLabel = (c: Category) => c === "Lainnya" ? "Lainnya (Material / Fuel / Other)" : c;
+
 function buildPeriodReport(
   data: Page,
   context: string,
@@ -80,48 +92,46 @@ function buildPeriodReport(
   const closingValue = Number(data.summary?.closing_value ?? 0);
   const closingCell = (value: unknown): PrintCell =>
     printCell(printMoney(value), Number(value ?? 0), "#,##0.00");
+  const order: Category[] = ["Makanan", "Minuman", "Lainnya"];
+  const grouped = order.map((category) => {
+    const rows = data.items.filter((r) => (r.inventory_category ?? "Lainnya") === category);
+    const totals = data.totals_by_category?.find((t) => t.category === category);
+    return { category, rows, totals };
+  }).filter((g) => g.rows.length || Number(g.totals?.stock_lines ?? 0) > 0);
 
   return {
     title: "Stock Movement Summary",
     context: `${context} · ${measure}`,
     excelSheetName: "Stock Movement Summary",
-    excelWidths: [16, 34, 20, 8, ...columns.map(() => 16), 18],
-    summary: isValue
-      ? `Opening ${printMoney(data.summary?.opening_value)} · In ${printMoney(data.summary?.in_value)} · Out ${printMoney(data.summary?.out_value)} · Closing ${printMoney(
-          data.summary?.closing_value,
-        )}`
-      : `Quantity basis · Closing value ${printMoney(data.summary?.closing_value)}`,
+    excelWidths: [16, 34, 20, 8, ...columns.map(() => 14), 18],
+    summary: `Opening ${printMoney(data.summary?.opening_value)} · In ${printMoney(data.summary?.in_value)} · Out ${printMoney(data.summary?.out_value)} · Closing ${printMoney(data.summary?.closing_value)}`,
     columns: [
       { label: "Code", code: true },
       { label: "Description" },
       { label: "Warehouse" },
       { label: "UOM" },
-      ...columns.map(([, title]) => ({
-        label: title,
-        numeric: true,
-        format: measureFormat,
-      })),
+      ...columns.map(([, title]) => ({ label: title, numeric: true, format: measureFormat })),
       { label: "Closing value", numeric: true, format: "#,##0.00" },
     ],
-    groups: [
-      {
-        title: "Filtered stock lines",
-        rows: data.items.map((row) => [
-          row.product_code,
-          row.product_name,
-          row.warehouse,
-          row.uom,
-          ...columns.map(([key]) => measureCell(row[keyFor(key)])),
-          closingCell(row.closing_value),
-        ]),
-      },
-    ],
+    groups: grouped.map(({ category, rows, totals }) => ({
+      title: `${categoryLabel(category)} · ${totals?.stock_lines ?? rows.length} lines${isValue ? ` · In ${printMoney(totals?.in_value)} · Out ${printMoney(totals?.out_value)}` : ""} · Closing ${printMoney(totals?.closing_value)}`,
+      rows: rows.map((row) => [
+        row.product_code,
+        row.product_name,
+        row.warehouse,
+        row.uom,
+        ...columns.map(([key]) => measureCell(row[keyFor(key)])),
+        closingCell(row.closing_value),
+      ]),
+      footer: [
+        `${category} total`, null, null, null,
+        ...columns.map(() => null),
+        printCell(printMoney(totals?.closing_value ?? 0), Number(totals?.closing_value ?? 0), "#,##0.00"),
+      ],
+    })),
     rowCount: data.items.length,
     footer: [
-      "Grand total",
-      null,
-      null,
-      null,
+      "Grand total", null, null, null,
       ...columns.map(() => null),
       printCell(printMoney(closingValue), closingValue, "#,##0.00"),
     ],
@@ -320,6 +330,24 @@ export default function InventoryPeriodReportPage() {
         { label: "Outgoing", value: printMoney(query.data?.summary.out_value) },
         { label: "Closing value", value: printMoney(query.data?.summary.closing_value) },
       ]} />
+      {!!query.data?.totals_by_category?.length && (
+        <div className="grid gap-3 md:grid-cols-3">
+          {query.data.totals_by_category.map((cat) => (
+            <Card key={cat.category} className="p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-semibold">{categoryLabel(cat.category)}</div>
+                <span className="text-xs text-slate-500">{cat.stock_lines} lines</span>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                <div><div className="text-slate-500">Opening</div><div className="font-medium tabular-nums">{printMoney(cat.opening_value)}</div></div>
+                <div><div className="text-slate-500">Incoming</div><div className="font-medium tabular-nums text-emerald-700">{printMoney(cat.in_value)}</div></div>
+                <div><div className="text-slate-500">Outgoing</div><div className="font-medium tabular-nums text-amber-700">{printMoney(cat.out_value)}</div></div>
+                <div><div className="text-slate-500">Closing</div><div className="font-semibold tabular-nums">{printMoney(cat.closing_value)}</div></div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
       <Card className="workspace-data overflow-hidden">
         <div className="overflow-x-auto">
           {query.isLoading ? (
@@ -330,7 +358,7 @@ export default function InventoryPeriodReportPage() {
           <table className="w-full whitespace-nowrap text-xs">
             <thead className="bg-slate-50">
               <tr>
-                <th className="p-2 text-left">Code / Description</th>
+                <th className="p-2 text-left">Category / Item</th>
                 <th>Warehouse</th>
                 <th>UOM</th>
                 {columns.map(([key, title]) => (
@@ -345,6 +373,7 @@ export default function InventoryPeriodReportPage() {
               {query.data?.items.map((row) => (
                 <tr key={row.id} className="border-t">
                   <td className="p-2">
+                    <div className="mb-1"><span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${row.inventory_category==='Makanan'?'bg-emerald-50 text-emerald-700':row.inventory_category==='Minuman'?'bg-sky-50 text-sky-700':'bg-slate-100 text-slate-600'}`}>{row.inventory_category ?? 'Lainnya'}</span></div>
                     <Link
                       className="font-medium text-emerald-700 underline"
                       to={`/inventory/movements?product_id=${row.product_id}&warehouse_id=${row.warehouse_id}&date_from=${from}&date_to=${to}`}

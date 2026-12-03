@@ -107,6 +107,47 @@ export async function stockListReport(
   };
 }
 
+export async function inventoryPeriodValuationReport(
+  params: Params,
+  context: string,
+): Promise<InventoryPrintReport> {
+  const data = await allInventoryRows("/inventory/period-report", params);
+  const catOrder = ["Makanan", "Minuman", "Lainnya"];
+  const catLabel = (c: string) => c === "Lainnya" ? "Lainnya (Material / Fuel / Other)" : c;
+  const groups = catOrder.map((cat) => {
+    const items = data.items.filter((r: any) => (r.inventory_category ?? "Lainnya") === cat);
+    if (!items.length) return null;
+    return {
+      title: catLabel(cat),
+      rows: items
+        .sort((a:any,b:any)=>String(a.product_code).localeCompare(String(b.product_code))||String(a.warehouse).localeCompare(String(b.warehouse)))
+        .map((row:any) => [
+          row.product_code, row.product_name, row.warehouse, row.uom,
+          moneyCell(row.opening_value), moneyCell(row.in_value), moneyCell(row.out_value), moneyCell(row.closing_value),
+        ]),
+      footer: ["Subtotal", null, null, null, moneyCell(total(items,'opening_value')), moneyCell(total(items,'in_value')), moneyCell(total(items,'out_value')), moneyCell(total(items,'closing_value'))],
+    };
+  }).filter(Boolean) as any[];
+  const summary:any = (data as any).summary ?? {};
+  return {
+    title: "Inventory Valuation / Movement",
+    context,
+    excelSheetName: "Inventory Valuation",
+    excelWidths: [18, 34, 20, 8, 16, 16, 16, 18],
+    summary: `Opening ${money(summary.opening_value)} · In ${money(summary.in_value)} · Out ${money(summary.out_value)} · Closing ${money(summary.closing_value)}`,
+    rowCount: data.items.length,
+    columns: [
+      { label: "Item code", code: true }, { label: "Item name" }, { label: "Warehouse" }, { label: "Unit" },
+      { label: "Opening value", numeric: true, format: "#,##0.00" },
+      { label: "In value", numeric: true, format: "#,##0.00" },
+      { label: "Out value", numeric: true, format: "#,##0.00" },
+      { label: "Closing value", numeric: true, format: "#,##0.00" },
+    ],
+    groups,
+    footer: ["Grand total", null, null, null, moneyCell(summary.opening_value), moneyCell(summary.in_value), moneyCell(summary.out_value), moneyCell(summary.closing_value)],
+  };
+}
+
 export async function warehouseValuationReport(
   params: Params,
   context: string,
@@ -141,6 +182,57 @@ export async function warehouseValuationReport(
       countCell(data.items.length),
       countCell(data.items.filter((r) => r.low_stock).length),
       moneyCell(total(data.items, "stock_value")),
+    ],
+  };
+}
+
+export async function warehouseMovementReport(
+  params: Params,
+  context: string,
+): Promise<InventoryPrintReport> {
+  const data = await allInventoryRows("/inventory/period-report", params);
+  const rows = grouped(data.items, (row:any) => String(row.warehouse_id)).map(([, items]) => {
+    const categoryValue = (category: string) =>
+      total(items.filter((row:any) => (row.inventory_category ?? "Lainnya") === category), "closing_value");
+    return [
+      `${items[0].warehouse_code || ""} ${items[0].warehouse}`.trim(),
+      moneyCell(total(items, "opening_value")),
+      moneyCell(total(items, "in_value")),
+      moneyCell(total(items, "out_value")),
+      moneyCell(total(items, "closing_value")),
+      moneyCell(categoryValue("Makanan")),
+      moneyCell(categoryValue("Minuman")),
+      moneyCell(categoryValue("Lainnya")),
+    ];
+  });
+  const summary:any = (data as any).summary ?? {};
+  return {
+    title: "Stock Valuation by Warehouse",
+    context,
+    excelSheetName: "Warehouse Valuation",
+    excelWidths: [34, 16, 16, 16, 18, 16, 16, 18],
+    summary: `Opening ${money(summary.opening_value)} · In ${money(summary.in_value)} · Out ${money(summary.out_value)} · Closing ${money(summary.closing_value)}`,
+    rowCount: data.items.length,
+    columns: [
+      { label: "Warehouse" },
+      { label: "Opening value", numeric: true, format: "#,##0.00" },
+      { label: "In value", numeric: true, format: "#,##0.00" },
+      { label: "Out value", numeric: true, format: "#,##0.00" },
+      { label: "Closing value", numeric: true, format: "#,##0.00" },
+      { label: "Makanan", numeric: true, format: "#,##0.00" },
+      { label: "Minuman", numeric: true, format: "#,##0.00" },
+      { label: "Lainnya", numeric: true, format: "#,##0.00" },
+    ],
+    groups: [{ title: "Warehouses", rows }],
+    footer: [
+      "Grand total",
+      moneyCell(summary.opening_value),
+      moneyCell(summary.in_value),
+      moneyCell(summary.out_value),
+      moneyCell(summary.closing_value),
+      moneyCell(((data as any).totals_by_category ?? []).find((c:any)=>c.category==='Makanan')?.closing_value),
+      moneyCell(((data as any).totals_by_category ?? []).find((c:any)=>c.category==='Minuman')?.closing_value),
+      moneyCell(((data as any).totals_by_category ?? []).find((c:any)=>c.category==='Lainnya')?.closing_value),
     ],
   };
 }
