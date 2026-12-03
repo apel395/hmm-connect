@@ -19,7 +19,7 @@ from app.models.goods_receipt import GoodsReceipt
 from app.models.product import Product
 from app.models.stock_movement import StockMovement
 from app.models.supplier_invoice import SupplierInvoice
-from app.schemas.receiving_photo_import import PhotoLine, PhotoPageExtraction, SaveReceivingPhotoImport, StartPhotoUpload
+from app.schemas.receiving_photo_import import PhotoLine, PhotoPageExtraction, SaveReceivingPhotoImport, SaveReceivingPhotoReview, StartPhotoUpload
 from app.scripts import receiving_photo_worker as worker
 from app.services.file_storage import LocalFileStorage
 from app.services.goods_receipt_service import GoodsReceiptService
@@ -573,6 +573,51 @@ def test_reread_requeues_ready_job_and_preserves_photos(photo_import, single_pas
     job.extraction = {"lines": []}
     db.commit()
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "SAVED"
+
+
+def test_review_progress_saves_incomplete_work_and_reopens_without_receipt(photo_import, monkeypatch):
+    db, user, job_id, payload = photo_import
+    job = api.owned_job(db, job_id, user)
+    job.extraction = {"lines": [{"description": "Rice"}]}
+    db.commit()
+    data = SaveReceivingPhotoReview.model_validate({
+        "catalog": "CATERING", "receivingDate": "", "reference": "RR-LB-02-568",
+        "notes": "Continue tomorrow", "supplierSearch": "Vendor", "currentPhoto": 1,
+        "lines": [{
+            "id": "0-0", "page": 1, "source": "Rice", "printedName": "Rice", "sourceLine": 0,
+            "unit": "KG", "quantity": "", "cost": "29000", "taxRate": "11",
+            "product": {"id": payload["deliveries"][0]["items"][0]["product_id"], "name": "Rice"},
+            "matchOverride": True, "destination_type": "DIRECT_USE", "expenseAccount": None,
+        }],
+    })
+    saved = api.save_receiving_photo_review(job_id, data, db, user)
+    db.expire_all()
+    reopened = api.get_receiving_photo_import(job_id, db, user)
+    assert reopened["status"] == "READY"
+    assert reopened["extraction"] == {"lines": [{"description": "Rice"}]}
+    assert reopened["review_progress"] == saved["review_progress"]
+    assert reopened["review_progress"]["lines"][0]["quantity"] == ""
+    assert "supplierChoice" not in reopened["review_progress"]
+    assert db.query(GoodsReceipt).count() == 0
+
+    with pytest.raises(HTTPException) as stale:
+        api.save_receiving_photo_review(job_id, data, db, user)
+    assert stale.value.status_code == 409
+
+    with pytest.raises(HTTPException) as protected:
+        api.reread_receiving_photo_import(job_id, db, user)
+    assert protected.value.status_code == 409
+    assert api.get_receiving_photo_import(job_id, db, user)["review_progress"] == saved["review_progress"]
+
+    monkeypatch.setattr(api, "require_photo_import", lambda *_: None)
+    stranger = SimpleNamespace(id=user.id + 100)
+    with pytest.raises(HTTPException) as denied:
+        api.save_receiving_photo_review(job_id, data, db, stranger)
+    assert denied.value.status_code == 404
+
+    revision = saved["review_progress"]["revision"]
+    assert api.reread_receiving_photo_import(job_id, db, user, discard_review_revision=revision)["status"] == "QUEUED"
+    assert api.get_receiving_photo_import(job_id, db, user)["review_progress"] is None
 
 
 def test_recent_photo_drafts_can_reopen_original_source_without_upload(photo_import, monkeypatch):

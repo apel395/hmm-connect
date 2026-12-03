@@ -120,6 +120,52 @@ class ReviewedPhotoTax(BaseModel):
         return self
 
 
+class PhotoReviewProduct(BaseModel):
+    id: int = Field(gt=0)
+    code: str | None = Field(default=None, max_length=100)
+    name: str | None = Field(default=None, max_length=300)
+    uom: str | None = Field(default=None, max_length=80)
+    inventory_treatment: str | None = Field(default=None, max_length=50)
+    purchase_account_id: int | None = Field(default=None, gt=0)
+
+
+class PhotoReviewLine(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+    page: int = Field(ge=0, le=MAX_DOCUMENT_PHOTOS)
+    source: str = Field(max_length=1000)
+    printedName: str = Field(max_length=1000)
+    sourceLine: int | None = Field(default=None, ge=0)
+    unit: str = Field(max_length=100)
+    quantity: str = Field(max_length=50)
+    cost: str = Field(max_length=50)
+    taxRate: str = Field(max_length=50)
+    printedTax: str | None = Field(default=None, max_length=50)
+    taxNeedsReview: bool = False
+    product: PhotoReviewProduct | None = None
+    matchOverride: bool = False
+    inventory_treatment: str | None = Field(default=None, max_length=50)
+    destination_type: Literal["WAREHOUSE", "DIRECT_USE"] | None = None
+    destination_override_reason: str | None = Field(default=None, max_length=1000)
+    original_destination: Literal["WAREHOUSE", "DIRECT_USE"] | None = None
+    expenseAccount: int | None = Field(default=None, gt=0)
+
+
+class SaveReceivingPhotoReview(BaseModel):
+    revision: str | None = Field(default=None, max_length=36)
+    catalog: PhotoCatalog | Literal[""]
+    receivingDate: str = Field(max_length=10)
+    reference: str = Field(max_length=100)
+    notes: str = Field(max_length=10000)
+    supplierSearch: str = Field(max_length=300)
+    supplierChoice: int | None = Field(default=None, gt=0)
+    unit: int | None = Field(default=None, gt=0)
+    location: int | None = Field(default=None, gt=0)
+    department: int | None = Field(default=None, gt=0)
+    warehouse: int | None = Field(default=None, gt=0)
+    currentPhoto: int = Field(default=0, ge=0, lt=MAX_DOCUMENT_PHOTOS)
+    lines: list[PhotoReviewLine] = Field(max_length=1000)
+
+
 class SaveReceivingPhotoImport(BaseModel):
     document_type: PhotoDocumentType | None = None
     catalog_type: PhotoCatalog | None = None
