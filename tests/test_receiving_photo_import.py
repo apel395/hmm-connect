@@ -21,7 +21,7 @@ from app.schemas.receiving_photo_import import PhotoLine, PhotoPageExtraction, S
 from app.scripts import receiving_photo_worker as worker
 from app.services.file_storage import LocalFileStorage
 from app.services.goods_receipt_service import GoodsReceiptService
-from app.services.receiving_photo_review import assemble_photo_pages, review_photo_line
+from app.services.receiving_photo_review import assemble_photo_pages, compare_photo_page_rows, review_photo_line
 from test_receiving_line_destinations import setup_receiving
 from test_stock_opname_functional import stock_db
 
@@ -360,13 +360,13 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
         _report_page(range(182, 205)),
     ]
 
-    def read(content, schema, *, page_mode=False):
-        page = int(content[0]["text"].split()[2])
+    def read(content):
+        prompt = content[0]["text"]
+        page = int(prompt.rsplit("hoto ", 1)[1].split()[0])
         attempts.append(page)
-        assert page_mode
         if page != 1:
-            assert '"header_delivery_date": "2026-03-03"' in content[0]["text"]
-        if attempts == [1, 2]:
+            assert '"header_delivery_date": "2026-03-03"' in prompt
+        if attempts == [1, 1, 2]:
             raise httpx.ReadTimeout("simulated timeout")
         return pages[page - 1]
 
@@ -382,12 +382,55 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
     assert api.get_receiving_photo_import(job_id, db, user)["extraction"] is None
     api.complete_receiving_photo_upload(job_id, db, user)
     worker.process_next_photo_import()
-    assert attempts == [1, 2, 2, 3]
+    assert attempts == [1, 1, 2, 2, 2, 3, 3]
     assert job.status == "READY"
     assert [line["row_number"] for line in job.extraction["lines"]] == list(range(1, 205))
     assert [sum(line["page"] == page for line in job.extraction["lines"]) for page in [1, 2, 3]] == [81, 100, 23]
     assert job.extraction["header_delivery_date"] == "2026-03-03"
+    assert job.extraction["suggested_receiving_date"] == "2026-03-03"
     assert job.extraction["warnings"] == []
+
+
+def test_row_check_withholds_values_when_coherent_neighbor_row_was_read():
+    first = _report_page([138, 139])
+    check = _report_page([138, 139])
+    shifted = first.lines[0].model_copy(update={
+        "quantities": [first.lines[0].quantities[0].model_copy(update={"quantity": "180"})],
+        "unit_cost": "15000", "printed_line_dpp": "2700000", "ppn_amount": "0",
+    })
+    original = check.lines[0].model_copy(update={
+        "quantities": [check.lines[0].quantities[0].model_copy(update={"quantity": "700"})],
+        "unit_cost": "1500", "printed_line_dpp": "1050000", "ppn_amount": "115500",
+    })
+    result = compare_photo_page_rows(
+        first.model_copy(update={"lines": [shifted, first.lines[1]]}),
+        check.model_copy(update={"lines": [original, check.lines[1]]}),
+    )
+    assert result.lines[0].row_number == 138
+    assert result.lines[0].unit_cost is None
+    assert result.lines[0].quantities[0].quantity is None
+    assert result.lines[0].ppn_unreadable is True
+    assert result.lines[1] == first.lines[1]
+    assert result.warnings == [
+        "The two readings disagree on rows 138. Check their quantity, price, or PPN against this photo."
+    ]
+
+
+@pytest.mark.parametrize(("document_type", "header_date", "expected"), [
+    ("PURCHASE_RECEIPT", None, "2026-03-02"),
+    ("PURCHASE_ORDER", None, None),
+    ("RECEIVING_REPORT", None, None),
+    ("RECEIVING_REPORT", "2026-03-03", "2026-03-03"),
+])
+def test_worker_normalizes_receiving_date_for_different_document_types(document_type, header_date, expected):
+    page = _report_page([1])
+    line = page.lines[0]
+    line = line.model_copy(update={"quantities": [line.quantities[0].model_copy(update={"delivery_date": None})]})
+    result = assemble_photo_pages([page.model_copy(update={
+        "document_type": document_type, "document_date": "2026-03-02",
+        "header_delivery_date": header_date, "lines": [line],
+    })])
+    assert result["suggested_receiving_date"] == expected
 
 
 def test_report_review_flags_missing_rows_and_duplicates():
