@@ -14,9 +14,9 @@ from app.core.config import settings
 from app.core.database import session_for
 from app.core.db_scope import PRIMARY_DB_KEY
 from app.models.receiving_photo_import import ReceivingPhotoImport
-from app.schemas.receiving_photo_import import PhotoExtraction, PhotoPageExtraction, PhotoPageLine
+from app.schemas.receiving_photo_import import PhotoExtraction, PhotoPageExtraction
 from app.services.file_storage import FileStorageError, S3FileStorage
-from app.services.receiving_photo_review import assemble_photo_pages
+from app.services.receiving_photo_review import assemble_photo_pages, review_photo_line
 
 log = logging.getLogger(__name__)
 
@@ -26,9 +26,17 @@ purchase slip or receipt), PURCHASE_ORDER (PO), DELIVERY_NOTE (Surat Jalan), or 
 purchasing documents. Use UNKNOWN only when the type is unclear.
 Transcribe every visible item row, even with missing fields. Keep repeated source rows separate. Capture item
 description, code, unit, quantity and printed unit cost. Leave missing or unreadable values null. Skip section labels,
-subtotals, tax, charges, banking details and other fields outside historical Receiving item entry. Do not derive unit
+subtotals, document-level tax, charges, banking details and other fields outside historical Receiving item entry. Do not derive unit
 cost from a printed total. Use the received quantity (Qty RR) when available. If a PO shows only ordered quantities,
 transcribe them as suggestions so the reviewer can check the quantity received. Preserve distinct quantity columns.
+
+Read PPN for each item. Use the tax-exclusive Unit Price DPP as unit_cost when shown. If the only price is
+explicitly tax-inclusive and the DPP is missing, leave unit_cost null. Read Total PPN for this row as ppn_amount
+and a clearly printed PPN percentage applicable to this row as ppn_percent. Use taxable=true for T/Taxable,
+false for NT/Non-taxable, and null when there is no clear marker. A dash with NT is zero; an empty or obscured
+amount on a taxable row is null. Set ppn_unreadable=true when a visible tax value cannot be read; otherwise false.
+Leave tax values null when unavailable. Do not calculate tax
+or assume a standard rate. A printed tax total for the whole document never belongs to one item row.
 
 Capture the legible supplier name and the header date for the Receipt Date field. For a receiving report use its actual
 delivery or receiving date. For a purchase slip, use its transaction date (Tanggal, often at top right) as a suggestion.
@@ -59,7 +67,7 @@ such as signatures or terms. Set UNREADABLE when a visible item table cannot be 
 """
 
 ExtractionType = TypeVar("ExtractionType", PhotoExtraction, PhotoPageExtraction)
-PAGE_STATE = "receiving_photo_pages_v1"
+PAGE_STATE = "receiving_photo_pages_v2"
 
 
 class PageReadError(RuntimeError):
@@ -146,26 +154,17 @@ def extract_photos(
         )
         if not extraction.lines:
             raise ValueError("No document lines were extracted")
-        return extraction.model_dump()
+        return extraction.model_dump() | {
+            "lines": [review_photo_line(line, 1) for line in extraction.lines],
+            "line_ppn_read": True,
+        }
 
     pages: list[PhotoPageExtraction] = []
     context: dict = {}
     for index, photo in enumerate(photos, 1):
         cached = (completed_pages or {}).get(str(index))
         if cached is not None:
-            # Older checkpoints also contain invoice, total and tax fields.
-            page = PhotoPageExtraction.model_validate({
-                **{key: cached.get(key) for key in PhotoPageExtraction.model_fields},
-                "document_date": cached.get("document_date") or cached.get("invoice_date"),
-                "delivery_note_number": (
-                    cached.get("delivery_note_number") or cached.get("document_number")
-                    or cached.get("purchase_order_number") or cached.get("invoice_number")
-                ),
-                "lines": [
-                    {key: line.get(key) for key in PhotoPageLine.model_fields}
-                    for line in cached["lines"]
-                ],
-            })
+            page = PhotoPageExtraction.model_validate(cached)
         else:
             try:
                 page = _read_with_openai([

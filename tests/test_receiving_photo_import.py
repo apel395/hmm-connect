@@ -17,11 +17,11 @@ from app.models.goods_receipt import GoodsReceipt
 from app.models.product import Product
 from app.models.stock_movement import StockMovement
 from app.models.supplier_invoice import SupplierInvoice
-from app.schemas.receiving_photo_import import PhotoPageExtraction, SaveReceivingPhotoImport, StartPhotoUpload
+from app.schemas.receiving_photo_import import PhotoLine, PhotoPageExtraction, SaveReceivingPhotoImport, StartPhotoUpload
 from app.scripts import receiving_photo_worker as worker
 from app.services.file_storage import LocalFileStorage
 from app.services.goods_receipt_service import GoodsReceiptService
-from app.services.receiving_photo_review import assemble_photo_pages
+from app.services.receiving_photo_review import assemble_photo_pages, review_photo_line
 from test_receiving_line_destinations import setup_receiving
 from test_stock_opname_functional import stock_db
 
@@ -113,11 +113,11 @@ def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch)
         "delivery_note_number": "062-INV-BPS-II-2026", "warnings": ["Page 2 item is covered."],
         "lines": [
             {"page": 1, "description": "Bawang Bombay", "item_code": None, "unit": "Kg",
-             "unit_cost": "15000", "quantities": [
+             "unit_cost": "15000", "ppn_amount": None, "ppn_percent": None, "taxable": None, "ppn_unreadable": False, "quantities": [
                  {"delivery_date": "2026-02-26", "quantity": "5"},
                  {"delivery_date": "2026-03-02", "quantity": "5"},
              ]},
-            {"page": 2, "description": None, "item_code": None, "unit": "Kg", "unit_cost": None,
+            {"page": 2, "description": None, "item_code": None, "unit": "Kg", "unit_cost": None, "ppn_amount": None, "ppn_percent": None, "taxable": None, "ppn_unreadable": False,
              "quantities": [{"delivery_date": "2026-03-02", "quantity": None}]},
         ],
     }
@@ -333,6 +333,7 @@ def _report_page(rows, *, header_date=None):
         "lines": [
             {"page": 1, "row_number": row, "description": f"Item {row}",
              "item_code": None, "unit": "PORSI", "unit_cost": "100",
+             "ppn_amount": "11", "ppn_percent": None, "taxable": True, "ppn_unreadable": False,
              "quantities": [{"delivery_date": "2026-03-03", "quantity": "1"}]}
             for row in rows
         ],
@@ -375,16 +376,7 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
     worker.process_next_photo_import()
     assert job.status == "FAILED"
     assert "Page 2 timed out" in job.error_message
-    cached_page = job.extraction[worker.PAGE_STATE]["1"]
-    # A checkpoint saved by the previous worker has no generic document header.
-    job.extraction = {worker.PAGE_STATE: {
-        "1": {
-            **{key: value for key, value in cached_page.items() if key != "document_date"},
-            "invoice_total": "8100",
-            "lines": [{**line, "line_total": "100", "printed_tax": None} for line in cached_page["lines"]],
-        },
-    }}
-    db.commit()
+    assert list(job.extraction[worker.PAGE_STATE]) == ["1"]
     assert api.get_receiving_photo_import(job_id, db, user)["extraction"] is None
     api.complete_receiving_photo_upload(job_id, db, user)
     worker.process_next_photo_import()
@@ -403,6 +395,54 @@ def test_report_review_flags_missing_rows_and_duplicates():
     ])
     assert any("Duplicate printed row numbers: 3" in warning for warning in data["warnings"])
     assert any("missing from extraction: 2" in warning for warning in data["warnings"])
+
+
+@pytest.mark.parametrize(("taxable", "amount", "percent", "unreadable", "rate", "needs_review"), [
+    (True, "37400", None, False, "11.00", False),
+    (False, None, None, False, "0", False),
+    (True, None, "11", False, "11", False),
+    (True, None, None, False, None, True),
+    (None, None, None, True, None, True),
+    (False, "37400", None, False, None, True),
+    (True, "37400", "10", False, None, True),
+    (True, "37401", None, False, None, True),
+    (None, None, None, False, None, False),
+])
+def test_review_uses_line_dpp_and_printed_ppn(taxable, amount, percent, unreadable, rate, needs_review):
+    line = PhotoLine(
+        page=1, description="Ice Cream Cup", item_code=None, unit="Cup", unit_cost="8500",
+        quantities=[{"delivery_date": None, "quantity": "40"}],
+        taxable=taxable, ppn_amount=amount, ppn_percent=percent, ppn_unreadable=unreadable,
+    )
+    review = review_photo_line(line, 1)
+    assert review["ppn_rate"] == rate
+    assert review["ppn_needs_review"] is needs_review
+
+
+def test_read_seven_pages_calculates_line_ppn():
+    result = assemble_photo_pages([_report_page([number]) for number in range(1, 8)])
+    assert result["line_ppn_read"] is True
+    assert [row["page"] for row in result["lines"]] == list(range(1, 8))
+    assert [row["ppn_rate"] for row in result["lines"]] == ["11.00"] * 7
+
+
+def test_reread_requeues_legacy_ready_job_and_preserves_photos(photo_import):
+    db, user, job_id, payload = photo_import
+    job = api.owned_job(db, job_id, user)
+    original_photos = job.photos
+    job.extraction = {"lines": []}
+    db.commit()
+    assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
+    assert job.photos == original_photos
+    assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
+    job.status = "READY"
+    job.extraction = {"line_ppn_read": True}
+    db.commit()
+    assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "READY"
+    job.status = "SAVED"
+    job.extraction = {"lines": []}
+    db.commit()
+    assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "SAVED"
 
 
 def test_worker_identifies_incomplete_provider_output(monkeypatch):
