@@ -21,7 +21,7 @@ from app.schemas.receiving_photo_import import PhotoLine, PhotoPageExtraction, S
 from app.scripts import receiving_photo_worker as worker
 from app.services.file_storage import LocalFileStorage
 from app.services.goods_receipt_service import GoodsReceiptService
-from app.services.receiving_photo_review import assemble_photo_pages, review_photo_line
+from app.services.receiving_photo_review import assemble_photo_pages, compare_photo_page_rows, review_photo_line
 from test_receiving_line_destinations import setup_receiving
 from test_stock_opname_functional import stock_db
 
@@ -113,13 +113,13 @@ def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch)
         "document_date": "2026-02-26",
         "delivery_note_number": "062-INV-BPS-II-2026", "warnings": ["Page 2 item is covered."],
         "lines": [
-            {"page": 1, "description": "Bawang Bombay", "item_code": None, "unit": "Kg",
+            {"page": 1, "description": "Bawang Bombay", "item_code": None, "unit": "Kg", "unit_from_uom_column": True,
              "unit_cost": "15000", "printed_line_dpp": None, "ppn_amount": None, "ppn_percent": None, "taxable": None, "ppn_unreadable": False, "quantities": [
-                 {"delivery_date": "2026-02-26", "quantity": "5"},
-                 {"delivery_date": "2026-03-02", "quantity": "5"},
+                 {"delivery_date": "2026-02-26", "quantity": "5", "column": "QUANTITY"},
+                 {"delivery_date": "2026-03-02", "quantity": "5", "column": "QUANTITY"},
              ]},
-            {"page": 2, "description": None, "item_code": None, "unit": "Kg", "unit_cost": None, "printed_line_dpp": None, "ppn_amount": None, "ppn_percent": None, "taxable": None, "ppn_unreadable": False,
-             "quantities": [{"delivery_date": "2026-03-02", "quantity": None}]},
+            {"page": 2, "description": None, "item_code": None, "unit": "Kg", "unit_from_uom_column": True, "unit_cost": None, "printed_line_dpp": None, "ppn_amount": None, "ppn_percent": None, "taxable": None, "ppn_unreadable": False,
+             "quantities": [{"delivery_date": "2026-03-02", "quantity": None, "column": "QUANTITY"}]},
         ],
     }
 
@@ -334,9 +334,9 @@ def _report_page(rows, *, header_date=None, printed_totals=None, printed_page_nu
         "warnings": [],
         "lines": [
             {"page": 1, "row_number": row, "description": f"Item {row}",
-             "item_code": None, "unit": "PORSI", "unit_cost": "100",
+             "item_code": None, "unit": "PORSI", "unit_from_uom_column": True, "unit_cost": "100",
              "printed_line_dpp": "100", "ppn_amount": "11", "ppn_percent": None, "taxable": True, "ppn_unreadable": False,
-             "quantities": [{"delivery_date": "2026-03-03", "quantity": "1"}]}
+             "quantities": [{"delivery_date": "2026-03-03", "quantity": "1", "column": "RECEIVED"}]}
             for row in rows
         ],
     })
@@ -360,13 +360,13 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
         _report_page(range(182, 205)),
     ]
 
-    def read(content, schema, *, page_mode=False):
-        page = int(content[0]["text"].split()[2])
+    def read(content):
+        prompt = content[0]["text"]
+        page = int(prompt.rsplit("hoto ", 1)[1].split()[0])
         attempts.append(page)
-        assert page_mode
         if page != 1:
-            assert '"header_delivery_date": "2026-03-03"' in content[0]["text"]
-        if attempts == [1, 2]:
+            assert '"header_delivery_date": "2026-03-03"' in prompt
+        if attempts == [1, 1, 2]:
             raise httpx.ReadTimeout("simulated timeout")
         return pages[page - 1]
 
@@ -382,12 +382,55 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
     assert api.get_receiving_photo_import(job_id, db, user)["extraction"] is None
     api.complete_receiving_photo_upload(job_id, db, user)
     worker.process_next_photo_import()
-    assert attempts == [1, 2, 2, 3]
+    assert attempts == [1, 1, 2, 2, 2, 3, 3]
     assert job.status == "READY"
     assert [line["row_number"] for line in job.extraction["lines"]] == list(range(1, 205))
     assert [sum(line["page"] == page for line in job.extraction["lines"]) for page in [1, 2, 3]] == [81, 100, 23]
     assert job.extraction["header_delivery_date"] == "2026-03-03"
+    assert job.extraction["suggested_receiving_date"] == "2026-03-03"
     assert job.extraction["warnings"] == []
+
+
+def test_row_check_withholds_values_when_coherent_neighbor_row_was_read():
+    first = _report_page([138, 139])
+    check = _report_page([138, 139])
+    shifted = first.lines[0].model_copy(update={
+        "quantities": [first.lines[0].quantities[0].model_copy(update={"quantity": "180"})],
+        "unit_cost": "15000", "printed_line_dpp": "2700000", "ppn_amount": "0",
+    })
+    original = check.lines[0].model_copy(update={
+        "quantities": [check.lines[0].quantities[0].model_copy(update={"quantity": "700"})],
+        "unit_cost": "1500", "printed_line_dpp": "1050000", "ppn_amount": "115500",
+    })
+    result = compare_photo_page_rows(
+        first.model_copy(update={"lines": [shifted, first.lines[1]]}),
+        check.model_copy(update={"lines": [original, check.lines[1]]}),
+    )
+    assert result.lines[0].row_number == 138
+    assert result.lines[0].unit_cost is None
+    assert result.lines[0].quantities[0].quantity is None
+    assert result.lines[0].ppn_unreadable is True
+    assert result.lines[1] == first.lines[1]
+    assert result.warnings == [
+        "The two readings disagree on rows 138. Check their quantity, price, or PPN against this photo."
+    ]
+
+
+@pytest.mark.parametrize(("document_type", "header_date", "expected"), [
+    ("PURCHASE_RECEIPT", None, "2026-03-02"),
+    ("PURCHASE_ORDER", None, None),
+    ("RECEIVING_REPORT", None, None),
+    ("RECEIVING_REPORT", "2026-03-03", "2026-03-03"),
+])
+def test_worker_normalizes_receiving_date_for_different_document_types(document_type, header_date, expected):
+    page = _report_page([1])
+    line = page.lines[0]
+    line = line.model_copy(update={"quantities": [line.quantities[0].model_copy(update={"delivery_date": None})]})
+    result = assemble_photo_pages([page.model_copy(update={
+        "document_type": document_type, "document_date": "2026-03-02",
+        "header_delivery_date": header_date, "lines": [line],
+    })])
+    assert result["suggested_receiving_date"] == expected
 
 
 def test_report_review_flags_missing_rows_and_duplicates():
@@ -412,8 +455,8 @@ def test_report_review_flags_missing_rows_and_duplicates():
 ])
 def test_review_uses_line_dpp_and_printed_ppn(taxable, amount, percent, unreadable, rate, needs_review):
     line = PhotoLine(
-        page=1, description="Ice Cream Cup", item_code=None, unit="Cup", unit_cost="8500",
-        quantities=[{"delivery_date": None, "quantity": "40"}],
+        page=1, description="Ice Cream Cup", item_code=None, unit="Cup", unit_from_uom_column=True, unit_cost="8500",
+        quantities=[{"delivery_date": None, "quantity": "40", "column": "QUANTITY"}],
         taxable=taxable, printed_line_dpp=None, ppn_amount=amount, ppn_percent=percent, ppn_unreadable=unreadable,
     )
     review = review_photo_line(line, 1)
@@ -426,6 +469,25 @@ def test_read_seven_pages_calculates_line_ppn():
     assert result["line_ppn_read"] is True
     assert [row["page"] for row in result["lines"]] == list(range(1, 8))
     assert [row["ppn_rate"] for row in result["lines"]] == ["11.00"] * 7
+
+
+@pytest.mark.parametrize("received_qty", ["40", None])
+def test_receiving_report_uses_qty_rr_and_does_not_use_brand_as_uom(received_qty):
+    line = PhotoLine(
+        page=1, description="Ice Cream Walls", item_code=None, unit="WALLS", unit_from_uom_column=False,
+        unit_cost="8500", printed_line_dpp="340000", ppn_amount="37400", ppn_percent=None,
+        taxable=True, ppn_unreadable=False,
+        quantities=[
+            {"delivery_date": None, "quantity": "40", "column": "ORDERED"},
+            {"delivery_date": None, "quantity": received_qty, "column": "RECEIVED"},
+        ],
+    )
+    result = review_photo_line(line, 1, receiving_report=True)
+    assert result["unit"] is None
+    assert result["quantities"] == [{"delivery_date": None, "quantity": received_qty, "column": "RECEIVED"}]
+    assert result["ppn_rate"] == ("11.00" if received_qty else None)
+    ordered_only = line.model_copy(update={"quantities": line.quantities[:1]})
+    assert review_photo_line(ordered_only, 1, receiving_report=True)["quantities"][0]["quantity"] is None
 
 
 def test_invoice_preserves_last_page_totals_and_reports_numbering_errors():
@@ -451,7 +513,7 @@ def test_reread_requeues_legacy_ready_job_and_preserves_photos(photo_import):
     assert job.photos == original_photos
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
     job.status = "READY"
-    job.extraction = {"line_ppn_read": True, "printed_totals_checked": True}
+    job.extraction = {"line_ppn_read": True, "printed_totals_checked": True, "receiving_quantity_checked": True}
     db.commit()
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "READY"
     job.status = "SAVED"

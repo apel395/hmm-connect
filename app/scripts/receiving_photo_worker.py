@@ -4,8 +4,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
-from typing import TypeVar
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy import or_, select
@@ -14,9 +13,11 @@ from app.core.config import settings
 from app.core.database import session_for
 from app.core.db_scope import PRIMARY_DB_KEY
 from app.models.receiving_photo_import import ReceivingPhotoImport
-from app.schemas.receiving_photo_import import PhotoExtraction, PhotoPageExtraction
+from app.schemas.receiving_photo_import import PhotoPageExtraction
 from app.services.file_storage import FileStorageError, S3FileStorage
-from app.services.receiving_photo_review import assemble_photo_pages, read_printed_totals, review_photo_line
+from app.services.receiving_photo_review import (
+    assemble_photo_pages, compare_photo_page_rows, page_needs_row_check, read_photo_date,
+)
 
 log = logging.getLogger(__name__)
 
@@ -29,8 +30,16 @@ purchasing documents. Use UNKNOWN only when the type is unclear.
 Transcribe every visible item row, even with missing fields. Keep repeated source rows separate. Capture item
 description, code, unit, quantity and printed unit cost. Leave missing or unreadable values null. Skip section labels,
 subtotals, document-level tax, charges, banking details and other fields outside historical Receiving item entry. Do not derive unit
-cost from a printed total. Use the received quantity (Qty RR) when available. If a PO shows only ordered quantities,
-transcribe them as suggestions so the reviewer can check the quantity received. Preserve distinct quantity columns.
+cost from a printed total. On tilted tables, trace from each item number across the same printed row to the quantity,
+unit, price, tax and amount. Recheck alignment at a change in tax status or unit. Leave ambiguous cells blank.
+
+Label quantity cells RECEIVED for Qty RR or other received quantity, ORDERED for Qty PO or ordered quantity,
+and QUANTITY for a generic quantity column. If a Receiving Report has Qty PO and Qty RR, transcribe only Qty RR.
+A blank or unreadable Qty RR stays null. Never fill it from Qty PO. For a standalone PO, retain the ordered
+quantity as a suggestion. Preserve separately dated quantity columns when they represent separate deliveries.
+For a Receiving Report, unit is the exact cell in UOM or Unit, and unit_from_uom_column is true only if read
+from that column. Leave it null when blank. Never copy Brand (for example LOKAL or WALLS) into UOM.
+On a Receiving Report, TAX is the row PPN amount. Copy Amount as printed_line_dpp when TAX is separate.
 
 Read PPN for each item. Use the tax-exclusive Unit Price DPP as unit_cost when shown. If the only price is
 explicitly tax-inclusive and the DPP is missing, leave unit_cost null. Read Total PPN for this row as ppn_amount
@@ -75,8 +84,7 @@ Use page_content ITEM_TABLE when the page contains item rows, or SUPPORTING_PAGE
 such as signatures or terms. Set UNREADABLE when a visible item table cannot be read. A supporting page has no lines.
 """
 
-ExtractionType = TypeVar("ExtractionType", PhotoExtraction, PhotoPageExtraction)
-PAGE_STATE = "receiving_photo_pages_v3"
+PAGE_STATE = "receiving_photo_pages_v5"
 
 
 class PageReadError(RuntimeError):
@@ -108,18 +116,18 @@ def _image_input(storage: S3FileStorage, photo: dict) -> dict:
     return {"type": "input_image", "image_url": f"data:{photo['mime_type']};base64,{encoded}", "detail": "high"}
 
 
-def _read_with_openai(content: list[dict], schema: type[ExtractionType], *, page_mode: bool = False) -> ExtractionType:
+def _read_with_openai(content: list[dict]) -> PhotoPageExtraction:
     response = httpx.post(
         "https://api.openai.com/v1/responses",
         headers={"Authorization": f"Bearer {settings.RECEIVING_PHOTO_OPENAI_API_KEY}"},
         json={
             "model": settings.RECEIVING_PHOTO_OPENAI_MODEL,
             "store": False,
-            "instructions": INSTRUCTIONS + (PAGE_INSTRUCTIONS if page_mode else ""),
+            "instructions": INSTRUCTIONS + PAGE_INSTRUCTIONS,
             "input": [{"role": "user", "content": content}],
             "text": {"format": {
-                "type": "json_schema", "name": "receiving_page" if page_mode else "receiving_invoice", "strict": True,
-                "schema": schema.model_json_schema(),
+                "type": "json_schema", "name": "receiving_page", "strict": True,
+                "schema": PhotoPageExtraction.model_json_schema(),
             }},
             "max_output_tokens": 32768,
         },
@@ -137,16 +145,7 @@ def _read_with_openai(content: list[dict], schema: type[ExtractionType], *, page
         chunk["text"] for item in body.get("output", [])
         for chunk in item.get("content", []) if chunk.get("type") == "output_text"
     ]
-    return schema.model_validate_json("".join(output))
-
-
-def _iso_date(value: str | None) -> str | None:
-    if value is None:
-        return None
-    try:
-        return date.fromisoformat(value).isoformat()
-    except ValueError:
-        return None
+    return PhotoPageExtraction.model_validate_json("".join(output))
 
 
 def extract_photos(
@@ -156,21 +155,6 @@ def extract_photos(
     save_page: Callable[[int, dict], None] | None = None,
 ) -> dict:
     storage = S3FileStorage(settings.S3_BUCKET, settings.S3_PREFIX)
-    if len(photos) == 1:
-        extraction = _read_with_openai(
-            [{"type": "input_text", "text": "Read the document across all attached pages."}, _image_input(storage, photos[0])],
-            PhotoExtraction,
-        )
-        if not extraction.lines:
-            raise ValueError("No document lines were extracted")
-        return extraction.model_dump() | {
-            "lines": [review_photo_line(line, 1) for line in extraction.lines],
-            "line_ppn_read": True,
-            "printed_totals_checked": True,
-            "printed_totals": read_printed_totals([extraction], []),
-            "printed_page_numbers": [extraction.printed_page_number],
-        }
-
     pages: list[PhotoPageExtraction] = []
     context: dict = {}
     for index, photo in enumerate(photos, 1):
@@ -179,12 +163,21 @@ def extract_photos(
             page = PhotoPageExtraction.model_validate(cached)
         else:
             try:
-                page = _read_with_openai([
-                    {"type": "input_text", "text": f"Read photo {index} of {len(photos)}. Prior-page context: {json.dumps(context)}"},
-                    _image_input(storage, photo),
-                ], PhotoPageExtraction, page_mode=True)
+                photo_input = _image_input(storage, photo)
+                page_context = f"Photo {index} of {len(photos)}. Prior-page context: {json.dumps(context)}"
+                page = _read_with_openai([{"type": "input_text", "text": "Read " + page_context}, photo_input])
                 if page.page_content == "UNREADABLE" or (not page.lines and page.page_content != "SUPPORTING_PAGE"):
                     raise ValueError("The page item table was unreadable")
+                if page_needs_row_check(page):
+                    check = _read_with_openai([{
+                        "type": "input_text",
+                        "text": (
+                            "Independently check the numeric table. Starting at the printed row number, trace "
+                            "the row through quantity, unit, price, and tax. Check the same horizontal band "
+                            "even when the table is skewed. " + page_context
+                        ),
+                    }, photo_input])
+                    page = compare_photo_page_rows(page, check)
             except Exception as exc:
                 raise PageReadError(index) from exc
             if save_page:
@@ -193,10 +186,10 @@ def extract_photos(
         pages.append(page)
         if page.document_type != "UNKNOWN":
             context.setdefault("document_type", page.document_type)
-        header_date = _iso_date(page.header_delivery_date)
+        header_date = read_photo_date(page.header_delivery_date)
         if header_date:
             context.setdefault("header_delivery_date", header_date)
-        columns = [_iso_date(value) for value in page.delivery_date_columns]
+        columns = [read_photo_date(value) for value in page.delivery_date_columns]
         if columns and all(columns):
             context.setdefault("delivery_date_columns", columns)
     return assemble_photo_pages(pages)

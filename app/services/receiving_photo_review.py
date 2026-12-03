@@ -1,8 +1,9 @@
 import re
 from collections import Counter
+from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
-from app.schemas.receiving_photo_import import PhotoExtraction, PhotoLine, PhotoPageExtraction
+from app.schemas.receiving_photo_import import PhotoExtraction, PhotoLine, PhotoPageExtraction, PhotoQuantity
 
 
 HEADERS = ("supplier_name", "document_date", "header_delivery_date", "delivery_note_number")
@@ -17,11 +18,33 @@ def _decimal(value: str | None) -> Decimal | None:
     return Decimal(value)
 
 
-def review_photo_line(line: PhotoLine, page: int) -> dict:
+def _receipt_value(value: str | None, *, precision: int, places: int) -> str | None:
+    parsed = _decimal(value)
+    if parsed is None or not 0 < parsed < 10 ** (precision - places):
+        return None
+    rounded = parsed.quantize(Decimal(1).scaleb(-places))
+    return format(parsed, "f") if parsed == rounded else None
+
+
+def review_photo_line(line: PhotoLine, page: int, *, receiving_report: bool = False) -> dict:
+    quantities_for_receipt = line.quantities
+    received = [cell for cell in line.quantities if cell.column == "RECEIVED"]
+    if received:
+        quantities_for_receipt = received
+    elif receiving_report:
+        generic = [cell for cell in line.quantities if cell.column == "QUANTITY"]
+        quantities_for_receipt = generic if len(generic) == 1 and len(line.quantities) == 1 else [
+            PhotoQuantity(delivery_date=None, quantity=None, column="RECEIVED")
+        ]
+    if receiving_report and len(received) > 1:
+        dates = {cell.delivery_date for cell in received}
+        if None in dates or len(dates) != len(received):
+            quantities_for_receipt = [PhotoQuantity(delivery_date=None, quantity=None, column="RECEIVED")]
+
     amount = _decimal(line.ppn_amount)
     rate = _decimal(line.ppn_percent)
     cost = _decimal(line.unit_cost)
-    quantities = [_decimal(cell.quantity) for cell in line.quantities]
+    quantities = [_decimal(cell.quantity) for cell in quantities_for_receipt]
     bases = [cost * quantity for quantity in quantities if cost is not None and quantity is not None]
     base = sum(bases, Decimal(0)) if len(bases) == len(quantities) else Decimal(0)
     consistent = (line.ppn_amount is None or amount is not None) and (
@@ -46,9 +69,83 @@ def review_photo_line(line: PhotoLine, page: int) -> dict:
     )
     return line.model_dump() | {
         "page": page,
+        "unit": line.unit if not receiving_report or line.unit_from_uom_column else None,
+        "unit_cost": _receipt_value(line.unit_cost, precision=18, places=4),
+        "quantities": [
+            cell.model_dump() | {"quantity": _receipt_value(cell.quantity, precision=12, places=2)}
+            for cell in quantities_for_receipt
+        ],
         "ppn_rate": format(rate, "f") if rate is not None and not review else None,
         "ppn_needs_review": review,
     }
+
+
+def page_needs_row_check(page: PhotoPageExtraction) -> bool:
+    if len(page.lines) >= 20:
+        return True
+    for line in page.lines:
+        printed = _decimal(line.printed_line_dpp)
+        cost = _decimal(line.unit_cost)
+        reviewed = review_photo_line(line, 1, receiving_report=page.document_type == "RECEIVING_REPORT")
+        quantities = [_decimal(cell["quantity"]) for cell in reviewed["quantities"]]
+        if printed is not None and cost is not None and quantities and all(qty is not None for qty in quantities):
+            calculated = sum((cost * qty).quantize(CENT, rounding=ROUND_HALF_UP) for qty in quantities)
+            if calculated != printed:
+                return True
+    return False
+
+
+def _row_key(line: PhotoLine) -> str | int | None:
+    if line.row_number is not None and line.row_number > 0:
+        return line.row_number
+    if line.item_code:
+        return "code:" + line.item_code.strip().casefold()
+    if line.description:
+        return "name:" + " ".join(line.description.casefold().split())
+    return None
+
+
+def compare_photo_page_rows(page: PhotoPageExtraction, check: PhotoPageExtraction) -> PhotoPageExtraction:
+    primary_counts = Counter(map(_row_key, page.lines))
+    check_counts = Counter(map(_row_key, check.lines))
+    matches = {key: line for line in check.lines if (key := _row_key(line)) is not None and check_counts[key] == 1}
+    receiving_report = page.document_type == "RECEIVING_REPORT"
+    rows = []
+    disputed = []
+    for index, line in enumerate(page.lines, 1):
+        key = _row_key(line)
+        other = matches.get(key) if primary_counts[key] == 1 else None
+        values = review_photo_line(line, 1, receiving_report=receiving_report)
+        confirmation = review_photo_line(other, 1, receiving_report=receiving_report) if other else None
+        financials_agree = confirmation is not None and (
+            " ".join(re.findall(r"\w+", (line.description or "").casefold()))
+            == " ".join(re.findall(r"\w+", (other.description or "").casefold()))
+            and _decimal(line.unit_cost) == _decimal(other.unit_cost)
+            and _decimal(line.printed_line_dpp) == _decimal(other.printed_line_dpp)
+            and (values["unit"] or "").strip().casefold() == (confirmation["unit"] or "").strip().casefold()
+            and [(cell["delivery_date"], _decimal(cell["quantity"])) for cell in values["quantities"]]
+            == [(cell["delivery_date"], _decimal(cell["quantity"])) for cell in confirmation["quantities"]]
+        )
+        tax_agrees = confirmation is not None and (
+            _decimal(line.ppn_amount) == _decimal(other.ppn_amount)
+            and _decimal(values["ppn_rate"]) == _decimal(confirmation["ppn_rate"])
+        )
+        if not financials_agree or not tax_agrees:
+            disputed.append(str(line.row_number) if isinstance(key, int) else f"item {index}")
+        if not financials_agree:
+            line = line.model_copy(update={
+                "quantities": [cell.model_copy(update={"quantity": None}) for cell in line.quantities],
+                "unit_cost": None,
+            })
+        if not tax_agrees:
+            line = line.model_copy(update={
+                "ppn_amount": None, "ppn_percent": None, "taxable": None, "ppn_unreadable": True,
+            })
+        rows.append(line)
+    warnings = list(page.warnings)
+    if disputed:
+        warnings.append("The two readings disagree on rows " + ", ".join(disputed) + ". Check their quantity, price, or PPN against this photo.")
+    return page.model_copy(update={"lines": rows, "warnings": warnings})
 
 
 def read_printed_totals(pages: list[PhotoExtraction], warnings: list[str]) -> dict[str, str]:
@@ -65,6 +162,30 @@ def read_printed_totals(pages: list[PhotoExtraction], warnings: list[str]) -> di
     return totals
 
 
+def read_photo_date(value: str | None) -> str | None:
+    if value:
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def _suggested_receiving_date(headers: dict, document_type: str, lines: list[dict]) -> str | None:
+    actual_date = read_photo_date(headers["header_delivery_date"])
+    if actual_date or document_type == "PURCHASE_ORDER":
+        return actual_date
+    dates = {
+        parsed for line in lines for cell in line["quantities"]
+        if (parsed := read_photo_date(cell["delivery_date"])) is not None
+    }
+    if len(dates) == 1:
+        return dates.pop()
+    if not dates and document_type != "RECEIVING_REPORT":
+        return read_photo_date(headers["document_date"])
+    return None
+
+
 def assemble_photo_pages(pages: list[PhotoPageExtraction]) -> dict:
     headers = {key: next((getattr(page, key) for page in pages if getattr(page, key)), None) for key in HEADERS}
     document_type = next((page.document_type for page in pages if page.document_type != "UNKNOWN"), "UNKNOWN")
@@ -74,7 +195,10 @@ def assemble_photo_pages(pages: list[PhotoPageExtraction]) -> dict:
         warnings.extend(f"Page {index}: {warning}" for warning in page.warnings)
         if not page.lines:
             warnings.append(f"No item rows were read from page {index}. Check the source photo.")
-        lines.extend(review_photo_line(line, index) for line in page.lines)
+        lines.extend(
+            review_photo_line(line, index, receiving_report=document_type == "RECEIVING_REPORT")
+            for line in page.lines
+        )
     if not lines:
         raise ValueError("No document lines were extracted")
 
@@ -106,5 +230,6 @@ def assemble_photo_pages(pages: list[PhotoPageExtraction]) -> dict:
     return {
         **headers, "document_type": document_type, "lines": lines, "warnings": warnings,
         "line_ppn_read": True, "printed_totals_checked": True, "printed_totals": totals,
-        "printed_page_numbers": printed_page_numbers,
+        "printed_page_numbers": printed_page_numbers, "receiving_quantity_checked": True,
+        "suggested_receiving_date": _suggested_receiving_date(headers, document_type, lines),
     }
