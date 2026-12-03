@@ -4,6 +4,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -16,7 +17,7 @@ from app.models.receiving_photo_import import ReceivingPhotoImport
 from app.schemas.receiving_photo_import import PhotoPageExtraction
 from app.services.file_storage import FileStorageError, S3FileStorage
 from app.services.receiving_photo_review import (
-    assemble_photo_pages, compare_photo_page_rows, page_needs_row_check, read_photo_date,
+    assemble_photo_pages, read_photo_date,
 )
 
 log = logging.getLogger(__name__)
@@ -84,7 +85,7 @@ Use page_content ITEM_TABLE when the page contains item rows, or SUPPORTING_PAGE
 such as signatures or terms. Set UNREADABLE when a visible item table cannot be read. A supporting page has no lines.
 """
 
-PAGE_STATE = "receiving_photo_pages_v6"
+PAGE_STATE = "receiving_photo_pages_v7"
 
 
 class PageReadError(RuntimeError):
@@ -155,36 +156,32 @@ def extract_photos(
     save_page: Callable[[int, dict], None] | None = None,
 ) -> dict:
     storage = S3FileStorage(settings.S3_BUCKET, settings.S3_PREFIX)
-    pages: list[PhotoPageExtraction] = []
+    cached_pages = dict(completed_pages or {})
+    pages: dict[int, PhotoPageExtraction] = {}
     context: dict = {}
-    for index, photo in enumerate(photos, 1):
-        cached = (completed_pages or {}).get(str(index))
-        if cached is not None:
-            page = PhotoPageExtraction.model_validate(cached)
-        else:
-            try:
-                photo_input = _image_input(storage, photo)
-                page_context = f"Photo {index} of {len(photos)}. Prior-page context: {json.dumps(context)}"
-                page = _read_with_openai([{"type": "input_text", "text": "Read " + page_context}, photo_input])
-                if page.page_content == "UNREADABLE" or (not page.lines and page.page_content != "SUPPORTING_PAGE"):
-                    raise ValueError("The page item table was unreadable")
-                if page_needs_row_check(page):
-                    check = _read_with_openai([{
-                        "type": "input_text",
-                        "text": (
-                            "Independently check the numeric table. Starting at the printed row number, trace "
-                            "the row through quantity, unit, price, tax and printed amount. Keep the row number and item name. "
-                            "Check the same horizontal band "
-                            "even when the table is skewed. " + page_context
-                        ),
-                    }, photo_input])
-                    page = compare_photo_page_rows(page, check)
-            except Exception as exc:
-                raise PageReadError(index) from exc
-            if save_page:
-                save_page(index, page.model_dump())
 
-        pages.append(page)
+    def read_page(index: int, photo: dict, page_context: dict) -> PhotoPageExtraction:
+        cached = cached_pages.get(str(index))
+        if cached is not None:
+            return PhotoPageExtraction.model_validate(cached)
+        try:
+            photo_input = _image_input(storage, photo)
+            prompt = f"Read Photo {index} of {len(photos)}. Prior-page context: {json.dumps(page_context)}"
+            page = _read_with_openai([{"type": "input_text", "text": prompt}, photo_input])
+            if page.page_content == "UNREADABLE" or (not page.lines and page.page_content != "SUPPORTING_PAGE"):
+                raise ValueError("The page item table was unreadable")
+            return page
+        except Exception as exc:
+            raise PageReadError(index) from exc
+
+    def save(index: int, page: PhotoPageExtraction) -> None:
+        pages[index] = page
+        if save_page and str(index) not in cached_pages:
+            save_page(index, page.model_dump())
+
+    for index, photo in enumerate(photos, 1):
+        page = read_page(index, photo, context)
+        save(index, page)
         if page.document_type != "UNKNOWN":
             context.setdefault("document_type", page.document_type)
         header_date = read_photo_date(page.header_delivery_date)
@@ -193,7 +190,27 @@ def extract_photos(
         columns = [read_photo_date(value) for value in page.delivery_date_columns]
         if columns and all(columns):
             context.setdefault("delivery_date_columns", columns)
-    return assemble_photo_pages(pages)
+        if page.page_content == "ITEM_TABLE" and context.get("document_type") == "RECEIVING_REPORT":
+            break
+
+    remaining = list(enumerate(photos[len(pages):], len(pages) + 1))
+    if remaining:
+        # Report continuation pages share the first table's Qty RR layout and delivery date.
+        # Persist completed pages on this thread so retry and worker ownership checks still apply.
+        first_failure = None
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            pending = {pool.submit(read_page, number, photo, context): number for number, photo in remaining}
+            for task in as_completed(pending):
+                try:
+                    page = task.result()
+                except PageReadError as exc:
+                    if first_failure is None:
+                        first_failure = exc
+                else:
+                    save(pending[task], page)
+        if first_failure:
+            raise first_failure
+    return assemble_photo_pages([pages[index] for index in range(1, len(photos) + 1)])
 
 
 def _failure_message(error: Exception) -> tuple[str, str]:

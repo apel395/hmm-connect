@@ -4,6 +4,8 @@ from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
+from threading import Barrier
+from types import SimpleNamespace
 from uuid import UUID
 
 import httpx
@@ -21,7 +23,7 @@ from app.schemas.receiving_photo_import import PhotoLine, PhotoPageExtraction, S
 from app.scripts import receiving_photo_worker as worker
 from app.services.file_storage import LocalFileStorage
 from app.services.goods_receipt_service import GoodsReceiptService
-from app.services.receiving_photo_review import assemble_photo_pages, compare_photo_page_rows, review_photo_line
+from app.services.receiving_photo_review import assemble_photo_pages, review_photo_line
 from test_receiving_line_destinations import setup_receiving
 from test_stock_opname_functional import stock_db
 
@@ -354,6 +356,7 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
         yield db
 
     attempts = []
+    parallel = Barrier(2, timeout=5)
     pages = [
         _report_page(range(1, 82), header_date="2026-03-03"),
         _report_page(range(82, 182)),
@@ -366,8 +369,10 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
         attempts.append(page)
         if page != 1:
             assert '"header_delivery_date": "2026-03-03"' in prompt
-        if attempts == [1, 1, 2]:
-            raise httpx.ReadTimeout("simulated timeout")
+        if page != 1 and attempts.count(page) == 1:
+            parallel.wait()
+            if page == 2:
+                raise httpx.ReadTimeout("simulated timeout")
         return pages[page - 1]
 
     monkeypatch.setattr(worker, "session_for", session)
@@ -378,85 +383,18 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
     worker.process_next_photo_import()
     assert job.status == "FAILED"
     assert "Page 2 timed out" in job.error_message
-    assert list(job.extraction[worker.PAGE_STATE]) == ["1"]
+    assert set(job.extraction[worker.PAGE_STATE]) == {"1", "3"}
     assert api.get_receiving_photo_import(job_id, db, user)["extraction"] is None
     api.complete_receiving_photo_upload(job_id, db, user)
     worker.process_next_photo_import()
-    assert attempts == [1, 1, 2, 2, 2, 3, 3]
+    assert sorted(attempts) == [1, 2, 2, 3]
     assert job.status == "READY"
     assert [line["row_number"] for line in job.extraction["lines"]] == list(range(1, 205))
     assert [sum(line["page"] == page for line in job.extraction["lines"]) for page in [1, 2, 3]] == [81, 100, 23]
     assert job.extraction["header_delivery_date"] == "2026-03-03"
     assert job.extraction["suggested_receiving_date"] == "2026-03-03"
     assert job.extraction["warnings"] == []
-
-
-def test_row_check_withholds_values_when_coherent_neighbor_row_was_read():
-    first = _report_page([138, 139])
-    check = _report_page([138, 139])
-    shifted = first.lines[0].model_copy(update={
-        "quantities": [first.lines[0].quantities[0].model_copy(update={"quantity": "180"})],
-        "unit_cost": "15000", "printed_line_dpp": "2700000", "ppn_amount": "0",
-    })
-    original = check.lines[0].model_copy(update={
-        "quantities": [check.lines[0].quantities[0].model_copy(update={"quantity": "700"})],
-        "unit_cost": "1500", "printed_line_dpp": "1050000", "ppn_amount": "115500",
-    })
-    result = compare_photo_page_rows(
-        first.model_copy(update={"lines": [shifted, first.lines[1]]}),
-        check.model_copy(update={"lines": [original, check.lines[1]]}),
-    )
-    assert result.lines[0].row_number == 138
-    assert result.lines[0].unit_cost is None
-    assert result.lines[0].quantities[0].quantity is None
-    assert result.lines[0].ppn_unreadable is True
-    assert result.lines[1] == first.lines[1]
-    assert result.warnings == [
-        "Conflicting values on rows 138 (price, quantity, PPN). Check these fields against the photo."
-    ]
-
-
-def test_sparse_secondary_read_preserves_all_204_receiving_rows():
-    pages = []
-    for numbers in (range(1, 82), range(82, 182), range(182, 205)):
-        first = _report_page(numbers)
-        check = first.model_copy(update={"lines": [
-            line.model_copy(update={
-                "description": None, "unit": None, "printed_line_dpp": None, "ppn_amount": None,
-                "quantities": [line.quantities[0].model_copy(update={"quantity": "1.00", "delivery_date": None})],
-            })
-            for line in first.lines[:-1]
-        ]})
-        pages.append(compare_photo_page_rows(first, check))
-    assembled = assemble_photo_pages(pages)
-    assert len(assembled["lines"]) == 204
-    assert assembled["warnings"] == []
-    assert all(row["unit_cost"] == "100" and row["quantities"][0]["quantity"] == "1" for row in assembled["lines"])
-    assert all(row["ppn_rate"] == "11.00" for row in assembled["lines"])
-
-
-def test_shared_printed_amount_can_confirm_the_correct_quantity():
-    page = _report_page([1])
-    source = page.lines[0].model_copy(update={"printed_line_dpp": "400", "ppn_amount": "44"})
-    check = source.model_copy(update={
-        "quantities": [source.quantities[0].model_copy(update={"quantity": "4.00"})],
-    })
-    result = compare_photo_page_rows(page.model_copy(update={"lines": [source]}), page.model_copy(update={"lines": [check]}))
-    assert result.warnings == []
-    line = review_photo_line(result.lines[0], 1, receiving_report=True)
-    assert line["quantities"][0]["quantity"] == "4.00"
-    assert line["ppn_rate"] == "11.00"
-
-
-def test_a_price_conflict_does_not_blank_unchanged_quantity():
-    page = _report_page([1])
-    source = page.lines[0].model_copy(update={"printed_line_dpp": None})
-    check = source.model_copy(update={"unit_cost": "200", "ppn_amount": None})
-    result = compare_photo_page_rows(page.model_copy(update={"lines": [source]}), page.model_copy(update={"lines": [check]}))
-    assert result.lines[0].unit_cost is None
-    assert result.lines[0].quantities == source.quantities
-    assert result.lines[0].ppn_amount == source.ppn_amount
-    assert "(price)" in result.warnings[0]
+    assert all(line["unit_cost"] == "100" and line["quantities"][0]["quantity"] == "1" for line in job.extraction["lines"])
 
 
 @pytest.mark.parametrize(("document_type", "header_date", "expected"), [
@@ -556,13 +494,30 @@ def test_reread_requeues_legacy_ready_job_and_preserves_photos(photo_import):
     assert job.photos == original_photos
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
     job.status = "READY"
-    job.extraction = {"line_ppn_read": True, "printed_totals_checked": True, "receiving_quantity_checked": True, "field_reconciliation_checked": True}
+    job.extraction = {"line_ppn_read": True, "printed_totals_checked": True, "receiving_quantity_checked": True, "field_reconciliation_checked": True, "single_pass_read": True}
     db.commit()
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "READY"
     job.status = "SAVED"
     job.extraction = {"lines": []}
     db.commit()
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "SAVED"
+
+
+def test_recent_photo_drafts_can_reopen_original_source_without_upload(photo_import, monkeypatch):
+    db, user, job_id, _ = photo_import
+    drafts = api.list_receiving_photo_drafts(db, user)["jobs"]
+    assert [(draft["id"], draft["status"], draft["name"]) for draft in drafts] == [
+        (str(job_id), "READY", "header.jpg")
+    ]
+    image = api.get_receiving_photo_source(job_id, 1, db, user)
+    assert image.media_type == "image/jpeg"
+    assert image.body == b"\xff\xd8\xffheader"
+    monkeypatch.setattr(api, "require_photo_import", lambda *_: None)
+    stranger = SimpleNamespace(id=user.id + 100)
+    assert api.list_receiving_photo_drafts(db, stranger)["jobs"] == []
+    with pytest.raises(HTTPException) as error:
+        api.get_receiving_photo_source(job_id, 1, db, stranger)
+    assert error.value.status_code == 404
 
 
 def test_worker_identifies_incomplete_provider_output(monkeypatch):
