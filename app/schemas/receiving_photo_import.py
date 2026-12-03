@@ -78,6 +78,7 @@ class PhotoExtraction(BaseModel):
     header_delivery_date: str | None
     delivery_note_number: str | None
     printed_page_number: int | None
+    printed_ppn_percent: str | None
     printed_totals: PrintedPhotoTotals | None
     lines: list[PhotoLine]
     warnings: list[str]

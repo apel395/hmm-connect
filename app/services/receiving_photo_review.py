@@ -80,6 +80,47 @@ def review_photo_line(line: PhotoLine, page: int, *, receiving_report: bool = Fa
     }
 
 
+def apply_document_ppn(extraction: dict) -> dict:
+    if extraction.get("document_ppn_applied"):
+        return extraction
+    rows = extraction.get("lines", [])
+    printed_rate = _decimal(extraction.get("printed_ppn_percent"))
+    evidence = [
+        rate for row in rows
+        if (rate := _decimal(row.get("ppn_rate"))) is not None and rate > 0
+    ]
+    explicit_other_rate = any(
+        _decimal(row.get("ppn_percent")) not in (None, Decimal(0), Decimal(11))
+        for row in rows
+    )
+    if explicit_other_rate or extraction.get("mixed_printed_ppn_rates"):
+        return extraction
+    if printed_rate != 11 and (printed_rate is not None or len(evidence) < 2 or set(evidence) != {Decimal(11)}):
+        return extraction
+
+    applied = 0
+    output = []
+    for row in rows:
+        amount = _decimal(row.get("ppn_amount"))
+        row_rate = _decimal(row.get("ppn_percent"))
+        taxable = row.get("taxable")
+        if (
+            row.get("ppn_rate") is None and taxable is not False and amount != 0 and row_rate != 0
+            and (taxable is True or (amount is not None and amount > 0) or row_rate == 11)
+        ):
+            row = row | {"ppn_rate": "11.00", "ppn_needs_review": False}
+            applied += 1
+        output.append(row)
+    if not applied:
+        return extraction
+    warnings = list(extraction.get("warnings", []))
+    warnings.append(
+        f"Applied the document's 11% PPN rate to {applied} taxable row(s). "
+        "Compare calculated PPN with the printed amounts and review any differences."
+    )
+    return extraction | {"lines": output, "warnings": warnings, "document_ppn_applied": True}
+
+
 def read_printed_totals(pages: list[PhotoExtraction], warnings: list[str]) -> dict[str, str]:
     totals = {}
     for field, label in (("subtotal", "subtotal"), ("ppn", "PPN"), ("grand_total", "grand total")):
@@ -159,10 +200,15 @@ def assemble_photo_pages(pages: list[PhotoPageExtraction]) -> dict:
     if duplicates:
         warnings.append("Repeated printed page numbers: " + ", ".join(map(str, duplicates)) + ". Check for overlapping photos.")
     totals = read_printed_totals(pages, warnings)
-    return {
+    printed_rates = {
+        rate for page in pages if (rate := _decimal(page.printed_ppn_percent)) is not None
+    }
+    printed_rate = format(next(iter(printed_rates)), "f") if len(printed_rates) == 1 else None
+    return apply_document_ppn({
         **headers, "document_type": document_type, "lines": lines, "warnings": warnings,
         "line_ppn_read": True, "printed_totals_checked": True, "printed_totals": totals,
         "printed_page_numbers": printed_page_numbers, "receiving_quantity_checked": True,
         "single_pass_read": True,
+        "printed_ppn_percent": printed_rate, "mixed_printed_ppn_rates": len(printed_rates) > 1,
         "suggested_receiving_date": _suggested_receiving_date(headers, document_type, lines),
-    }
+    })
