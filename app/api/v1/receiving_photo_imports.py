@@ -2,7 +2,7 @@ import hashlib
 from datetime import datetime, time
 from io import BytesIO
 from typing import Annotated
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
@@ -21,7 +21,7 @@ from app.models.supplier_invoice import SupplierInvoice
 from app.models.receiving_photo_import import ReceivingPhotoImport
 from app.schemas.goods_receipt import GoodsReceiptCreate
 from app.schemas.receiving_photo_import import (
-    MAX_PHOTO_BYTES, PhotoCatalog, SaveReceivingPhotoImport, StartPhotoUpload,
+    MAX_PHOTO_BYTES, PhotoCatalog, SaveReceivingPhotoImport, SaveReceivingPhotoReview, StartPhotoUpload,
 )
 from app.services.file_storage import FileStorageError
 from app.services.goods_receipt_service import GoodsReceiptService
@@ -64,12 +64,19 @@ def read_photo(file: UploadFile, limit: int) -> tuple[bytes, str]:
 
 def job_payload(job):
     extraction = job.extraction if job.status in ("READY", "SAVED") else None
+    review_progress = None
+    if extraction and "review_progress" in extraction:
+        extraction = extraction.copy()
+        progress = extraction.pop("review_progress")
+        if job.status == "READY":
+            review_progress = progress
     if job.status == "READY" and extraction:
         extraction = apply_document_ppn(extraction)
     return {
         "id": job.id,
         "status": job.status,
         "extraction": extraction,
+        "review_progress": review_progress,
         "error_message": job.error_message,
         "receipt_ids": job.receipt_ids or [],
         "uploaded_pages": [index for index, photo in enumerate(job.photos, 1) if "path" in photo],
@@ -227,14 +234,39 @@ def complete_receiving_photo_upload(
 
 
 @router.post("/{job_id}/reread", status_code=202)
-def reread_receiving_photo_import(job_id: UUID, db: Session = Depends(get_db), user=Depends(receive_user)):
+def reread_receiving_photo_import(
+    job_id: UUID, db: Session = Depends(get_db), user=Depends(receive_user),
+    discard_review_revision: str | None = None,
+):
     require_photo_import(db, user)
     job = owned_job(db, job_id, user, lock=True)
     if job.status == "READY":
+        progress = (job.extraction or {}).get("review_progress")
+        if progress and progress["revision"] != discard_review_revision:
+            raise HTTPException(409, "Re-reading replaces saved review progress. Reopen the import to review the current version.")
         if not job.photos or not all("path" in photo for photo in job.photos):
             raise HTTPException(409, "Upload all document pages before re-reading them")
         job.status, job.error_message, job.extraction = "QUEUED", None, None
         db.commit()
+    return job_payload(job)
+
+
+@router.put("/{job_id}/review")
+def save_receiving_photo_review(
+    job_id: UUID, data: SaveReceivingPhotoReview,
+    db: Session = Depends(get_db), user=Depends(receive_user),
+):
+    require_photo_import(db, user)
+    job = owned_job(db, job_id, user, lock=True)
+    if job.status != "READY" or not job.extraction:
+        raise HTTPException(409, "Open a completed photo read to save review progress")
+    current = job.extraction.get("review_progress") or {}
+    if data.revision != current.get("revision"):
+        raise HTTPException(409, "Review progress changed in another window. Reopen the import to load the latest version.")
+    progress = data.model_dump(exclude_unset=True)
+    progress["revision"] = str(uuid4())
+    job.extraction = job.extraction | {"review_progress": progress}
+    db.commit()
     return job_payload(job)
 
 
@@ -419,6 +451,8 @@ def save_receiving_photo_drafts(
                 mime_type=photo["mime_type"], file_size=photo["size"], checksum_sha256=photo["checksum"],
                 source_type="HISTORICAL_IMPORT", uploaded_by_id=user.id,
             ))
+    if job.extraction and "review_progress" in job.extraction:
+        job.extraction = {key: value for key, value in job.extraction.items() if key != "review_progress"}
     job.status, job.receipt_ids = "SAVED", receipt_ids
     job.supplier_id, job.invoice_number = data.supplier_id, invoice_number
     db.commit()
