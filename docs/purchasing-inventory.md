@@ -138,7 +138,7 @@ Periksa receiving yang menunggu approval/posting, jurnal receiving yang masih dr
 
 ### Foto Receiving historis
 
-Buka **Receiving → Upload Receiving Photos**, lalu unggah semua halaman satu dokumen pembelian (misalnya Receiving Report, invoice supplier, struk atau Bukti Pembelian, PO, atau surat jalan) sebagai JPEG atau PNG. Maksimal 12 halaman, 4 MB per halaman, dan 24 MB per dokumen. Halaman dapat ditambah bertahap dan diurutkan sebelum **Read Photos**. Periksa foto dan hasil pembacaan sebelum memilih supplier, katalog BUY, unit bisnis, lokasi, departemen, dan gudang sesuai tujuan item.
+Buka **Receiving → Upload Receiving Photos**, lalu unggah semua halaman satu dokumen pembelian (misalnya Receiving Report, invoice supplier, struk atau Bukti Pembelian, PO, atau surat jalan) sebagai JPEG atau PNG. Maksimal 12 halaman, 4 MB per halaman, dan 24 MB per dokumen. Halaman dapat ditambah bertahap dan diurutkan sebelum **Read Photos**. Setelah unggahan selesai, tutup jendela bila perlu dan buka kembali hasil di **Recent photo drafts**. Periksa foto dan hasil pembacaan sebelum memilih supplier, katalog BUY, unit bisnis, lokasi, departemen, dan gudang sesuai tujuan item.
 
 Periksa **Receipt Date** di bagian atas. Tanggal ini berlaku untuk semua item dalam draft. Periksa juga supplier dan **Delivery Note / Reference**. Untuk **Receiving Report**, pembacaan memakai **Qty RR** jika tersedia. Untuk **Purchase Order**, konfirmasi tanggal dan jumlah yang benar-benar diterima. Isi kolom yang kosong berdasarkan dokumen atau catatan penerimaan.
 
