@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import date
 from decimal import Decimal
@@ -15,7 +16,7 @@ from app.models.goods_receipt import GoodsReceipt
 from app.models.product import Product
 from app.models.stock_movement import StockMovement
 from app.models.supplier_invoice import SupplierInvoice
-from app.schemas.receiving_photo_import import SaveReceivingPhotoImport
+from app.schemas.receiving_photo_import import SaveReceivingPhotoImport, StartPhotoUpload
 from app.scripts import receiving_photo_worker as worker
 from app.services.file_storage import LocalFileStorage
 from app.services.goods_receipt_service import GoodsReceiptService
@@ -128,7 +129,7 @@ def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch)
         assert url == "https://api.openai.com/v1/responses"
         assert json["store"] is False
         content = json["input"][0]["content"]
-        assert sum(part["type"] == "input_image" for part in content) == 2
+        assert sum(part["type"] == "input_image" for part in content) == 3
         assert json["text"]["format"]["strict"] is True
         return response
 
@@ -141,7 +142,10 @@ def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch)
     assert worker.extract_photos([
         {"path": "header.jpg", "mime_type": "image/jpeg"},
         {"path": "continuation.jpg", "mime_type": "image/jpeg"},
-    ]) == extracted
+        {"path": "signature.jpg", "mime_type": "image/jpeg"},
+    ]) == {**extracted, "warnings": [
+        *extracted["warnings"], "No item rows were read from page 3. Check the source photo.",
+    ]}
 
 
 def test_receiving_report_keeps_delivery_dates_and_tax_as_evidence(photo_import):
@@ -212,3 +216,40 @@ def test_photo_item_matching_checks_inactive_items_and_groups_repeated_names(pho
     assert matches[2]["product"] is None
     assert matches[3]["candidates"][0]["is_active"] is False
     assert api.get_photo_item_matches(job_id, "HOTEL", db, user)["lines"][0]["status"] == "MISSING"
+
+
+def test_large_document_resumes_missing_pages_and_preserves_order(photo_import):
+    db, user, _, payload = photo_import
+    pages = [b"\xff\xd8\xff" + bytes([index]) * (2 * 1024 * 1024) for index in range(1, 4)]
+    manifest = StartPhotoUpload(pages=[
+        {"size": len(page), "checksum": hashlib.sha256(page).hexdigest()} for page in pages
+    ])
+    started = api.start_receiving_photo_upload(manifest, db, user)
+    job_id = UUID(started["id"])
+    assert started["status"] == "UPLOADING"
+    assert started["uploaded_pages"] == []
+
+    def upload(page, data):
+        return api.upload_receiving_photo_page(job_id, page, UploadFile(
+            BytesIO(data), filename=f"{page}.jpg", headers={"content-type": "image/jpeg"},
+        ), db, user)
+
+    with pytest.raises(HTTPException, match="differs from the selected file"):
+        upload(1, pages[1])
+    assert upload(2, pages[1])["uploaded_pages"] == [2]
+    assert api.start_receiving_photo_upload(manifest, db, user)["uploaded_pages"] == [2]
+    with pytest.raises(HTTPException, match="Upload all document pages"):
+        api.complete_receiving_photo_upload(job_id, db, user)
+    assert upload(1, pages[0])["uploaded_pages"] == [1, 2]
+    assert upload(3, pages[2])["uploaded_pages"] == [1, 2, 3]
+
+    queued = api.complete_receiving_photo_upload(job_id, db, user)
+    assert queued["status"] == "QUEUED"
+    assert api.complete_receiving_photo_upload(job_id, db, user) == queued
+    job = api.owned_job(db, job_id, user)
+    assert [photo["stored_name"] for photo in job.photos] == ["1.jpg", "2.jpg", "3.jpg"]
+    job.status = "READY"
+    db.commit()
+    payload["deliveries"].pop()
+    api.save_receiving_photo_drafts(job_id, SaveReceivingPhotoImport.model_validate(payload), db, user)
+    assert db.query(DocumentAttachment).count() == 3

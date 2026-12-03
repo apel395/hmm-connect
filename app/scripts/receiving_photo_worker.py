@@ -37,7 +37,7 @@ Use YYYY-MM-DD for dates and plain decimal strings for numbers. Infer the year o
 only from an unambiguous year printed on the same document and state the inference in warnings. Use null for missing,
 obscured and ambiguous fields. Skip definitely empty quantity cells. Retain an entry with null for a quantity or
 date that remains unreadable. Warn about cut-off rows, missing or duplicate pages and discrepancies. Keep each
-item's 1-based source photo number.
+item's 1-based source photo number. Read every photo in the order uploaded. Keep continuation pages in sequence.
 """
 
 
@@ -63,7 +63,7 @@ def extract_photos(photos: list[dict]) -> dict:
                 "type": "json_schema", "name": "receiving_invoice", "strict": True,
                 "schema": PhotoExtraction.model_json_schema(),
             }},
-            "max_output_tokens": 16000,
+            "max_output_tokens": 32768,
         },
         timeout=httpx.Timeout(150, connect=10),
     )
@@ -77,7 +77,11 @@ def extract_photos(photos: list[dict]) -> dict:
     ]
     extraction = PhotoExtraction.model_validate_json("".join(output))
     if not extraction.lines:
-        raise ValueError("No invoice lines were extracted")
+        raise ValueError("No document lines were extracted")
+    pages_with_items = {line.page for line in extraction.lines}
+    for page in range(1, len(photos) + 1):
+        if page not in pages_with_items:
+            extraction.warnings.append(f"No item rows were read from page {page}. Check the source photo.")
     return extraction.model_dump()
 
 

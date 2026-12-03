@@ -7,6 +7,28 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.schemas.goods_receipt import GoodsReceiptItemCreate
 
 
+MAX_PHOTO_BYTES = 4 * 1024 * 1024
+MAX_DOCUMENT_PHOTOS = 12
+MAX_DOCUMENT_PHOTO_BYTES = 24 * 1024 * 1024
+
+
+class UploadPhotoPage(BaseModel):
+    checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size: int = Field(gt=0, le=MAX_PHOTO_BYTES)
+
+
+class StartPhotoUpload(BaseModel):
+    pages: list[UploadPhotoPage] = Field(min_length=1, max_length=MAX_DOCUMENT_PHOTOS)
+
+    @model_validator(mode="after")
+    def validate_document(self):
+        if sum(page.size for page in self.pages) > MAX_DOCUMENT_PHOTO_BYTES:
+            raise ValueError("Upload at most 24 MB across all pages")
+        if len({page.checksum for page in self.pages}) != len(self.pages):
+            raise ValueError("The upload contains an identical photo twice")
+        return self
+
+
 class PhotoQuantity(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

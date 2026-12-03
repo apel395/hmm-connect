@@ -20,15 +20,16 @@ from app.models.product import Product
 from app.models.supplier_invoice import SupplierInvoice
 from app.models.receiving_photo_import import ReceivingPhotoImport
 from app.schemas.goods_receipt import GoodsReceiptCreate
-from app.schemas.receiving_photo_import import PhotoCatalog, SaveReceivingPhotoImport
+from app.schemas.receiving_photo_import import (
+    MAX_PHOTO_BYTES, PhotoCatalog, SaveReceivingPhotoImport, StartPhotoUpload,
+)
 from app.services.file_storage import FileStorageError
 from app.services.goods_receipt_service import GoodsReceiptService
 from app.services.receiving_photo_items import match_photo_items
 
 router = APIRouter(prefix="/photo-imports")
 receive_user = require_permission("receiving.create")
-MAX_FILES = 8
-MAX_UPLOAD = 4 * 1024 * 1024
+MAX_LEGACY_FILES = 8
 ATTACHMENT_TYPE = "HISTORICAL_INVOICE_PHOTO"
 
 
@@ -52,7 +53,7 @@ def require_photo_import(db, user):
 def read_photo(file: UploadFile, limit: int) -> tuple[bytes, str]:
     data = file.file.read(limit + 1)
     if len(data) > limit:
-        raise HTTPException(413, "Upload at most 4 MB total")
+        raise HTTPException(413, "Selected photo exceeds the upload size limit")
     if data.startswith(b"\xff\xd8\xff") and file.content_type == "image/jpeg":
         return data, "image/jpeg"
     if data.startswith(b"\x89PNG\r\n\x1a\n") and file.content_type == "image/png":
@@ -67,6 +68,7 @@ def job_payload(job):
         "extraction": job.extraction,
         "error_message": job.error_message,
         "receipt_ids": job.receipt_ids or [],
+        "uploaded_pages": [index for index, photo in enumerate(job.photos, 1) if "path" in photo],
     }
 
 
@@ -86,6 +88,20 @@ def lock_import_key(db: Session, key: UUID) -> None:
                    {"key": int.from_bytes(key.bytes[:8], "big", signed=True)})
 
 
+def document_job_id(user_id: int, checksums: list[str]) -> UUID:
+    return uuid5(NAMESPACE_URL, f"hmm/receiving/{user_id}/{'/'.join(checksums)}")
+
+
+def store_photo(storage, job_id: UUID, index: int, file: UploadFile, data: bytes, mime_type: str, checksum: str) -> dict:
+    name = f"{index}.{'jpg' if mime_type == 'image/jpeg' else 'png'}"
+    path = f"receiving-photo-imports/{job_id}/{name}"
+    storage.save(BytesIO(data), path, max_bytes=MAX_PHOTO_BYTES)
+    return {
+        "path": path, "name": sanitized_filename(file.filename), "stored_name": name,
+        "mime_type": mime_type, "size": len(data), "checksum": checksum,
+    }
+
+
 @router.post("", status_code=202)
 def upload_receiving_photos(
     photos: Annotated[list[UploadFile], File()],
@@ -93,10 +109,10 @@ def upload_receiving_photos(
     user=Depends(receive_user),
 ):
     require_photo_import(db, user)
-    if not 1 <= len(photos) <= MAX_FILES:
+    if not 1 <= len(photos) <= MAX_LEGACY_FILES:
         raise HTTPException(422, "Upload 1 to 8 pages of one invoice")
     inputs = []
-    remaining = MAX_UPLOAD
+    remaining = MAX_PHOTO_BYTES
     for file in photos:
         data, mime_type = read_photo(file, remaining)
         remaining -= len(data)
@@ -104,10 +120,12 @@ def upload_receiving_photos(
     checksums = [checksum for _, _, _, checksum in inputs]
     if len(set(checksums)) != len(checksums):
         raise HTTPException(422, "The upload contains an identical photo twice")
-    upload_id = uuid5(NAMESPACE_URL, f"hmm/receiving/{user.id}/{'/'.join(checksums)}")
+    upload_id = document_job_id(user.id, checksums)
     lock_import_key(db, upload_id)
     job = db.get(ReceivingPhotoImport, str(upload_id))
     if job:
+        if job.status == "UPLOADING":
+            raise HTTPException(409, "Use the page upload to resume this document")
         if job.status == "FAILED":
             job.status, job.error_message = "QUEUED", None
             db.commit()
@@ -117,13 +135,7 @@ def upload_receiving_photos(
     objects = []
     try:
         for index, (file, data, mime_type, checksum) in enumerate(inputs, start=1):
-            name = f"{index}.{'jpg' if mime_type == 'image/jpeg' else 'png'}"
-            path = f"receiving-photo-imports/{upload_id}/{name}"
-            storage.save(BytesIO(data), path, max_bytes=MAX_UPLOAD)
-            objects.append({
-                "path": path, "name": sanitized_filename(file.filename), "stored_name": name,
-                "mime_type": mime_type, "size": len(data), "checksum": checksum,
-            })
+            objects.append(store_photo(storage, upload_id, index, file, data, mime_type, checksum))
         job = ReceivingPhotoImport(id=str(upload_id), user_id=user.id, status="QUEUED", photos=objects)
         db.add(job)
         db.commit()
@@ -137,6 +149,76 @@ def upload_receiving_photos(
         if isinstance(exc, FileStorageError):
             raise HTTPException(503, "Could not store invoice photos") from exc
         raise
+    return job_payload(job)
+
+
+@router.post("/uploads", status_code=202)
+def start_receiving_photo_upload(
+    data: StartPhotoUpload,
+    db: Session = Depends(get_db),
+    user=Depends(receive_user),
+):
+    require_photo_import(db, user)
+    job_id = document_job_id(user.id, [page.checksum for page in data.pages])
+    lock_import_key(db, job_id)
+    job = db.get(ReceivingPhotoImport, str(job_id))
+    if not job:
+        job = ReceivingPhotoImport(
+            id=str(job_id), user_id=user.id, status="UPLOADING",
+            photos=[page.model_dump() for page in data.pages],
+        )
+        db.add(job)
+        db.commit()
+    return job_payload(job)
+
+
+@router.post("/uploads/{job_id}/pages/{page}")
+def upload_receiving_photo_page(
+    job_id: UUID,
+    page: int,
+    photo: Annotated[UploadFile, File()],
+    db: Session = Depends(get_db),
+    user=Depends(receive_user),
+):
+    require_photo_import(db, user)
+    job = owned_job(db, job_id, user, lock=True)
+    if not 1 <= page <= len(job.photos):
+        raise HTTPException(422, "Page is outside this document")
+    slot = job.photos[page - 1]
+    if "path" in slot:
+        return job_payload(job)
+    if job.status != "UPLOADING":
+        raise HTTPException(409, "This document is no longer accepting pages")
+
+    data, mime_type = read_photo(photo, MAX_PHOTO_BYTES)
+    checksum = hashlib.sha256(data).hexdigest()
+    if len(data) != slot["size"] or checksum != slot["checksum"]:
+        raise HTTPException(422, "Uploaded page differs from the selected file")
+
+    try:
+        stored = store_photo(get_document_storage(), job_id, page, photo, data, mime_type, checksum)
+    except FileStorageError as exc:
+        raise HTTPException(503, "Could not store the photo page") from exc
+    photos = list(job.photos)
+    photos[page - 1] = stored
+    job.photos = photos
+    db.commit()
+    return job_payload(job)
+
+
+@router.post("/uploads/{job_id}/complete", status_code=202)
+def complete_receiving_photo_upload(
+    job_id: UUID,
+    db: Session = Depends(get_db),
+    user=Depends(receive_user),
+):
+    require_photo_import(db, user)
+    job = owned_job(db, job_id, user, lock=True)
+    if job.status in ("UPLOADING", "FAILED"):
+        if not all("path" in photo for photo in job.photos):
+            raise HTTPException(409, "Upload all document pages before reading them")
+        job.status, job.error_message = "QUEUED", None
+        db.commit()
     return job_payload(job)
 
 
