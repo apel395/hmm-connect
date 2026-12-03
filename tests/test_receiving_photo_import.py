@@ -475,6 +475,50 @@ def test_ready_photo_import_uses_existing_rate_evidence_without_reread(photo_imp
     assert job.extraction["lines"][-1]["ppn_rate"] is None
 
 
+def test_receiving_report_uses_printed_dpp_to_reconcile_ppn_and_price():
+    result = apply_document_ppn({
+        "document_type": "RECEIVING_REPORT",
+        "lines": [
+            {"row_number": 128, "quantities": [{"quantity": "8"}], "unit_cost": "27500",
+             "printed_line_dpp": "200000", "ppn_amount": "22000", "ppn_rate": "10"},
+            {"row_number": 133, "quantities": [{"quantity": "24"}], "unit_cost": "29000",
+             "printed_line_dpp": "717600", "ppn_amount": "78936", "ppn_rate": None, "ppn_needs_review": True},
+            {"row_number": 114, "quantities": [{"quantity": "1"}], "unit_cost": "160480",
+             "printed_line_dpp": "168480", "ppn_amount": "18533", "ppn_rate": None, "ppn_needs_review": True},
+            {"row_number": 200, "taxable": False, "ppn_rate": "0", "ppn_amount": "0"},
+        ],
+    })
+    assert [Decimal(row["unit_cost"]) for row in result["lines"][:3]] == [25000, 29900, 168480]
+    assert [row["ppn_rate"] for row in result["lines"]] == ["11.00", "11.00", "11.00", "0"]
+    assert result["lines"][1]["ppn_needs_review"] is False
+    assert result["lines"][1]["ppn_amount"] == "78936"
+    assert apply_document_ppn(result) == result
+    source = result | {
+        "document_ppn_reconciled": False,
+        "lines": result["lines"] + [
+            {"ppn_rate": "12", "ppn_amount": "120"},
+            {"ppn_rate": None, "ppn_amount": "400"},
+        ],
+    }
+    source["lines"][1] = source["lines"][1] | {"ppn_rate": None}
+    mixed = apply_document_ppn(source)
+    assert mixed["lines"][1]["ppn_rate"] == "11.00"
+    assert mixed["lines"][-1]["ppn_rate"] is None
+
+
+def test_ppn_reconciliation_does_not_guess_between_quantity_and_cost():
+    result = apply_document_ppn({
+        "document_type": "RECEIVING_REPORT",
+        "printed_ppn_percent": "11",
+        "lines": [
+            {"row_number": 10, "quantities": [{"quantity": "2"}], "unit_cost": "200",
+             "printed_line_dpp": "600", "ppn_amount": "66", "ppn_rate": None},
+        ],
+    })
+    assert result["lines"][0]["unit_cost"] == "200"
+    assert result["lines"][0]["ppn_rate"] == "11.00"
+
+
 def test_read_seven_pages_calculates_line_ppn():
     result = assemble_photo_pages([_report_page([number]) for number in range(1, 8)])
     assert result["line_ppn_read"] is True
