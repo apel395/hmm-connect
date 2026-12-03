@@ -22,7 +22,7 @@ export default function PhotoItemMatchPicker({
     {!product && match?.status === "REVIEW" && <div className="text-amber-800">
       <p>Confirm the item and purchase unit.</p>
       {match.candidates.map(candidate => <div key={candidate.id}>
-        {candidate.is_active ? <button type="button" className="text-blue-700 underline"
+        {candidate.is_active ? <button type="button" className="break-words text-left text-blue-700 underline"
           onClick={() => onSelect(candidate)}>{candidate.code} · {candidate.name} ({candidate.uom})</button>
           : <span>{candidate.code} · {candidate.name} (inactive)</span>}
       </div>)}
