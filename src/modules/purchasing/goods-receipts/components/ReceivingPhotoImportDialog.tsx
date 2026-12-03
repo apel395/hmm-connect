@@ -32,13 +32,17 @@ type Extraction = {
   purchase_order_number?: string | null;
   delivery_note_number: string | null;
   warnings: string[];
-  line_ppn_read?: boolean;
+  printed_totals_checked?: boolean;
+  printed_totals?: Partial<Record<"subtotal" | "ppn" | "grand_total", string>>;
+  printed_page_numbers?: (number | null)[];
   lines: {
     page: number;
     description: string | null;
     item_code: string | null;
     unit: string | null;
     unit_cost: string | null;
+    row_number?: number | null;
+    printed_line_dpp?: string | null;
     ppn_rate?: string | null;
     ppn_amount?: string | null;
     ppn_needs_review?: boolean;
@@ -246,10 +250,21 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
       : row));
   }
 
-  const reviewedTotal = lines.reduce((sum, line) =>
-    sum + Math.round(Number(line.quantity) * Number(line.cost) * 100), 0) / 100;
+  const sourceLineTotals = new Map<number, number>();
+  const reviewedTotal = lines.reduce((sum, line) => {
+    const cents = Math.round(Number(line.quantity) * Number(line.cost) * 100);
+    if (line.sourceLine !== undefined) {
+      sourceLineTotals.set(line.sourceLine, (sourceLineTotals.get(line.sourceLine) ?? 0) + cents);
+    }
+    return sum + cents;
+  }, 0) / 100;
   const reviewedTax = lines.reduce((sum, line) =>
     sum + Math.round(Number(line.quantity) * Number(line.cost) * Number(line.taxRate)), 0) / 100;
+  const totals = [
+    { label: "Subtotal (DPP)", calculated: reviewedTotal, printed: extracted.printed_totals?.subtotal },
+    { label: "PPN", calculated: reviewedTax, printed: extracted.printed_totals?.ppn },
+    { label: "Grand Total", calculated: reviewedTotal + reviewedTax, printed: extracted.printed_totals?.grand_total },
+  ];
 
   return (
     <form id="receiving-photo-review" onSubmit={submit} className="grid gap-4 xl:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
@@ -257,9 +272,11 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
         <div className="flex flex-wrap gap-1" aria-label="Source photos">
           {files.map((file, index) => <Button key={`${file.name}-${index}`} type="button" size="sm"
             variant={currentPhoto === index ? "primary" : "outline"} onClick={() => setCurrentPhoto(index)}>
-            Page {index + 1}
+            Photo {index + 1}
           </Button>)}
         </div>
+        {extracted.printed_page_numbers?.[currentPhoto] != null &&
+          <p className="text-sm text-slate-600">Printed page {extracted.printed_page_numbers[currentPhoto]}</p>}
         <PhotoPreview file={files[currentPhoto]} />
       </div>
       <div className="min-w-0 space-y-3">
@@ -325,12 +342,19 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
                 <tr>{["Printed item", "Item master / destination", "Qty", "Unit cost", "PPN %", ""].map(label => <th scope="col" className="p-2" key={label}>{label}</th>)}</tr>
               </thead>
               <tbody>
-                {lines.map((line, index) => taxReviewOnly && taxReviewCount && !line.taxNeedsReview ? null : (
-                  <tr key={line.id} className="border-t align-top">
+                {lines.map((line, index) => {
+                  if (taxReviewOnly && taxReviewCount && !line.taxNeedsReview) return null;
+                  const source = line.sourceLine === undefined ? undefined : extracted.lines[line.sourceLine];
+                  const printedDpp = source?.printed_line_dpp;
+                  const dppDiffers = printedDpp != null && line.sourceLine !== undefined
+                    && Math.round(Number(printedDpp) * 100) !== sourceLineTotals.get(line.sourceLine);
+                  return <tr key={line.id} className="border-t align-top">
                     <td className="p-2">
+                      {source?.row_number != null && <span className="mr-1 text-slate-500">#{source.row_number}</span>}
                       {line.source || (line.page ? "Unreadable item" : "Manual row")}
+                      {dppDiffers && <span className="block text-amber-800">Check printed DPP Rp {money.format(Number(printedDpp))}</span>}
                       {line.unit && <span className="block text-slate-500">{line.unit}</span>}
-                      {line.page > 0 && line.page <= files.length && <button type="button" className="text-blue-700 underline" onClick={() => setCurrentPhoto(line.page - 1)}>Page {line.page}</button>}
+                      {line.page > 0 && line.page <= files.length && <button type="button" className="text-blue-700 underline" onClick={() => setCurrentPhoto(line.page - 1)}>Photo {line.page}</button>}
                     </td>
                     <td className="w-64 p-2">
                       <PhotoItemMatchPicker catalog={catalog} match={matchFor(line)} product={line.product}
@@ -366,19 +390,33 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
                     </td>
                     <td className="p-2"><button type="button" className="text-red-700 hover:underline" aria-label={`Remove row ${index + 1}`}
                       onClick={() => setLines(current => current.filter(row => row.id !== line.id))}>Remove</button></td>
-                  </tr>
-                ))}
+                  </tr>;
+                })}
               </tbody>
             </table>
           </div>
           <Button className="mt-2" variant="outline" type="button"
             onClick={() => setLines(current => [...current, { ...emptyLine, id: crypto.randomUUID() }])}>Add Item</Button>
         </fieldset>
-        {lines.length > 0 && <div className="space-y-1 text-sm">
-          <p>Subtotal · Rp {money.format(reviewedTotal)}</p>
-          <p>PPN · Rp {money.format(reviewedTax)}</p>
-          <p className="font-medium">Grand Total · Rp {money.format(reviewedTotal + reviewedTax)}</p>
-        </div>}
+        {lines.length > 0 && <table className="w-full text-right text-sm tabular-nums">
+          <thead><tr>
+            <th scope="col" className="text-left">Totals (Rp)</th>
+            <th scope="col">Calculated</th>
+            <th scope="col">Printed</th>
+            <th scope="col">Difference</th>
+          </tr></thead>
+          <tbody>{totals.map(({ label, calculated, printed }) => {
+            const difference = printed === undefined ? null : Math.round((calculated - Number(printed)) * 100) / 100;
+            return <tr key={label} className="border-t">
+              <th scope="row" className="py-1 text-left font-medium">{label}</th>
+              <td>{money.format(calculated)}</td>
+              <td>{printed === undefined ? "—" : money.format(Number(printed))}</td>
+              <td className={difference ? "font-medium text-amber-800" : undefined}>
+                {difference === null ? "—" : money.format(difference)}
+              </td>
+            </tr>;
+          })}</tbody>
+        </table>}
         <label className="block text-xs">Notes
           <textarea className={PURCHASING_TEXTAREA} value={notes} onChange={event => setNotes(event.target.value)} />
         </label>
@@ -576,13 +614,13 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
             && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}
-          {!itemCatalog && job?.status === "READY" && job.extraction && !job.extraction.line_ppn_read && (
+          {!itemCatalog && job?.status === "READY" && job.extraction && !job.extraction.printed_totals_checked && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>This extraction predates automatic PPN. Re-read the uploaded pages to fill it.</span>
+              <span>Re-read these photos to compare the calculated and printed totals.</span>
               <Button variant="outline" disabled={saving} loading={reread.isPending} onClick={() => {
                 setError("");
                 reread.mutate(job.id);
-              }}>Re-read for PPN</Button>
+              }}>Re-read and check totals</Button>
             </div>
           )}
           {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={files} onSaving={setSaving} onSaved={saved => {
