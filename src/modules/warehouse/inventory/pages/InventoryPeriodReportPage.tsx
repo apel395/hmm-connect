@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -28,8 +28,8 @@ import {
   type PrintCell,
 } from "@/utils/inventoryPrint";
 import { todayLocal } from "@/utils/dateConstraints";
+import { groupInventoryRowsByAccount } from "../accountGroups";
 
-type Category = "Makanan" | "Minuman" | "Lainnya";
 type Row = {
   id: number;
   product_id: number;
@@ -38,7 +38,8 @@ type Row = {
   warehouse_id: number;
   warehouse: string;
   uom: string;
-  inventory_category?: Category;
+  inventory_account_code?: string | null;
+  inventory_account_name?: string | null;
   missing_inventory_snapshot: boolean;
 } & Record<string, number | string | boolean>;
 type Page = {
@@ -53,14 +54,6 @@ type Page = {
     out_quantity: number;
     closing: number;
   }>;
-  totals_by_category?: Array<{
-    category: Category;
-    opening_value: number;
-    in_value: number;
-    out_value: number;
-    closing_value: number;
-    stock_lines: number;
-  }>;
 };
 const input = `${FORM_UI.controlBase} ${FORM_UI.density.compact.control}`;
 const columns = [
@@ -74,9 +67,10 @@ const columns = [
   ["closing_quantity", "Closing"],
 ] as const;
 
-/** One purpose-built report shared by print preview and filtered Excel export. */
-const categoryLabel = (c: Category) => c === "Lainnya" ? "Lainnya (Material / Fuel / Other)" : c;
+const sum = (rows: Row[], key: string) =>
+  rows.reduce((value, row) => value + Number(row[key] ?? 0), 0);
 
+/** One purpose-built report shared by print preview and filtered Excel export. */
 function buildPeriodReport(
   data: Page,
   context: string,
@@ -92,12 +86,43 @@ function buildPeriodReport(
   const closingValue = Number(data.summary?.closing_value ?? 0);
   const closingCell = (value: unknown): PrintCell =>
     printCell(printMoney(value), Number(value ?? 0), "#,##0.00");
-  const order: Category[] = ["Makanan", "Minuman", "Lainnya"];
-  const grouped = order.map((category) => {
-    const rows = data.items.filter((r) => (r.inventory_category ?? "Lainnya") === category);
-    const totals = data.totals_by_category?.find((t) => t.category === category);
-    return { category, rows, totals };
-  }).filter((g) => g.rows.length || Number(g.totals?.stock_lines ?? 0) > 0);
+  const groups = groupInventoryRowsByAccount(data.items).map(
+    ({ label, rows }) => {
+      const sorted = [...rows].sort(
+        (a, b) =>
+          String(a.product_code).localeCompare(String(b.product_code)) ||
+          String(a.warehouse).localeCompare(String(b.warehouse)),
+      );
+      return {
+        title: label,
+        detail: `${rows.length} lines${
+          isValue
+            ? ` · Opening ${printMoney(sum(rows, "opening_value"))} · In ${printMoney(sum(rows, "in_value"))} · Out ${printMoney(sum(rows, "out_value"))}`
+            : ""
+        } · Closing ${printMoney(sum(rows, "closing_value"))}`,
+        rows: sorted.map((row) => [
+          row.product_code,
+          row.product_name,
+          row.warehouse,
+          row.uom,
+          ...columns.map(([key]) => measureCell(row[keyFor(key)])),
+          closingCell(row.closing_value),
+        ]),
+        footer: [
+          "Subtotal",
+          null,
+          null,
+          null,
+          ...columns.map(() => null),
+          printCell(
+            printMoney(sum(rows, "closing_value")),
+            sum(rows, "closing_value"),
+            "#,##0.00",
+          ),
+        ],
+      };
+    },
+  );
 
   return {
     title: "Stock Movement Summary",
@@ -110,28 +135,20 @@ function buildPeriodReport(
       { label: "Description" },
       { label: "Warehouse" },
       { label: "UOM" },
-      ...columns.map(([, title]) => ({ label: title, numeric: true, format: measureFormat })),
+      ...columns.map(([, title]) => ({
+        label: title,
+        numeric: true,
+        format: measureFormat,
+      })),
       { label: "Closing value", numeric: true, format: "#,##0.00" },
     ],
-    groups: grouped.map(({ category, rows, totals }) => ({
-      title: `${categoryLabel(category)} · ${totals?.stock_lines ?? rows.length} lines${isValue ? ` · In ${printMoney(totals?.in_value)} · Out ${printMoney(totals?.out_value)}` : ""} · Closing ${printMoney(totals?.closing_value)}`,
-      rows: rows.map((row) => [
-        row.product_code,
-        row.product_name,
-        row.warehouse,
-        row.uom,
-        ...columns.map(([key]) => measureCell(row[keyFor(key)])),
-        closingCell(row.closing_value),
-      ]),
-      footer: [
-        `${category} total`, null, null, null,
-        ...columns.map(() => null),
-        printCell(printMoney(totals?.closing_value ?? 0), Number(totals?.closing_value ?? 0), "#,##0.00"),
-      ],
-    })),
+    groups,
     rowCount: data.items.length,
     footer: [
-      "Grand total", null, null, null,
+      "Grand total",
+      null,
+      null,
+      null,
       ...columns.map(() => null),
       printCell(printMoney(closingValue), closingValue, "#,##0.00"),
     ],
@@ -145,7 +162,6 @@ export default function InventoryPeriodReportPage() {
   const [to, setTo] = useState(todayLocal);
   const [warehouse, setWarehouse] = useState("");
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
   const [measure, setMeasure] = useState("quantity");
   const keyFor = (key: string) =>
     measure === "value" ? key.replace("_quantity", "_value") : key;
@@ -164,30 +180,25 @@ export default function InventoryPeriodReportPage() {
     search: search.trim() || undefined,
   };
   const valid = !!from && !!to && from <= to;
-  const query = useQuery({
-    queryKey: ["inventory-period-report", params, page],
-    queryFn: async () =>
-      (
-        await api.get<Page>("/inventory/period-report", {
-          params: { ...params, page, page_size: 50 },
-        })
-      ).data,
-    enabled: valid,
-  });
-  const all = () =>
+  const fetchAll = () =>
     collectReportPages<Row, Page>(
-      async (p) =>
+      async (page) =>
         (
           await api.get<Page>("/inventory/period-report", {
-            params: { ...params, page: p, page_size: 100 },
+            params: { ...params, page, page_size: 100 },
           })
         ).data,
     );
+  const query = useQuery({
+    queryKey: ["inventory-period-report", params],
+    queryFn: fetchAll,
+    enabled: valid,
+  });
   const context = `${from} to ${to} · Unit ${unit || "All"} · Warehouse ${warehouse || "All"} · ${search || "All items"}`;
   const exportExcel = async () => {
     setExporting(true);
     try {
-      const data = await all();
+      const data = await fetchAll();
       const report = buildPeriodReport(data, context, measure);
       const documentHtml = renderInventoryPrint(
         report,
@@ -204,6 +215,8 @@ export default function InventoryPeriodReportPage() {
       setExporting(false);
     }
   };
+  const groups = groupInventoryRowsByAccount(query.data?.items ?? []);
+  const items = query.data?.items ?? [];
   return (
     <DataWorkspace area="Inventory">
     <div className="space-y-3">
@@ -222,7 +235,7 @@ export default function InventoryPeriodReportPage() {
               disabled={!valid}
               reportLabel="Stock Movement Summary"
               loadReport={async () =>
-                buildPeriodReport(await all(), context, measure)
+                buildPeriodReport(await fetchAll(), context, measure)
               }
             />
           </>
@@ -234,7 +247,6 @@ export default function InventoryPeriodReportPage() {
         onChange={(value) => {
           setUnit(value);
           setWarehouse("");
-          setPage(1);
         }}
       />
       <Card className="flex flex-wrap items-end gap-3 p-3">
@@ -244,10 +256,7 @@ export default function InventoryPeriodReportPage() {
             className={input}
             type="date"
             value={from}
-            onChange={(e) => {
-              setFrom(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setFrom(e.target.value)}
           />
         </label>
         <label className="flex flex-col gap-1 text-xs">
@@ -256,10 +265,7 @@ export default function InventoryPeriodReportPage() {
             className={input}
             type="date"
             value={to}
-            onChange={(e) => {
-              setTo(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setTo(e.target.value)}
           />
         </label>
         <label className="flex flex-col gap-1 text-xs">
@@ -267,10 +273,7 @@ export default function InventoryPeriodReportPage() {
           <select
             className={input}
             value={warehouse}
-            onChange={(e) => {
-              setWarehouse(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setWarehouse(e.target.value)}
           >
             <option value="">All accessible warehouses</option>
             {warehouses.data?.map(
@@ -287,10 +290,7 @@ export default function InventoryPeriodReportPage() {
           <input
             className={input}
             value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setSearch(e.target.value)}
             placeholder="Code or description"
           />
         </label>
@@ -330,35 +330,17 @@ export default function InventoryPeriodReportPage() {
         { label: "Outgoing", value: printMoney(query.data?.summary.out_value) },
         { label: "Closing value", value: printMoney(query.data?.summary.closing_value) },
       ]} />
-      {!!query.data?.totals_by_category?.length && (
-        <div className="grid gap-3 md:grid-cols-3">
-          {query.data.totals_by_category.map((cat) => (
-            <Card key={cat.category} className="p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-sm font-semibold">{categoryLabel(cat.category)}</div>
-                <span className="text-xs text-slate-500">{cat.stock_lines} lines</span>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                <div><div className="text-slate-500">Opening</div><div className="font-medium tabular-nums">{printMoney(cat.opening_value)}</div></div>
-                <div><div className="text-slate-500">Incoming</div><div className="font-medium tabular-nums text-emerald-700">{printMoney(cat.in_value)}</div></div>
-                <div><div className="text-slate-500">Outgoing</div><div className="font-medium tabular-nums text-amber-700">{printMoney(cat.out_value)}</div></div>
-                <div><div className="text-slate-500">Closing</div><div className="font-semibold tabular-nums">{printMoney(cat.closing_value)}</div></div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
       <Card className="workspace-data overflow-hidden">
         <div className="overflow-x-auto">
           {query.isLoading ? (
             <Loading message="Loading stock movement summary…" />
-          ) : (query.data?.items.length ?? 0) === 0 ? (
+          ) : items.length === 0 ? (
             <Empty title="No stock movements found" description="Adjust the date range, unit, warehouse or item filter." />
           ) : (
           <table className="w-full whitespace-nowrap text-xs">
             <thead className="bg-slate-50">
               <tr>
-                <th className="p-2 text-left">Category / Item</th>
+                <th className="p-2 text-left">Item</th>
                 <th>Warehouse</th>
                 <th>UOM</th>
                 {columns.map(([key, title]) => (
@@ -370,60 +352,76 @@ export default function InventoryPeriodReportPage() {
               </tr>
             </thead>
             <tbody>
-              {query.data?.items.map((row) => (
-                <tr key={row.id} className="border-t">
-                  <td className="p-2">
-                    <div className="mb-1"><span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${row.inventory_category==='Makanan'?'bg-emerald-50 text-emerald-700':row.inventory_category==='Minuman'?'bg-sky-50 text-sky-700':'bg-slate-100 text-slate-600'}`}>{row.inventory_category ?? 'Lainnya'}</span></div>
-                    <Link
-                      className="font-medium text-emerald-700 underline"
-                      to={`/inventory/movements?product_id=${row.product_id}&warehouse_id=${row.warehouse_id}&date_from=${from}&date_to=${to}`}
-                    >
-                      {row.product_code}
-                    </Link>
-                    <div className="max-w-72 truncate">{row.product_name}</div>
-                    {row.missing_inventory_snapshot && (
-                      <span className="text-amber-700">
-                        Inventory snapshot missing — review
-                      </span>
-                    )}
-                  </td>
-                  <td>{row.warehouse}</td>
-                  <td>{row.uom}</td>
-                  {columns.map(([key]) => (
-                    <td key={key} className="p-2 text-right tabular-nums">
-                      {format(row[keyFor(key)])}
+              {groups.map((group) => (
+                <Fragment key={group.key || "unmapped"}>
+                  <tr className="border-t bg-slate-100/80">
+                    <td colSpan={4 + columns.length} className="p-2">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span className="font-semibold">{group.label}</span>
+                        <span className="text-[11px] font-normal text-slate-500">
+                          {group.rows.length} lines · Closing {printMoney(sum(group.rows, "closing_value"))}
+                        </span>
+                      </div>
                     </td>
+                  </tr>
+                  {group.rows.map((row) => (
+                    <tr key={row.id} className="border-t">
+                      <td className="p-2">
+                        <Link
+                          className="font-medium text-emerald-700 underline"
+                          to={`/inventory/movements?product_id=${row.product_id}&warehouse_id=${row.warehouse_id}&date_from=${from}&date_to=${to}`}
+                        >
+                          {row.product_code}
+                        </Link>
+                        <span className="text-slate-500"> — {row.product_name}</span>
+                        {row.missing_inventory_snapshot && (
+                          <span className="ml-1 text-amber-700" title="Inventory snapshot missing — review">⚠</span>
+                        )}
+                      </td>
+                      <td>{row.warehouse}</td>
+                      <td>{row.uom}</td>
+                      {columns.map(([key]) => (
+                        <td key={key} className="p-2 text-right tabular-nums">
+                          {format(row[keyFor(key)])}
+                        </td>
+                      ))}
+                      <td className="p-2 text-right tabular-nums">
+                        {printMoney(row.closing_value)}
+                      </td>
+                    </tr>
                   ))}
-                  <td className="p-2 text-right tabular-nums">
-                    {printMoney(row.closing_value)}
-                  </td>
-                </tr>
+                  <tr className="border-t bg-slate-50 font-medium">
+                    <td colSpan={3} className="p-2 text-right text-slate-500">Subtotal</td>
+                    {columns.map(([key]) => (
+                      <td key={key} className="p-2 text-right tabular-nums">
+                        {format(sum(group.rows, keyFor(key)))}
+                      </td>
+                    ))}
+                    <td className="p-2 text-right tabular-nums">
+                      {printMoney(sum(group.rows, "closing_value"))}
+                    </td>
+                  </tr>
+                </Fragment>
               ))}
             </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-slate-300 bg-slate-100 font-semibold">
+                <td colSpan={3} className="p-2 text-right">Grand total</td>
+                {columns.map(([key]) => (
+                  <td key={key} className="p-2 text-right tabular-nums">
+                    {format(sum(items, keyFor(key)))}
+                  </td>
+                ))}
+                <td className="p-2 text-right tabular-nums">
+                  {printMoney(sum(items, "closing_value"))}
+                </td>
+              </tr>
+            </tfoot>
           </table>
           )}
         </div>
         <div className="flex items-center justify-end gap-3 p-3 text-xs">
-          <span>{query.data?.total_items ?? 0} stock lines</span>
-          <Button
-            variant="outline"
-            disabled={page === 1 || query.isFetching}
-            onClick={() => setPage((p) => p - 1)}
-          >
-            Previous
-          </Button>
-          <span>
-            {page} / {Math.max(1, query.data?.total_pages ?? 1)}
-          </span>
-          <Button
-            variant="outline"
-            disabled={
-              page >= (query.data?.total_pages ?? 1) || query.isFetching
-            }
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Next
-          </Button>
+          <span>{query.data?.total_items ?? 0} stock lines · grouped by inventory COA</span>
         </div>
       </Card>
     </div>

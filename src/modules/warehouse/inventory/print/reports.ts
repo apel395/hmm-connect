@@ -10,8 +10,13 @@ import {
   type PrintGroup,
   type ReportPage,
 } from "@/utils/inventoryPrint";
+import { groupInventoryRowsByAccount } from "../accountGroups";
 
-type Row = Record<string, any> & { id: number };
+type Row = Record<string, any> & {
+  id: number;
+  inventory_account_code?: string | null;
+  inventory_account_name?: string | null;
+};
 type Params = Record<string, unknown>;
 const moneyCell = (value: unknown): PrintCell =>
   printCell(money(value), Number(value ?? 0), "#,##0.00");
@@ -112,22 +117,17 @@ export async function inventoryPeriodValuationReport(
   context: string,
 ): Promise<InventoryPrintReport> {
   const data = await allInventoryRows("/inventory/period-report", params);
-  const catOrder = ["Makanan", "Minuman", "Lainnya"];
-  const catLabel = (c: string) => c === "Lainnya" ? "Lainnya (Material / Fuel / Other)" : c;
-  const groups = catOrder.map((cat) => {
-    const items = data.items.filter((r: any) => (r.inventory_category ?? "Lainnya") === cat);
-    if (!items.length) return null;
-    return {
-      title: catLabel(cat),
-      rows: items
-        .sort((a:any,b:any)=>String(a.product_code).localeCompare(String(b.product_code))||String(a.warehouse).localeCompare(String(b.warehouse)))
-        .map((row:any) => [
-          row.product_code, row.product_name, row.warehouse, row.uom,
-          moneyCell(row.opening_value), moneyCell(row.in_value), moneyCell(row.out_value), moneyCell(row.closing_value),
-        ]),
-      footer: ["Subtotal", null, null, null, moneyCell(total(items,'opening_value')), moneyCell(total(items,'in_value')), moneyCell(total(items,'out_value')), moneyCell(total(items,'closing_value'))],
-    };
-  }).filter(Boolean) as any[];
+  const groups = groupInventoryRowsByAccount(data.items).map(({ label, rows }) => ({
+    title: label,
+    detail: `${rows.length} lines · Closing ${money(total(rows, "closing_value"))}`,
+    rows: rows
+      .sort((a:any,b:any)=>String(a.product_code).localeCompare(String(b.product_code))||String(a.warehouse).localeCompare(String(b.warehouse)))
+      .map((row:any) => [
+        row.product_code, row.product_name, row.warehouse, row.uom,
+        moneyCell(row.opening_value), moneyCell(row.in_value), moneyCell(row.out_value), moneyCell(row.closing_value),
+      ]),
+    footer: ["Subtotal", null, null, null, moneyCell(total(rows,'opening_value')), moneyCell(total(rows,'in_value')), moneyCell(total(rows,'out_value')), moneyCell(total(rows,'closing_value'))],
+  }));
   const summary:any = (data as any).summary ?? {};
   return {
     title: "Inventory Valuation / Movement",
@@ -191,26 +191,28 @@ export async function warehouseMovementReport(
   context: string,
 ): Promise<InventoryPrintReport> {
   const data = await allInventoryRows("/inventory/period-report", params);
-  const rows = grouped(data.items, (row:any) => String(row.warehouse_id)).map(([, items]) => {
-    const categoryValue = (category: string) =>
-      total(items.filter((row:any) => (row.inventory_category ?? "Lainnya") === category), "closing_value");
-    return [
-      `${items[0].warehouse_code || ""} ${items[0].warehouse}`.trim(),
-      moneyCell(total(items, "opening_value")),
-      moneyCell(total(items, "in_value")),
-      moneyCell(total(items, "out_value")),
-      moneyCell(total(items, "closing_value")),
-      moneyCell(categoryValue("Makanan")),
-      moneyCell(categoryValue("Minuman")),
-      moneyCell(categoryValue("Lainnya")),
-    ];
-  });
+  const accounts = new Map<string, string>();
+  for (const row of data.items) {
+    const key = row.inventory_account_code || "unmapped";
+    if (!accounts.has(key)) accounts.set(key, row.inventory_account_code ? `${row.inventory_account_code} — ${row.inventory_account_name || "Inventory"}` : "Unmapped inventory account");
+  }
+  const accountColumns = [...accounts].sort(([a], [b]) => (a === "unmapped" ? "\uffff" : a).localeCompare(b === "unmapped" ? "\uffff" : b));
+  const accountTotal = (items: Row[], code: string) =>
+    total(items.filter((row) => (row.inventory_account_code || "unmapped") === code), "closing_value");
+  const rows = grouped(data.items, (row:any) => String(row.warehouse_id)).map(([, items]) => [
+    `${items[0].warehouse_code || ""} ${items[0].warehouse}`.trim(),
+    moneyCell(total(items, "opening_value")),
+    moneyCell(total(items, "in_value")),
+    moneyCell(total(items, "out_value")),
+    moneyCell(total(items, "closing_value")),
+    ...accountColumns.map(([code]) => moneyCell(accountTotal(items, code))),
+  ]);
   const summary:any = (data as any).summary ?? {};
   return {
     title: "Stock Valuation by Warehouse",
     context,
     excelSheetName: "Warehouse Valuation",
-    excelWidths: [34, 16, 16, 16, 18, 16, 16, 18],
+    excelWidths: [34, 16, 16, 16, 18, ...accountColumns.map(() => 22)],
     summary: `Opening ${money(summary.opening_value)} · In ${money(summary.in_value)} · Out ${money(summary.out_value)} · Closing ${money(summary.closing_value)}`,
     rowCount: data.items.length,
     columns: [
@@ -219,9 +221,7 @@ export async function warehouseMovementReport(
       { label: "In value", numeric: true, format: "#,##0.00" },
       { label: "Out value", numeric: true, format: "#,##0.00" },
       { label: "Closing value", numeric: true, format: "#,##0.00" },
-      { label: "Makanan", numeric: true, format: "#,##0.00" },
-      { label: "Minuman", numeric: true, format: "#,##0.00" },
-      { label: "Lainnya", numeric: true, format: "#,##0.00" },
+      ...accountColumns.map(([code]) => ({ label: `Closing ${code === "unmapped" ? "unmapped" : code}`, numeric: true, format: "#,##0.00" })),
     ],
     groups: [{ title: "Warehouses", rows }],
     footer: [
@@ -230,9 +230,7 @@ export async function warehouseMovementReport(
       moneyCell(summary.in_value),
       moneyCell(summary.out_value),
       moneyCell(summary.closing_value),
-      moneyCell(((data as any).totals_by_category ?? []).find((c:any)=>c.category==='Makanan')?.closing_value),
-      moneyCell(((data as any).totals_by_category ?? []).find((c:any)=>c.category==='Minuman')?.closing_value),
-      moneyCell(((data as any).totals_by_category ?? []).find((c:any)=>c.category==='Lainnya')?.closing_value),
+      ...accountColumns.map(([code]) => moneyCell(accountTotal(data.items, code))),
     ],
   };
 }
