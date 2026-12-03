@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import api from "@/api/client";
-import ProductCombobox, { type ProductComboboxOption } from "@/components/form/ProductCombobox";
+import type { ProductComboboxOption } from "@/components/form/ProductCombobox";
 import SearchableSelect from "@/components/form/SearchableSelect";
 import Button from "@/components/ui/Button";
 import useAuthorization from "@/hooks/useAuthorization";
@@ -18,9 +18,16 @@ import { readPurchasingError } from "../../fieldErrors";
 import { PURCHASING_FIELD } from "../../components/purchasingFields";
 import { destinationError, destinationFor, type LineRouting } from "../destination";
 import ReceivingDestinationField from "./ReceivingDestinationField";
-import { receivingPhotoImportPath as path } from "../hooks/useReceivingPhotoImport";
+import PhotoItemMatchPicker from "./PhotoItemMatchPicker";
+import { receivingPhotoImportPath as path, usePhotoItemMatches } from "../hooks/useReceivingPhotoImport";
+
+type DocumentType = "RECEIVING_REPORT" | "SUPPLIER_INVOICE";
+type TaxStatus = "PRINTED" | "NOT_SHOWN" | "UNREADABLE" | "UNKNOWN";
+type DocumentTax = { status: TaxStatus; amount: string | null; included_in_total: boolean | null };
 
 type Extraction = {
+  document_type?: DocumentType | "UNKNOWN";
+  tax?: DocumentTax;
   supplier_name: string | null;
   invoice_number: string | null;
   invoice_date: string | null;
@@ -58,6 +65,7 @@ type ReviewLine = LineRouting & {
   quantity: string;
   cost: string;
   product?: ProductComboboxOption;
+  matchOverride?: boolean;
   expenseAccount?: number | null;
 };
 
@@ -65,6 +73,36 @@ const emptyLine: Omit<ReviewLine, "id"> = { page: 0, source: "", printedName: ""
 const options = (rows: { id: number; name: string; code?: string }[]) =>
   rows.map(row => ({ id: row.id, label: row.code ? `${row.code} · ${row.name}` : row.name, keywords: [row.name] }));
 const money = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 });
+
+function TaxEvidenceFields({ tax, onChange }: { tax: DocumentTax; onChange: (tax: DocumentTax) => void }) {
+  return <div className="space-y-2 rounded border border-slate-200 p-3 sm:col-span-2">
+    <label className="block text-xs">Document tax
+      <select className={PURCHASING_FIELD} value={tax.status} onChange={event => onChange({
+        status: event.target.value as TaxStatus, amount: null, included_in_total: null,
+      })}>
+        <option value="NOT_SHOWN">Tax not shown</option>
+        <option value="UNREADABLE">Tax unreadable</option>
+        <option value="UNKNOWN">Tax unconfirmed</option>
+        <option value="PRINTED">Tax amount printed</option>
+      </select>
+    </label>
+    {tax.status === "PRINTED" && <div className="grid gap-2 sm:grid-cols-2">
+      <label className="text-xs">Printed tax amount
+        <input className={PURCHASING_FIELD} type="number" min="0" step="0.01" required
+          value={tax.amount ?? ""} onChange={event => onChange({ ...tax, amount: event.target.value || null })} />
+      </label>
+      <label className="text-xs">Tax in printed total
+        <select className={PURCHASING_FIELD} value={tax.included_in_total === null ? "" : String(tax.included_in_total)}
+          onChange={event => onChange({ ...tax, included_in_total: event.target.value ? event.target.value === "true" : null })}>
+          <option value="">Unconfirmed</option>
+          <option value="true">Included</option>
+          <option value="false">Separate</option>
+        </select>
+      </label>
+    </div>}
+    <p className="text-xs text-slate-600">Finance confirms tax in AP. Drafts use the reviewed item amounts.</p>
+  </div>;
+}
 
 function PhotoPreview({ file }: { file?: File }) {
   const [url, setUrl] = useState("");
@@ -84,13 +122,19 @@ function InvoiceReview({ job, files, onSaved, onSaving }: {
   job: Job; files: File[]; onSaved: (job: Job) => void; onSaving: (pending: boolean) => void;
 }) {
   const extracted = job.extraction!;
+  const queryClient = useQueryClient();
+  const [documentType, setDocumentType] = useState<DocumentType | "">(
+    extracted.document_type === "RECEIVING_REPORT" || extracted.document_type === "SUPPLIER_INVOICE"
+      ? extracted.document_type : extracted.invoice_number ? "SUPPLIER_INVOICE" : "",
+  );
+  const isReport = documentType === "RECEIVING_REPORT";
+  const [tax, setTax] = useState<DocumentTax>(extracted.tax ?? { status: "UNKNOWN", amount: null, included_in_total: null });
   const { isSuperuser } = useAuthorization();
   const [newItem, setNewItem] = useState<ReviewLine>();
-  const [chooseCatalog, setChooseCatalog] = useState(false);
   const [catalog, setCatalog] = useState<PurchaseCatalog | "">("");
   const [invoiceNumber, setInvoiceNumber] = useState(extracted.invoice_number ?? "");
   const [invoiceDate, setInvoiceDate] = useState(extracted.invoice_date ?? "");
-  const [invoiceTotal, setInvoiceTotal] = useState(extracted.invoice_total ?? "");
+  const [printedTotal, setPrintedTotal] = useState(extracted.invoice_total ?? "");
   const [poNumber, setPoNumber] = useState(extracted.purchase_order_number ?? "");
   const [doNumber, setDoNumber] = useState(extracted.delivery_note_number ?? "");
   const [supplierSearch, setSupplierSearch] = useState(extracted.supplier_name ?? "");
@@ -101,7 +145,7 @@ function InvoiceReview({ job, files, onSaved, onSaving }: {
   const [warehouse, setWarehouse] = useState<number>();
   const [currentPhoto, setCurrentPhoto] = useState(0);
   const [error, setError] = useState("");
-  const [lines, setLines] = useState<ReviewLine[]>(() => extracted.lines.flatMap((line, index) =>
+  const [sourceLines, setLines] = useState<ReviewLine[]>(() => extracted.lines.flatMap((line, index) =>
     (line.quantities.length ? line.quantities : [{ delivery_date: null, quantity: null }]).map((entry, column) => ({
       id: `${index}-${column}`,
       page: line.page,
@@ -114,6 +158,20 @@ function InvoiceReview({ job, files, onSaved, onSaving }: {
       cost: line.unit_cost ?? "",
     })),
   ));
+  const itemMatches = usePhotoItemMatches(job.id, catalog);
+  const matchFor = (line: ReviewLine) => line.sourceLine === undefined ? undefined : itemMatches.data?.[line.sourceLine];
+  const lines = sourceLines.map(line => {
+    const product = line.matchOverride ? undefined : matchFor(line)?.product;
+    return product ? { ...line, product, inventory_treatment: product.inventory_treatment,
+      expenseAccount: line.expenseAccount === undefined ? product.purchase_account_id : line.expenseAccount } : line;
+  });
+  function changeCatalog(value: PurchaseCatalog | "") {
+    if (value === catalog) return;
+    setCatalog(value);
+    setLines(rows => rows.map(row => ({ ...row, product: undefined, matchOverride: false,
+      inventory_treatment: undefined, destination_type: null, destination_override_reason: null, expenseAccount: undefined })));
+  }
+
   const mismatches = extracted.lines.filter(line => {
     if (!line.line_total || !line.unit_cost || !line.quantities.length || line.quantities.some(cell => !cell.quantity)) return false;
     const quantity = line.quantities.reduce((total, cell) => total + Number(cell.quantity), 0);
@@ -157,6 +215,10 @@ function InvoiceReview({ job, files, onSaved, onSaving }: {
     event.preventDefault();
     setError("");
     if (save.isPending) return;
+    if (!documentType || !catalog) {
+      setError("Choose the document type and BUY catalog.");
+      return;
+    }
     if (!supplier || !unit || !location || !department || (needsWarehouse && !warehouse)) {
       setError("Confirm the supplier, business unit, location, department, and any required warehouse.");
       return;
@@ -170,8 +232,12 @@ function InvoiceReview({ job, files, onSaved, onSaving }: {
     const dates = [...new Set(lines.map(line => line.date))].sort();
     save.mutate({
       supplier_id: supplier, business_unit_id: unit, location_id: location, department_id: department,
-      warehouse_id: needsWarehouse ? warehouse : null, invoice_number: invoiceNumber || null,
-      invoice_date: invoiceDate || null, invoice_total: invoiceTotal || null,
+      warehouse_id: needsWarehouse ? warehouse : null,
+      document_type: documentType, catalog_type: catalog, document_tax: tax,
+      invoice_number: isReport ? null : invoiceNumber || null,
+      invoice_date: isReport ? null : invoiceDate || null,
+      invoice_total: isReport ? null : printedTotal || null,
+      reported_receiving_total: isReport ? printedTotal || null : null,
       purchase_order_number: poNumber || null, delivery_note_number: doNumber || null,
       deliveries: dates.map(date => ({
         date,
@@ -185,15 +251,25 @@ function InvoiceReview({ job, files, onSaved, onSaving }: {
     });
   }
 
-  function selectProduct(line: ReviewLine, product: ProductComboboxOption, allUnmatched = false) {
+  function selectProduct(line: ReviewLine, product: ProductComboboxOption) {
+    const group = matchFor(line)?.group;
     setLines(current => current.map(row => row.id === line.id
-      || (allUnmatched && !row.product && line.sourceLine !== undefined && row.sourceLine === line.sourceLine)
-      ? { ...row, product, inventory_treatment: product.inventory_treatment, destination_type: null,
-          destination_override_reason: null, expenseAccount: product.purchase_account_id }
+      || (!row.matchOverride && group !== undefined && matchFor(row)?.group === group)
+      ? { ...row, product, matchOverride: true, inventory_treatment: product.inventory_treatment,
+          destination_type: null, destination_override_reason: null, expenseAccount: product.purchase_account_id }
       : row));
   }
 
-  const dates = [...new Set(lines.map(line => line.date).filter(Boolean))].sort();
+  const totals = new Map<string, number>();
+  for (const line of lines) {
+    if (line.date) totals.set(line.date, (totals.get(line.date) ?? 0) + Math.round(Number(line.quantity) * Number(line.cost) * 100));
+  }
+  const dates = [...totals.keys()].sort();
+  const reviewedTotal = [...totals.values()].reduce((sum, amount) => sum + amount, 0) / 100;
+  const difference = printedTotal ? Math.round((Number(printedTotal) - reviewedTotal) * 100) / 100 : 0;
+  const dateLabel = (value: string) => new Date(`${value}T00:00:00Z`).toLocaleDateString("id-ID", {
+    dateStyle: "medium", timeZone: "UTC",
+  });
   return (
     <form id="receiving-photo-review" onSubmit={submit} className="grid gap-4 xl:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
       <div className="space-y-2 xl:sticky xl:top-0 xl:self-start">
@@ -221,7 +297,14 @@ function InvoiceReview({ job, files, onSaved, onSaving }: {
           <SearchableSelect label="Supplier" value={supplier} options={options(suppliers.data ?? [])} onChange={setSupplier}
             placeholder={suppliers.isLoading ? "Searching suppliers…" : extracted.supplier_name || "Choose supplier"} />
           <SearchableSelect label="Business Unit" value={unit} options={options(units.data ?? [])}
-            onChange={value => { setUnit(value); setLocation(undefined); setDepartment(undefined); setWarehouse(undefined); }} />
+            onChange={value => {
+              setUnit(value);
+              setLocation(undefined);
+              setDepartment(undefined);
+              setWarehouse(undefined);
+              const name = units.data?.find(row => row.id === value)?.name.toLowerCase() ?? "";
+              changeCatalog(name.includes("catering") ? "CATERING" : name.includes("hotel") ? "HOTEL" : "");
+            }} />
           <SearchableSelect label="Location" value={location} options={options(locations.data ?? [])}
             onChange={value => { setLocation(value); setDepartment(undefined); setWarehouse(undefined); }} disabled={!unit} />
           <SearchableSelect label="Department" value={department} options={options(departments.data ?? [])}
@@ -229,15 +312,40 @@ function InvoiceReview({ job, files, onSaved, onSaving }: {
           {needsWarehouse && <SearchableSelect label="Warehouse" value={warehouse}
             options={options(warehouses.filter(row => row.is_active && Number(row.location_id) === location))}
             onChange={setWarehouse} disabled={!location} />}
-          <label className="text-xs">Supplier invoice number
-            <input className={PURCHASING_FIELD} maxLength={100} value={invoiceNumber} onChange={event => setInvoiceNumber(event.target.value)} />
+          <label className="text-xs">Document type
+            <select className={PURCHASING_FIELD} value={documentType} required
+              onChange={event => setDocumentType(event.target.value as DocumentType | "")}>
+              <option value="">Choose document type</option>
+              <option value="RECEIVING_REPORT">Receiving Report</option>
+              <option value="SUPPLIER_INVOICE">Supplier invoice</option>
+            </select>
           </label>
-          <label className="text-xs">Invoice date
-            <input type="date" className={PURCHASING_FIELD} value={invoiceDate} onChange={event => setInvoiceDate(event.target.value)} />
+          <label className="text-xs">BUY catalog
+            <select className={PURCHASING_FIELD} value={catalog} required
+              onChange={event => changeCatalog(event.target.value as PurchaseCatalog | "")}>
+              <option value="">Choose a catalog</option>
+              <option value="HOTEL">Hotel Buy Items</option>
+              <option value="CATERING">Catering Buy Items</option>
+            </select>
           </label>
-          <label className="text-xs">Printed invoice total
-            <input type="number" min="0.01" step="0.01" className={PURCHASING_FIELD} value={invoiceTotal} onChange={event => setInvoiceTotal(event.target.value)} />
+          {isReport && <div className="text-xs">
+            <span>Receiving dates</span>
+            <p className="mt-1 font-medium">{dates.length === 0 ? "Confirm dates on the lines below" :
+              dates.length === 1 ? dateLabel(dates[0]) : `${dateLabel(dates[0])} – ${dateLabel(dates[dates.length - 1])}`}</p>
+          </div>}
+          {documentType === "SUPPLIER_INVOICE" && <>
+            <label className="text-xs">Supplier invoice number
+              <input className={PURCHASING_FIELD} maxLength={100} value={invoiceNumber} onChange={event => setInvoiceNumber(event.target.value)} />
+            </label>
+            <label className="text-xs">Invoice date
+              <input type="date" className={PURCHASING_FIELD} value={invoiceDate} onChange={event => setInvoiceDate(event.target.value)} />
+            </label>
+          </>}
+          <label className="text-xs">{isReport ? "Printed Receiving Report total" : "Printed document total"}
+            <input type="number" min={isReport ? "0" : "0.01"} step="0.01" className={PURCHASING_FIELD}
+              value={printedTotal} onChange={event => setPrintedTotal(event.target.value)} />
           </label>
+          <TaxEvidenceFields tax={tax} onChange={setTax} />
           <label className="text-xs">Supplier PO reference
             <input className={PURCHASING_FIELD} maxLength={100} value={poNumber} onChange={event => setPoNumber(event.target.value)} />
           </label>
@@ -245,11 +353,13 @@ function InvoiceReview({ job, files, onSaved, onSaving }: {
             <input className={PURCHASING_FIELD} maxLength={100} value={doNumber} onChange={event => setDoNumber(event.target.value)} />
           </label>
         </fieldset>
+        {itemMatches.isLoading && <p role="status" className="text-xs text-slate-600">Checking Item Master…</p>}
+        {itemMatches.isError && <Button type="button" variant="outline" onClick={() => void itemMatches.refetch()}>Retry Item Master check</Button>}
         <fieldset disabled={save.isPending} className="min-w-0">
           <div className="overflow-x-auto rounded border">
             <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="bg-slate-100">
-                <tr>{["Printed item", "Item master / destination", "Receiving date", "Qty", "Unit cost", ""].map(label => <th scope="col" className="p-2" key={label}>{label}</th>)}</tr>
+                <tr>{["Printed item", "Item master / destination", "Receiving date", isReport ? "Qty RR" : "Qty", "Unit cost", ""].map(label => <th scope="col" className="p-2" key={label}>{label}</th>)}</tr>
               </thead>
               <tbody>
                 {lines.map((line, index) => (
@@ -260,12 +370,11 @@ function InvoiceReview({ job, files, onSaved, onSaving }: {
                       {line.page > 0 && line.page <= files.length && <button type="button" className="text-blue-700 underline" onClick={() => setCurrentPhoto(line.page - 1)}>Page {line.page}</button>}
                     </td>
                     <td className="w-64 p-2">
-                      <ProductCombobox remote value={line.product?.id} products={line.product ? [line.product] : []}
-                        placeholder={line.source ? `Match ${line.source}` : "Choose a BUY item"}
-                        onChange={id => { if (!id) patch(line.id, { product: undefined, inventory_treatment: undefined, destination_type: null, expenseAccount: null }); }}
-                        onSelect={product => selectProduct(line, product, true)} />
-                      {!line.product && isSuperuser() && <button type="button" className="text-blue-700 underline"
-                        onClick={() => { setNewItem(line); setCatalog(""); setChooseCatalog(true); }}>Create Item Master</button>}
+                      <PhotoItemMatchPicker catalog={catalog} match={matchFor(line)} product={line.product}
+                        label={line.source ? `Match ${line.source}` : undefined} canCreate={isSuperuser() && !itemMatches.isFetching && !itemMatches.isError}
+                        onClear={() => patch(line.id, { product: undefined, matchOverride: true, inventory_treatment: undefined,
+                          destination_type: null, destination_override_reason: null, expenseAccount: undefined })}
+                        onSelect={product => selectProduct(line, product)} onCreate={() => setNewItem(line)} />
                       {line.product && <>
                         <span className={line.unit && line.unit.toLowerCase() !== line.product.uom?.toLowerCase() ? "text-amber-800" : "text-slate-500"}>
                           Master unit {line.product.uom || "—"}
@@ -297,35 +406,34 @@ function InvoiceReview({ job, files, onSaved, onSaving }: {
           <Button className="mt-2" variant="outline" type="button"
             onClick={() => setLines(current => [...current, { ...emptyLine, id: crypto.randomUUID(), date: dates.length === 1 ? dates[0] : "" }])}>Add Item</Button>
         </fieldset>
-        {dates.length > 0 && <ul className="space-y-1 text-sm">
-          {dates.map(date => <li key={date}>{date} · Rp {money.format(lines.filter(line => line.date === date)
-            .reduce((sum, line) => sum + Number(line.quantity) * Number(line.cost), 0))}</li>)}
-        </ul>}
-        {dates.length > 1 && <p className="text-sm text-slate-600">Each receiving date creates a draft. Finance consolidates the receipt lines under the shared supplier invoice in AP.</p>}
+        {dates.length > 0 && <div className="space-y-1 text-sm">
+          <ul>{dates.map(date => <li key={date}>{dateLabel(date)} · Rp {money.format((totals.get(date) ?? 0) / 100)}</li>)}</ul>
+          <p className="font-medium">Reviewed item subtotal · Rp {money.format(reviewedTotal)}</p>
+          {difference !== 0 && <p className="text-amber-800">Printed total differs from the reviewed item subtotal by Rp {money.format(difference)}.</p>}
+        </div>}
+        {dates.length > 1 && documentType === "SUPPLIER_INVOICE" && <p className="text-sm text-slate-600">Each receiving date creates a draft. Finance consolidates the receipt lines under the shared supplier invoice in AP.</p>}
       </div>
-      {newItem && chooseCatalog && <Dialog open onOpenChange={value => { if (!value) setNewItem(undefined); }}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Choose Item Catalog</DialogTitle></DialogHeader>
-          <DialogBody><label className="block text-sm">Catalog
-            <select className={PURCHASING_FIELD} value={catalog} onChange={event => setCatalog(event.target.value as PurchaseCatalog | "")}>
-              <option value="">Choose a catalog</option><option value="HOTEL">Hotel Buy Items</option><option value="CATERING">Catering Buy Items</option>
-            </select>
-          </label></DialogBody>
-          <DialogFooter><Button type="button" disabled={!catalog} onClick={() => setChooseCatalog(false)}>Continue</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>}
-      {newItem && catalog && !chooseCatalog && <InvoiceProductForm name={newItem.printedName} uom={newItem.unit} catalog={catalog}
+      {newItem && catalog && <InvoiceProductForm name={newItem.printedName} uom={newItem.unit} catalog={catalog}
         onClose={() => setNewItem(undefined)}
-        onCreated={product => { selectProduct(newItem, product, true); setNewItem(undefined); }} />}
+        onCreated={product => {
+          selectProduct(newItem, product);
+          setNewItem(undefined);
+          void queryClient.invalidateQueries({ queryKey: ["photo-item-matches", job.id, catalog] });
+        }} />}
     </form>
   );
 }
 
-function ItemMasterReview({ extracted, files, catalog }: { extracted: Extraction; files: File[]; catalog: PurchaseCatalog }) {
+function ItemMasterReview({ job, files, catalog }: { job: Job; files: File[]; catalog: PurchaseCatalog }) {
+  const extracted = job.extraction!;
+  const queryClient = useQueryClient();
+  const itemMatches = usePhotoItemMatches(job.id, catalog);
   const [newItemIndex, setNewItemIndex] = useState<number>();
-  const [matched, setMatched] = useState<Record<number, ProductComboboxOption | undefined>>({});
+  const [matched, setMatched] = useState<Record<number, ProductComboboxOption | null>>({});
   const [currentPhoto, setCurrentPhoto] = useState(0);
   const uniqueItems = extracted.lines.flatMap((line, index, all) => {
+    const checked = itemMatches.data?.[index];
+    if (checked) return checked.group === index ? [{ line, index }] : [];
     const identity = (row: Extraction["lines"][number]) =>
       JSON.stringify([row.item_code?.trim().toLowerCase(), row.description?.trim().toLowerCase(), row.unit?.trim().toLowerCase()]);
     return !line.description || all.findIndex(row => identity(row) === identity(line)) === index ? [{ line, index }] : [];
@@ -344,6 +452,8 @@ function ItemMasterReview({ extracted, files, catalog }: { extracted: Extraction
         {extracted.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
       </div>}
       <p className="text-sm">Match items already in the {catalog === "HOTEL" ? "Hotel" : "Catering"} catalog. Open the Item Master form for each missing item.</p>
+      {itemMatches.isLoading && <p role="status" className="text-xs text-slate-600">Checking Item Master…</p>}
+      {itemMatches.isError && <Button type="button" variant="outline" onClick={() => void itemMatches.refetch()}>Retry Item Master check</Button>}
       <ul className="divide-y rounded border">
         {uniqueItems.map(({ line, index }) => <li className="space-y-1 p-2" key={index}>
           <div className="flex items-center justify-between gap-2 text-sm">
@@ -351,20 +461,23 @@ function ItemMasterReview({ extracted, files, catalog }: { extracted: Extraction
             {line.page > 0 && line.page <= files.length && <button type="button" className="shrink-0 text-blue-700 underline"
               onClick={() => setCurrentPhoto(line.page - 1)}>Page {line.page}</button>}
           </div>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-            <ProductCombobox remote catalogType={catalog} value={matched[index]?.id}
-              products={matched[index] ? [matched[index]] : []}
-              placeholder={line.description ? `Search for ${line.description}` : "Search Item Master"}
-              onChange={id => { if (!id) setMatched(current => ({ ...current, [index]: undefined })); }}
-              onSelect={product => setMatched(current => ({ ...current, [index]: product }))} />
-            {!matched[index] && <Button type="button" variant="outline" size="sm" onClick={() => setNewItemIndex(index)}>Create Item</Button>}
-          </div>
+          <PhotoItemMatchPicker catalog={catalog} match={itemMatches.data?.[index]}
+            product={matched[index] === undefined ? itemMatches.data?.[index]?.product : matched[index]}
+            label={line.description ? `Search for ${line.description}` : undefined}
+            canCreate={!itemMatches.isFetching && !itemMatches.isError}
+            onClear={() => setMatched(current => ({ ...current, [index]: null }))}
+            onSelect={product => setMatched(current => ({ ...current, [index]: product }))}
+            onCreate={() => setNewItemIndex(index)} />
         </li>)}
       </ul>
     </div>
     {newItem && newItemIndex !== undefined && <InvoiceProductForm name={newItem.description ?? ""} uom={newItem.unit ?? ""} catalog={catalog}
       onClose={() => setNewItemIndex(undefined)}
-      onCreated={product => { setMatched(current => ({ ...current, [newItemIndex]: product })); setNewItemIndex(undefined); }} />}
+      onCreated={product => {
+        setMatched(current => ({ ...current, [newItemIndex]: product }));
+        setNewItemIndex(undefined);
+        void queryClient.invalidateQueries({ queryKey: ["photo-item-matches", job.id, catalog] });
+      }} />}
   </div>;
 }
 
@@ -407,20 +520,20 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
   return (
     <Dialog open onOpenChange={value => { if (!value && !saving) onClose(); }}>
       <DialogContent className="max-w-[1450px]">
-        <DialogHeader><DialogTitle>{itemCatalog ? "Add Item Master from Photos" : "Upload Historical Invoice Photos"}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{itemCatalog ? "Add Item Master from Photos" : "Upload Historical Receiving Photos"}</DialogTitle></DialogHeader>
         <DialogBody className="space-y-4">
           {(!job || job.status === "FAILED" || busy) && <>
-            <label className="block text-sm">Select all JPEG or PNG pages of one invoice, up to 4 MB total.
+            <label className="block text-sm">Select all JPEG or PNG pages of one Receiving Report or supplier invoice, up to 4 MB total.
               <input type="file" accept="image/jpeg,image/png" multiple disabled={busy} className="mt-1 block max-w-full"
                 onChange={event => { setFiles(Array.from(event.target.files ?? [])); setJobId(undefined); setError(""); }} />
             </label>
             <ol className="space-y-1 text-sm text-slate-600">{files.map((file, index) => <li key={`${file.name}-${index}`}>{index + 1}. {file.name}</li>)}</ol>
           </>}
           {(error || job?.error_message) && <p role="alert" className="text-sm text-red-800">{error || job?.error_message}</p>}
-          {busy && <p role="status" className="text-sm">{job?.status === "QUEUED" ? "Waiting for the extraction worker…" : "Reading invoice photos…"}</p>}
+          {busy && <p role="status" className="text-sm">{job?.status === "QUEUED" ? "Waiting for the extraction worker…" : "Reading document photos…"}</p>}
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
-            && <ItemMasterReview extracted={job.extraction} files={files} catalog={itemCatalog} />}
+            && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}
           {!itemCatalog && job?.status === "READY" && job.extraction && <InvoiceReview key={job.id} job={job} files={files} onSaving={setSaving} onSaved={saved => {
             queryClient.setQueryData(["receiving-photo-import", saved.id], saved);
             void queryClient.invalidateQueries({ queryKey: ["goods-receipts"] });
