@@ -222,6 +222,16 @@ def complete_receiving_photo_upload(
     return job_payload(job)
 
 
+@router.post("/{job_id}/reread", status_code=202)
+def reread_receiving_photo_import(job_id: UUID, db: Session = Depends(get_db), user=Depends(receive_user)):
+    require_photo_import(db, user)
+    job = owned_job(db, job_id, user, lock=True)
+    if job.status == "READY" and not (job.extraction or {}).get("line_ppn_read"):
+        job.status, job.error_message, job.extraction = "QUEUED", None, None
+        db.commit()
+    return job_payload(job)
+
+
 @router.get("/{job_id}")
 def get_receiving_photo_import(job_id: UUID, db: Session = Depends(get_db), user=Depends(receive_user)):
     require_photo_import(db, user)

@@ -44,6 +44,10 @@ class PhotoLine(BaseModel):
     item_code: str | None
     unit: str | None
     unit_cost: str | None
+    ppn_amount: str | None
+    ppn_percent: str | None
+    taxable: bool | None
+    ppn_unreadable: bool
     quantities: list[PhotoQuantity]
 
 
