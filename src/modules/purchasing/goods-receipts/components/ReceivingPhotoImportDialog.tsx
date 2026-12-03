@@ -33,7 +33,7 @@ type Extraction = {
   purchase_order_number?: string | null;
   delivery_note_number: string | null;
   warnings: string[];
-  receiving_quantity_checked?: boolean;
+  field_reconciliation_checked?: boolean;
   printed_totals?: Partial<Record<"subtotal" | "ppn" | "grand_total", string>>;
   printed_page_numbers?: (number | null)[];
   lines: {
@@ -616,7 +616,7 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
             && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}
-          {!itemCatalog && job?.status === "READY" && job.extraction && !job.extraction.receiving_quantity_checked && (
+          {!itemCatalog && job?.status === "READY" && job.extraction && !job.extraction.field_reconciliation_checked && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span>Re-read these photos to check received quantities and printed totals.</span>
               <Button variant="outline" disabled={saving} loading={reread.isPending} onClick={() => {
