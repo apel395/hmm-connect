@@ -15,7 +15,7 @@ import { useSuppliers } from "@/modules/master/suppliers/hooks/useSuppliers";
 import { useWarehouses } from "@/modules/master/warehouses/hooks/useWarehouses";
 import { getAllAccountLookup } from "@/modules/master/chart-of-accounts/api";
 import { readPurchasingError } from "../../fieldErrors";
-import { PURCHASING_FIELD, PURCHASING_TEXTAREA } from "../../components/purchasingFields";
+import { PURCHASING_FIELD, PURCHASING_LINE_INPUT, PURCHASING_TEXTAREA } from "../../components/purchasingFields";
 import { destinationError, destinationFor, type LineRouting } from "../destination";
 import ReceivingDestinationField from "./ReceivingDestinationField";
 import PhotoItemMatchPicker from "./PhotoItemMatchPicker";
@@ -356,10 +356,25 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
             <input type="checkbox" checked={taxReviewOnly} onChange={event => setTaxReviewOnly(event.target.checked)} />
             Show rows needing PPN review ({taxReviewCount})
           </label>}
-          <div className="overflow-x-auto rounded border">
-            <table className="w-full min-w-[760px] text-left text-xs">
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full min-w-[880px] table-fixed text-left text-xs">
+              <colgroup>
+                <col className="w-[28%]" />
+                <col />
+                <col className="w-[92px]" />
+                <col className="w-[128px]" />
+                <col className="w-[88px]" />
+                <col className="w-[72px]" />
+              </colgroup>
               <thead className="bg-slate-100">
-                <tr>{["Printed item", "Item master / destination", extracted.document_type === "RECEIVING_REPORT" ? "Qty RR" : "Qty", "Unit cost", "PPN %", ""].map(label => <th scope="col" className="p-2" key={label}>{label}</th>)}</tr>
+                <tr>
+                  <th scope="col" className="p-2">Printed item</th>
+                  <th scope="col" className="p-2">Item Master / destination</th>
+                  <th scope="col" className="p-2">{extracted.document_type === "RECEIVING_REPORT" ? "Qty RR" : "Qty"}</th>
+                  <th scope="col" className="p-2">Unit cost</th>
+                  <th scope="col" className="p-2">PPN %</th>
+                  <th scope="col" className="p-2"><span className="sr-only">Actions</span></th>
+                </tr>
               </thead>
               <tbody>
                 {lines.map((line, index) => {
@@ -369,14 +384,14 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
                   const dppDiffers = printedDpp != null && line.sourceLine !== undefined
                     && Math.round(Number(printedDpp) * 100) !== sourceLineTotals.get(line.sourceLine);
                   return <tr key={line.id} className="border-t align-top">
-                    <td className="p-2">
+                    <td className="break-words p-2">
                       {source?.row_number != null && <span className="mr-1 text-slate-500">#{source.row_number}</span>}
                       {line.source || (line.page ? "Unreadable item" : "Manual row")}
                       {dppDiffers && <span className="block text-amber-800">Check printed DPP Rp {money.format(Number(printedDpp))}</span>}
                       {line.unit && <span className="block text-slate-500">{line.unit}</span>}
                       {line.page > 0 && photoPages.includes(line.page) && <button type="button" className="text-blue-700 underline" onClick={() => setCurrentPhoto(line.page - 1)}>Photo {line.page}</button>}
                     </td>
-                    <td className="w-64 p-2">
+                    <td className="break-words p-2">
                       <PhotoItemMatchPicker catalog={catalog} match={matchFor(line)} product={line.product}
                         label={line.source ? `Match ${line.source}` : undefined} canCreate={isSuperuser() && !itemMatches.isFetching && !itemMatches.isError}
                         onClear={() => patch(line.id, { product: undefined, matchOverride: true, inventory_treatment: undefined,
@@ -397,13 +412,13 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
                         )}
                       </>}
                     </td>
-                    <td className="w-24 p-2"><input aria-label={`Quantity for row ${index + 1}`} type="number" min="0.01" step="0.01"
+                    <td className="p-2"><input aria-label={`Quantity for row ${index + 1}`} type="number" min="0.01" step="0.01"
                       className={PURCHASING_FIELD} value={line.quantity} onChange={event => patch(line.id, { quantity: event.target.value })} /></td>
-                    <td className="w-28 p-2"><input aria-label={`Unit cost for row ${index + 1}`} type="number" min="0.0001" step="0.0001"
+                    <td className="p-2"><input aria-label={`Unit cost for row ${index + 1}`} type="number" min="0.0001" step="0.0001"
                       className={PURCHASING_FIELD} value={line.cost} onChange={event => patch(line.id, { cost: event.target.value })} /></td>
-                    <td className="w-24 p-2">
+                    <td className="p-2">
                       <input aria-label={`PPN rate for row ${index + 1}`} type="number" min="0" max="100" step="0.01"
-                        className={PURCHASING_FIELD} value={line.taxRate} onChange={event => patch(line.id, { taxRate: event.target.value })} />
+                        className={PURCHASING_LINE_INPUT} value={line.taxRate} onChange={event => patch(line.id, { taxRate: event.target.value })} />
                       {line.taxNeedsReview && !line.taxRate && <p className="text-amber-800">
                         {line.printedTax ? `Check printed PPN Rp ${money.format(Number(line.printedTax))}` : "Check PPN on the photo"}
                       </p>}
