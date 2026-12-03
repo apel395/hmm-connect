@@ -26,6 +26,7 @@ from app.schemas.receiving_photo_import import (
 from app.services.file_storage import FileStorageError
 from app.services.goods_receipt_service import GoodsReceiptService
 from app.services.receiving_photo_items import match_photo_items
+from app.services.receiving_photo_review import apply_document_ppn
 
 router = APIRouter(prefix="/photo-imports")
 receive_user = require_permission("receiving.create")
@@ -62,10 +63,13 @@ def read_photo(file: UploadFile, limit: int) -> tuple[bytes, str]:
 
 
 def job_payload(job):
+    extraction = job.extraction if job.status in ("READY", "SAVED") else None
+    if job.status == "READY" and extraction:
+        extraction = apply_document_ppn(extraction)
     return {
         "id": job.id,
         "status": job.status,
-        "extraction": job.extraction if job.status in ("READY", "SAVED") else None,
+        "extraction": extraction,
         "error_message": job.error_message,
         "receipt_ids": job.receipt_ids or [],
         "uploaded_pages": [index for index, photo in enumerate(job.photos, 1) if "path" in photo],
@@ -226,7 +230,9 @@ def complete_receiving_photo_upload(
 def reread_receiving_photo_import(job_id: UUID, db: Session = Depends(get_db), user=Depends(receive_user)):
     require_photo_import(db, user)
     job = owned_job(db, job_id, user, lock=True)
-    if job.status == "READY" and not (job.extraction or {}).get("single_pass_read"):
+    if job.status == "READY":
+        if not job.photos or not all("path" in photo for photo in job.photos):
+            raise HTTPException(409, "Upload all document pages before re-reading them")
         job.status, job.error_message, job.extraction = "QUEUED", None, None
         db.commit()
     return job_payload(job)

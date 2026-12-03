@@ -23,7 +23,7 @@ from app.schemas.receiving_photo_import import PhotoLine, PhotoPageExtraction, S
 from app.scripts import receiving_photo_worker as worker
 from app.services.file_storage import LocalFileStorage
 from app.services.goods_receipt_service import GoodsReceiptService
-from app.services.receiving_photo_review import assemble_photo_pages, review_photo_line
+from app.services.receiving_photo_review import apply_document_ppn, assemble_photo_pages, review_photo_line
 from test_receiving_line_destinations import setup_receiving
 from test_stock_opname_functional import stock_db
 
@@ -110,7 +110,7 @@ def test_single_delivery_keeps_invoice_fields(photo_import):
 def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch):
     extracted = {
         "document_type": "SUPPLIER_INVOICE",
-        "printed_totals": None, "printed_page_number": None,
+        "printed_ppn_percent": None, "printed_totals": None, "printed_page_number": None,
         "supplier_name": "Batam Provision Services",
         "document_date": "2026-02-26",
         "delivery_note_number": "062-INV-BPS-II-2026", "warnings": ["Page 2 item is covered."],
@@ -323,11 +323,12 @@ def test_large_document_resumes_missing_pages_and_preserves_order(photo_import):
     assert db.query(DocumentAttachment).count() == 3
 
 
-def _report_page(rows, *, header_date=None, printed_totals=None, printed_page_number=None):
+def _report_page(rows, *, header_date=None, printed_totals=None, printed_page_number=None, printed_ppn_percent=None):
     return PhotoPageExtraction.model_validate({
         "document_type": "RECEIVING_REPORT",
         "page_content": "ITEM_TABLE",
         "printed_totals": printed_totals, "printed_page_number": printed_page_number,
+        "printed_ppn_percent": printed_ppn_percent,
         "header_delivery_date": header_date,
         "document_date": "2026-03-01" if header_date else None,
         "delivery_date_columns": [],
@@ -445,6 +446,35 @@ def test_review_uses_line_dpp_and_printed_ppn(taxable, amount, percent, unreadab
     assert review["ppn_needs_review"] is needs_review
 
 
+def test_document_rate_fills_only_taxable_rows_and_preserves_printed_amounts():
+    result = apply_document_ppn({
+        "printed_ppn_percent": "11",
+        "lines": [
+            {"taxable": True, "ppn_rate": None, "ppn_amount": "18533", "ppn_needs_review": True},
+            {"taxable": False, "ppn_rate": "0", "ppn_amount": None},
+            {"taxable": None, "ppn_rate": None, "ppn_amount": None},
+            {"taxable": True, "ppn_rate": None, "ppn_amount": "0"},
+        ],
+    })
+    assert [line["ppn_rate"] for line in result["lines"]] == ["11.00", "0", None, None]
+    assert result["lines"][0]["ppn_amount"] == "18533"
+    assert apply_document_ppn(result) == result
+
+
+@pytest.mark.parametrize(("rates", "expected"), [
+    (["11", "11.00"], "11.00"),
+    (["11", "12"], None),
+])
+def test_ready_photo_import_uses_existing_rate_evidence_without_reread(photo_import, rates, expected):
+    db, user, job_id, _ = photo_import
+    job = api.owned_job(db, job_id, user)
+    job.extraction = {"lines": [{"ppn_rate": rate} for rate in rates] + [{"ppn_amount": "124908", "ppn_rate": None}]}
+    db.commit()
+    result = api.get_receiving_photo_import(job_id, db, user)
+    assert result["extraction"]["lines"][-1]["ppn_rate"] == expected
+    assert job.extraction["lines"][-1]["ppn_rate"] is None
+
+
 def test_read_seven_pages_calculates_line_ppn():
     result = assemble_photo_pages([_report_page([number]) for number in range(1, 8)])
     assert result["line_ppn_read"] is True
@@ -484,19 +514,17 @@ def test_invoice_preserves_last_page_totals_and_reports_numbering_errors():
     assert any("missing from extraction: 2" in warning for warning in result["warnings"])
 
 
-def test_reread_requeues_legacy_ready_job_and_preserves_photos(photo_import):
+@pytest.mark.parametrize("single_pass_read", [False, True])
+def test_reread_requeues_ready_job_and_preserves_photos(photo_import, single_pass_read):
     db, user, job_id, payload = photo_import
     job = api.owned_job(db, job_id, user)
     original_photos = job.photos
-    job.extraction = {"lines": [], "line_ppn_read": True, "receiving_quantity_checked": True}
+    job.extraction = {"lines": [], "single_pass_read": single_pass_read}
     db.commit()
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
     assert job.photos == original_photos
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
-    job.status = "READY"
-    job.extraction = {"line_ppn_read": True, "printed_totals_checked": True, "receiving_quantity_checked": True, "field_reconciliation_checked": True, "single_pass_read": True}
-    db.commit()
-    assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "READY"
+    assert job.extraction is None
     job.status = "SAVED"
     job.extraction = {"lines": []}
     db.commit()

@@ -52,6 +52,8 @@ or assume a standard rate. A printed tax total for the whole document never belo
 
 Transcribe printed_line_dpp only for a clearly identifiable extended amount before PPN, such as a row Total
 equal to the DPP when a separate Total PPN column is present. Use null for an unclear or tax-inclusive row total.
+Copy a document-wide PPN percentage such as TAX 11% into printed_ppn_percent when labelled in the header or summary.
+Leave it null when missing or ambiguous. Keep a positive row TAX amount separate from the document-wide percentage.
 In printed_totals copy only the labelled totals for the entire document from its summary, usually on the last
 page. Read subtotal before tax, total PPN and the final amount payable into their own fields. Never copy a
 page subtotal, a carry-forward amount, a row total or another visible document's totals. Leave missing fields
@@ -85,7 +87,7 @@ Use page_content ITEM_TABLE when the page contains item rows, or SUPPORTING_PAGE
 such as signatures or terms. Set UNREADABLE when a visible item table cannot be read. A supporting page has no lines.
 """
 
-PAGE_STATE = "receiving_photo_pages_v7"
+PAGE_STATE = "receiving_photo_pages_v8"
 
 
 class PageReadError(RuntimeError):
