@@ -32,12 +32,16 @@ type Extraction = {
   purchase_order_number?: string | null;
   delivery_note_number: string | null;
   warnings: string[];
+  line_ppn_read?: boolean;
   lines: {
     page: number;
     description: string | null;
     item_code: string | null;
     unit: string | null;
     unit_cost: string | null;
+    ppn_rate?: string | null;
+    ppn_amount?: string | null;
+    ppn_needs_review?: boolean;
     quantities: { delivery_date: string | null; quantity: string | null }[];
   }[];
 };
@@ -61,6 +65,8 @@ type ReviewLine = LineRouting & {
   quantity: string;
   cost: string;
   taxRate: string;
+  printedTax?: string | null;
+  taxNeedsReview?: boolean;
   product?: ProductComboboxOption;
   matchOverride?: boolean;
   expenseAccount?: number | null;
@@ -114,6 +120,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
   const [warehouse, setWarehouse] = useState<number>();
   const [currentPhoto, setCurrentPhoto] = useState(0);
   const [error, setError] = useState("");
+  const [taxReviewOnly, setTaxReviewOnly] = useState(false);
   const [sourceLines, setLines] = useState<ReviewLine[]>(() => extracted.lines.flatMap((line, index) =>
     (line.quantities.length ? line.quantities : [{ delivery_date: null, quantity: null }]).map((entry, column) => ({
       id: `${index}-${column}`,
@@ -124,7 +131,9 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
       unit: line.unit ?? "",
       quantity: entry.quantity ?? "",
       cost: line.unit_cost ?? "",
-      taxRate: "",
+      taxRate: line.ppn_rate ?? "",
+      printedTax: line.ppn_amount,
+      taxNeedsReview: line.ppn_needs_review,
     })),
   ));
   const itemMatches = usePhotoItemMatches(job.id, catalog);
@@ -134,6 +143,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
     return product ? { ...line, product, inventory_treatment: product.inventory_treatment,
       expenseAccount: line.expenseAccount === undefined ? product.purchase_account_id : line.expenseAccount } : line;
   });
+  const taxReviewCount = lines.filter(line => line.taxNeedsReview && !line.taxRate).length;
   function changeCatalog(value: PurchaseCatalog | "") {
     if (value === catalog) return;
     setCatalog(value);
@@ -195,6 +205,11 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
     }
     if (!receivingDate) {
       setError("Confirm the receiving date for this document.");
+      return;
+    }
+    if (taxReviewCount) {
+      setTaxReviewOnly(true);
+      setError("Review the flagged PPN rows. Enter 0 only for a row without PPN.");
       return;
     }
     const invalid = lines.findIndex(line => !line.product || !(Number(line.quantity) > 0)
@@ -300,13 +315,17 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
         {itemMatches.isLoading && <p role="status" className="text-xs text-slate-600">Checking Item Master…</p>}
         {itemMatches.isError && <Button type="button" variant="outline" onClick={() => void itemMatches.refetch()}>Retry Item Master check</Button>}
         <fieldset disabled={save.isPending} className="min-w-0">
+          {taxReviewCount > 0 && <label className="mb-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={taxReviewOnly} onChange={event => setTaxReviewOnly(event.target.checked)} />
+            Show rows needing PPN review ({taxReviewCount})
+          </label>}
           <div className="overflow-x-auto rounded border">
             <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="bg-slate-100">
                 <tr>{["Printed item", "Item master / destination", "Qty", "Unit cost", "PPN %", ""].map(label => <th scope="col" className="p-2" key={label}>{label}</th>)}</tr>
               </thead>
               <tbody>
-                {lines.map((line, index) => (
+                {lines.map((line, index) => taxReviewOnly && taxReviewCount && !line.taxNeedsReview ? null : (
                   <tr key={line.id} className="border-t align-top">
                     <td className="p-2">
                       {line.source || (line.page ? "Unreadable item" : "Manual row")}
@@ -338,8 +357,13 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
                       className={PURCHASING_FIELD} value={line.quantity} onChange={event => patch(line.id, { quantity: event.target.value })} /></td>
                     <td className="w-28 p-2"><input aria-label={`Unit cost for row ${index + 1}`} type="number" min="0.0001" step="0.0001"
                       className={PURCHASING_FIELD} value={line.cost} onChange={event => patch(line.id, { cost: event.target.value })} /></td>
-                    <td className="w-24 p-2"><input aria-label={`PPN rate for row ${index + 1}`} type="number" min="0" max="100" step="0.01"
-                      className={PURCHASING_FIELD} value={line.taxRate} onChange={event => patch(line.id, { taxRate: event.target.value })} /></td>
+                    <td className="w-24 p-2">
+                      <input aria-label={`PPN rate for row ${index + 1}`} type="number" min="0" max="100" step="0.01"
+                        className={PURCHASING_FIELD} value={line.taxRate} onChange={event => patch(line.id, { taxRate: event.target.value })} />
+                      {line.taxNeedsReview && !line.taxRate && <p className="text-amber-800">
+                        {line.printedTax ? `Check printed PPN Rp ${money.format(Number(line.printedTax))}` : "Check PPN on the photo"}
+                      </p>}
+                    </td>
                     <td className="p-2"><button type="button" className="text-red-700 hover:underline" aria-label={`Remove row ${index + 1}`}
                       onClick={() => setLines(current => current.filter(row => row.id !== line.id))}>Remove</button></td>
                   </tr>
@@ -485,7 +509,15 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
     },
     onError: failure => setError(readPurchasingError(failure).message),
   });
-  const busy = upload.isPending || job?.status === "QUEUED" || job?.status === "PROCESSING";
+  const reread = useMutation({
+    mutationFn: async (id: string) => (await api.post<Job>(`${path}/${id}/reread`)).data,
+    onSuccess: data => {
+      queryClient.setQueryData(["receiving-photo-import", data.id], data);
+      queryClient.removeQueries({ queryKey: ["photo-item-matches", data.id] });
+    },
+    onError: failure => setError(readPurchasingError(failure).message),
+  });
+  const busy = upload.isPending || reread.isPending || job?.status === "QUEUED" || job?.status === "PROCESSING";
   const [saving, setSaving] = useState(false);
 
   function readPhotos() {
@@ -544,6 +576,15 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
             && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}
+          {!itemCatalog && job?.status === "READY" && job.extraction && !job.extraction.line_ppn_read && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span>This extraction predates automatic PPN. Re-read the uploaded pages to fill it.</span>
+              <Button variant="outline" disabled={saving} loading={reread.isPending} onClick={() => {
+                setError("");
+                reread.mutate(job.id);
+              }}>Re-read for PPN</Button>
+            </div>
+          )}
           {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={files} onSaving={setSaving} onSaved={saved => {
             queryClient.setQueryData(["receiving-photo-import", saved.id], saved);
             void queryClient.invalidateQueries({ queryKey: ["goods-receipts"] });
@@ -558,7 +599,7 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
         <DialogFooter>
           <Button variant="outline" disabled={saving} onClick={onClose}>Close</Button>
           {(!job || job.status === "FAILED" || busy) && <Button disabled={!files.length || busy} onClick={readPhotos}>Read Photos</Button>}
-          {!itemCatalog && job?.status === "READY" && <Button type="submit" form="receiving-photo-review" loading={saving}>Save Receiving Draft</Button>}
+          {!itemCatalog && job?.status === "READY" && <Button type="submit" form="receiving-photo-review" disabled={reread.isPending} loading={saving}>Save Receiving Draft</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
