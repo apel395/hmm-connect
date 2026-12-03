@@ -32,7 +32,7 @@ type Extraction = {
   purchase_order_number?: string | null;
   delivery_note_number: string | null;
   warnings: string[];
-  printed_totals_checked?: boolean;
+  receiving_quantity_checked?: boolean;
   printed_totals?: Partial<Record<"subtotal" | "ppn" | "grand_total", string>>;
   printed_page_numbers?: (number | null)[];
   lines: {
@@ -339,7 +339,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
           <div className="overflow-x-auto rounded border">
             <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="bg-slate-100">
-                <tr>{["Printed item", "Item master / destination", "Qty", "Unit cost", "PPN %", ""].map(label => <th scope="col" className="p-2" key={label}>{label}</th>)}</tr>
+                <tr>{["Printed item", "Item master / destination", extracted.document_type === "RECEIVING_REPORT" ? "Qty RR" : "Qty", "Unit cost", "PPN %", ""].map(label => <th scope="col" className="p-2" key={label}>{label}</th>)}</tr>
               </thead>
               <tbody>
                 {lines.map((line, index) => {
@@ -614,9 +614,9 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
             && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}
-          {!itemCatalog && job?.status === "READY" && job.extraction && !job.extraction.printed_totals_checked && (
+          {!itemCatalog && job?.status === "READY" && job.extraction && !job.extraction.receiving_quantity_checked && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>Re-read these photos to compare the calculated and printed totals.</span>
+              <span>Re-read these photos to check received quantities and printed totals.</span>
               <Button variant="outline" disabled={saving} loading={reread.isPending} onClick={() => {
                 setError("");
                 reread.mutate(job.id);
