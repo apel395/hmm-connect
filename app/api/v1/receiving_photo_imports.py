@@ -319,6 +319,7 @@ def save_receiving_photo_drafts(
         }[tax.status]
     split = len(dates) > 1
     notes = "\n".join(filter(None, [
+        (data.notes or "").strip(),
         f"Supplier invoice: {invoice_number}" if invoice_number else None,
         f"Invoice date: {invoice_date}" if invoice_date else None,
         f"Printed invoice total: {invoice_total}" if invoice_total is not None else None,
@@ -349,7 +350,7 @@ def save_receiving_photo_drafts(
                 items=[
                     item.model_copy(update={"is_taxable": False, "tax_rate": 0})
                     for item in delivery.items
-                ] if source_label or tax is not None else delivery.items,
+                ] if data.document_type == "RECEIVING_REPORT" or tax is not None else delivery.items,
             ),
         )
         if not split:

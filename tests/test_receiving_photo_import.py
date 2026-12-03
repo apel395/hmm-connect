@@ -108,19 +108,17 @@ def test_single_delivery_keeps_invoice_fields(photo_import):
 def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch):
     extracted = {
         "document_type": "SUPPLIER_INVOICE",
-        "tax": {"status": "NOT_SHOWN", "amount": None, "included_in_total": None},
-        "supplier_name": "Batam Provision Services", "invoice_number": "062-INV-BPS-II-2026",
-        "document_date": "2026-02-26", "document_number": "062-INV-BPS-II-2026",
-        "invoice_date": "2026-02-26", "invoice_total": None, "purchase_order_number": None,
-        "delivery_note_number": None, "warnings": ["Page 2 item is covered."],
+        "supplier_name": "Batam Provision Services",
+        "document_date": "2026-02-26",
+        "delivery_note_number": "062-INV-BPS-II-2026", "warnings": ["Page 2 item is covered."],
         "lines": [
             {"page": 1, "description": "Bawang Bombay", "item_code": None, "unit": "Kg",
-             "unit_cost": "15000", "line_total": "150000", "quantities": [
+             "unit_cost": "15000", "quantities": [
                  {"delivery_date": "2026-02-26", "quantity": "5"},
                  {"delivery_date": "2026-03-02", "quantity": "5"},
              ]},
             {"page": 2, "description": None, "item_code": None, "unit": "Kg", "unit_cost": None,
-             "line_total": None, "quantities": [{"delivery_date": "2026-03-02", "quantity": None}]},
+             "quantities": [{"delivery_date": "2026-03-02", "quantity": None}]},
         ],
     }
 
@@ -147,7 +145,7 @@ def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch)
             "header_delivery_date": None,
             "delivery_date_columns": ["2026-02-26", "2026-03-02"] if page == 1 else [],
             "warnings": extracted["warnings"] if page == 2 else [],
-            "lines": [{**extracted["lines"][page - 1], "row_number": page, "printed_tax": None}] if page <= 2 else [],
+            "lines": [{**extracted["lines"][page - 1], "row_number": page}] if page <= 2 else [],
         }
         return httpx.Response(
             status_code=200, request=httpx.Request("POST", url),
@@ -163,7 +161,8 @@ def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch)
     ])
     assert len(calls) == 3
     assert [line["quantities"] for line in actual["lines"]] == [line["quantities"] for line in extracted["lines"]]
-    assert actual["invoice_number"] == extracted["invoice_number"]
+    assert actual["delivery_note_number"] == extracted["delivery_note_number"]
+    assert actual["document_date"] == extracted["document_date"]
     assert actual["warnings"] == ["Page 2: Page 2 item is covered.", "No item rows were read from page 3. Check the source photo."]
 
 def test_receiving_report_keeps_delivery_dates_and_tax_as_evidence(photo_import):
@@ -241,6 +240,24 @@ def test_purchasing_document_saves_source_header_and_one_receiving_date(photo_im
         assert attachment.document_date == date(2026, 2, 20)
 
 
+def test_item_focused_review_saves_only_receiving_fields(photo_import):
+    db, user, job_id, payload = photo_import
+    api.owned_job(db, job_id, user).extraction = {"document_type": "RECEIVING_REPORT"}
+    db.commit()
+    for field in ("invoice_number", "invoice_date", "invoice_total"):
+        payload.pop(field)
+    payload["deliveries"].pop()
+    payload["deliveries"][0]["items"][0].update(is_taxable=True, tax_rate="11")
+    payload.update(delivery_note_number="RR-123", notes="Checked by the receiving team.")
+    saved = api.save_receiving_photo_drafts(job_id, SaveReceivingPhotoImport.model_validate(payload), db, user)
+    receipt = db.get(GoodsReceipt, saved["receipt_ids"][0])
+    assert receipt.external_reference == "RR-123"
+    assert receipt.notes == "Checked by the receiving team."
+    assert receipt.tax_amount == 8250
+    assert receipt.supplier_invoice_number is None
+    assert receipt.supplier_document_total is None
+
+
 def test_photo_item_matching_checks_inactive_items_and_groups_repeated_names(photo_import):
     db, user, job_id, payload = photo_import
     item = db.get(Product, payload["deliveries"][0]["items"][0]["product_id"])
@@ -303,22 +320,19 @@ def test_large_document_resumes_missing_pages_and_preserves_order(photo_import):
     assert db.query(DocumentAttachment).count() == 3
 
 
-def _report_page(rows, *, header_date=None, total=None, tax=None):
+def _report_page(rows, *, header_date=None):
     return PhotoPageExtraction.model_validate({
         "document_type": "RECEIVING_REPORT",
         "page_content": "ITEM_TABLE",
         "header_delivery_date": header_date,
         "document_date": "2026-03-01" if header_date else None,
-        "document_number": "RR-123" if header_date else None,
         "delivery_date_columns": [],
         "supplier_name": "Fixture Supplier" if header_date else None,
-        "invoice_number": None, "invoice_date": None, "invoice_total": total,
-        "purchase_order_number": None, "delivery_note_number": None,
+        "delivery_note_number": "RR-123" if header_date else None,
         "warnings": [],
-        "tax": {"status": "PRINTED" if tax else "NOT_SHOWN", "amount": tax, "included_in_total": True if tax else None},
         "lines": [
-            {"page": 1, "row_number": row, "printed_tax": "10", "description": f"Item {row}",
-             "item_code": None, "unit": "PORSI", "unit_cost": "100", "line_total": "100",
+            {"page": 1, "row_number": row, "description": f"Item {row}",
+             "item_code": None, "unit": "PORSI", "unit_cost": "100",
              "quantities": [{"delivery_date": "2026-03-03", "quantity": "1"}]}
             for row in rows
         ],
@@ -340,7 +354,7 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
     pages = [
         _report_page(range(1, 82), header_date="2026-03-03"),
         _report_page(range(82, 182)),
-        _report_page(range(182, 205), total="22440", tax="2040"),
+        _report_page(range(182, 205)),
     ]
 
     def read(content, schema, *, page_mode=False):
@@ -364,7 +378,11 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
     cached_page = job.extraction[worker.PAGE_STATE]["1"]
     # A checkpoint saved by the previous worker has no generic document header.
     job.extraction = {worker.PAGE_STATE: {
-        "1": {key: value for key, value in cached_page.items() if key not in ("document_number", "document_date")},
+        "1": {
+            **{key: value for key, value in cached_page.items() if key != "document_date"},
+            "invoice_total": "8100",
+            "lines": [{**line, "line_total": "100", "printed_tax": None} for line in cached_page["lines"]],
+        },
     }}
     db.commit()
     assert api.get_receiving_photo_import(job_id, db, user)["extraction"] is None
@@ -378,15 +396,13 @@ def test_worker_resumes_timed_out_page_and_assembles_all_204_rows(photo_import, 
     assert job.extraction["warnings"] == []
 
 
-def test_report_review_flags_missing_rows_duplicates_and_tax_mismatch():
+def test_report_review_flags_missing_rows_and_duplicates():
     data = assemble_photo_pages([
-        _report_page([1, 3], total=None),
-        _report_page([3, 4], total="350", tax="90"),
+        _report_page([1, 3]),
+        _report_page([3, 4]),
     ])
     assert any("Duplicate printed row numbers: 3" in warning for warning in data["warnings"])
     assert any("missing from extraction: 2" in warning for warning in data["warnings"])
-    assert any("row amounts do not reconcile" in warning for warning in data["warnings"])
-    assert any("row taxes differ" in warning for warning in data["warnings"])
 
 
 def test_worker_identifies_incomplete_provider_output(monkeypatch):
