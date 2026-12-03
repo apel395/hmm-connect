@@ -20,14 +20,16 @@ from app.models.product import Product
 from app.models.supplier_invoice import SupplierInvoice
 from app.models.receiving_photo_import import ReceivingPhotoImport
 from app.schemas.goods_receipt import GoodsReceiptCreate
-from app.schemas.receiving_photo_import import SaveReceivingPhotoImport
+from app.schemas.receiving_photo_import import (
+    MAX_PHOTO_BYTES, PhotoCatalog, SaveReceivingPhotoImport, StartPhotoUpload,
+)
 from app.services.file_storage import FileStorageError
 from app.services.goods_receipt_service import GoodsReceiptService
+from app.services.receiving_photo_items import match_photo_items
 
 router = APIRouter(prefix="/photo-imports")
 receive_user = require_permission("receiving.create")
-MAX_FILES = 8
-MAX_UPLOAD = 4 * 1024 * 1024
+MAX_LEGACY_FILES = 8
 ATTACHMENT_TYPE = "HISTORICAL_INVOICE_PHOTO"
 
 
@@ -51,7 +53,7 @@ def require_photo_import(db, user):
 def read_photo(file: UploadFile, limit: int) -> tuple[bytes, str]:
     data = file.file.read(limit + 1)
     if len(data) > limit:
-        raise HTTPException(413, "Upload at most 4 MB total")
+        raise HTTPException(413, "Selected photo exceeds the upload size limit")
     if data.startswith(b"\xff\xd8\xff") and file.content_type == "image/jpeg":
         return data, "image/jpeg"
     if data.startswith(b"\x89PNG\r\n\x1a\n") and file.content_type == "image/png":
@@ -66,6 +68,7 @@ def job_payload(job):
         "extraction": job.extraction,
         "error_message": job.error_message,
         "receipt_ids": job.receipt_ids or [],
+        "uploaded_pages": [index for index, photo in enumerate(job.photos, 1) if "path" in photo],
     }
 
 
@@ -85,6 +88,20 @@ def lock_import_key(db: Session, key: UUID) -> None:
                    {"key": int.from_bytes(key.bytes[:8], "big", signed=True)})
 
 
+def document_job_id(user_id: int, checksums: list[str]) -> UUID:
+    return uuid5(NAMESPACE_URL, f"hmm/receiving/{user_id}/{'/'.join(checksums)}")
+
+
+def store_photo(storage, job_id: UUID, index: int, file: UploadFile, data: bytes, mime_type: str, checksum: str) -> dict:
+    name = f"{index}.{'jpg' if mime_type == 'image/jpeg' else 'png'}"
+    path = f"receiving-photo-imports/{job_id}/{name}"
+    storage.save(BytesIO(data), path, max_bytes=MAX_PHOTO_BYTES)
+    return {
+        "path": path, "name": sanitized_filename(file.filename), "stored_name": name,
+        "mime_type": mime_type, "size": len(data), "checksum": checksum,
+    }
+
+
 @router.post("", status_code=202)
 def upload_receiving_photos(
     photos: Annotated[list[UploadFile], File()],
@@ -92,10 +109,10 @@ def upload_receiving_photos(
     user=Depends(receive_user),
 ):
     require_photo_import(db, user)
-    if not 1 <= len(photos) <= MAX_FILES:
+    if not 1 <= len(photos) <= MAX_LEGACY_FILES:
         raise HTTPException(422, "Upload 1 to 8 pages of one invoice")
     inputs = []
-    remaining = MAX_UPLOAD
+    remaining = MAX_PHOTO_BYTES
     for file in photos:
         data, mime_type = read_photo(file, remaining)
         remaining -= len(data)
@@ -103,10 +120,12 @@ def upload_receiving_photos(
     checksums = [checksum for _, _, _, checksum in inputs]
     if len(set(checksums)) != len(checksums):
         raise HTTPException(422, "The upload contains an identical photo twice")
-    upload_id = uuid5(NAMESPACE_URL, f"hmm/receiving/{user.id}/{'/'.join(checksums)}")
+    upload_id = document_job_id(user.id, checksums)
     lock_import_key(db, upload_id)
     job = db.get(ReceivingPhotoImport, str(upload_id))
     if job:
+        if job.status == "UPLOADING":
+            raise HTTPException(409, "Use the page upload to resume this document")
         if job.status == "FAILED":
             job.status, job.error_message = "QUEUED", None
             db.commit()
@@ -116,13 +135,7 @@ def upload_receiving_photos(
     objects = []
     try:
         for index, (file, data, mime_type, checksum) in enumerate(inputs, start=1):
-            name = f"{index}.{'jpg' if mime_type == 'image/jpeg' else 'png'}"
-            path = f"receiving-photo-imports/{upload_id}/{name}"
-            storage.save(BytesIO(data), path, max_bytes=MAX_UPLOAD)
-            objects.append({
-                "path": path, "name": sanitized_filename(file.filename), "stored_name": name,
-                "mime_type": mime_type, "size": len(data), "checksum": checksum,
-            })
+            objects.append(store_photo(storage, upload_id, index, file, data, mime_type, checksum))
         job = ReceivingPhotoImport(id=str(upload_id), user_id=user.id, status="QUEUED", photos=objects)
         db.add(job)
         db.commit()
@@ -139,10 +152,94 @@ def upload_receiving_photos(
     return job_payload(job)
 
 
+@router.post("/uploads", status_code=202)
+def start_receiving_photo_upload(
+    data: StartPhotoUpload,
+    db: Session = Depends(get_db),
+    user=Depends(receive_user),
+):
+    require_photo_import(db, user)
+    job_id = document_job_id(user.id, [page.checksum for page in data.pages])
+    lock_import_key(db, job_id)
+    job = db.get(ReceivingPhotoImport, str(job_id))
+    if not job:
+        job = ReceivingPhotoImport(
+            id=str(job_id), user_id=user.id, status="UPLOADING",
+            photos=[page.model_dump() for page in data.pages],
+        )
+        db.add(job)
+        db.commit()
+    return job_payload(job)
+
+
+@router.post("/uploads/{job_id}/pages/{page}")
+def upload_receiving_photo_page(
+    job_id: UUID,
+    page: int,
+    photo: Annotated[UploadFile, File()],
+    db: Session = Depends(get_db),
+    user=Depends(receive_user),
+):
+    require_photo_import(db, user)
+    job = owned_job(db, job_id, user, lock=True)
+    if not 1 <= page <= len(job.photos):
+        raise HTTPException(422, "Page is outside this document")
+    slot = job.photos[page - 1]
+    if "path" in slot:
+        return job_payload(job)
+    if job.status != "UPLOADING":
+        raise HTTPException(409, "This document is no longer accepting pages")
+
+    data, mime_type = read_photo(photo, MAX_PHOTO_BYTES)
+    checksum = hashlib.sha256(data).hexdigest()
+    if len(data) != slot["size"] or checksum != slot["checksum"]:
+        raise HTTPException(422, "Uploaded page differs from the selected file")
+
+    try:
+        stored = store_photo(get_document_storage(), job_id, page, photo, data, mime_type, checksum)
+    except FileStorageError as exc:
+        raise HTTPException(503, "Could not store the photo page") from exc
+    photos = list(job.photos)
+    photos[page - 1] = stored
+    job.photos = photos
+    db.commit()
+    return job_payload(job)
+
+
+@router.post("/uploads/{job_id}/complete", status_code=202)
+def complete_receiving_photo_upload(
+    job_id: UUID,
+    db: Session = Depends(get_db),
+    user=Depends(receive_user),
+):
+    require_photo_import(db, user)
+    job = owned_job(db, job_id, user, lock=True)
+    if job.status in ("UPLOADING", "FAILED"):
+        if not all("path" in photo for photo in job.photos):
+            raise HTTPException(409, "Upload all document pages before reading them")
+        job.status, job.error_message = "QUEUED", None
+        db.commit()
+    return job_payload(job)
+
+
 @router.get("/{job_id}")
 def get_receiving_photo_import(job_id: UUID, db: Session = Depends(get_db), user=Depends(receive_user)):
     require_photo_import(db, user)
     return job_payload(owned_job(db, job_id, user))
+
+
+@router.get("/{job_id}/item-matches")
+def get_photo_item_matches(
+    job_id: UUID,
+    catalog_type: PhotoCatalog,
+    db: Session = Depends(get_db),
+    user=Depends(receive_user),
+):
+    require_photo_import(db, user)
+    job = owned_job(db, job_id, user)
+    if job.status not in ("READY", "SAVED") or not job.extraction:
+        raise HTTPException(409, "Read the photos before checking Item Master")
+    return match_photo_items(db, catalog_type, job.extraction["lines"])
 
 
 @router.post("/{job_id}/drafts")
@@ -161,11 +258,22 @@ def save_receiving_photo_drafts(
     dates = {delivery.date for delivery in data.deliveries}
     if len(dates) != len(data.deliveries):
         raise HTTPException(422, "Combine items belonging to the same receiving date")
-    invoice_number = (data.invoice_number or "").strip() or None
+    document_type = data.document_type or (job.extraction or {}).get("document_type")
+    is_report = document_type == "RECEIVING_REPORT"
+    invoice_number = None if is_report else (data.invoice_number or "").strip() or None
+    invoice_date = None if is_report else data.invoice_date
+    invoice_total = None if is_report else data.invoice_total
+    report_total = data.reported_receiving_total
+    if is_report and report_total is None:
+        # Older clients sent the printed report total in the invoice field.
+        report_total = data.invoice_total
     product_ids = {item.product_id for delivery in data.deliveries for item in delivery.items}
-    active_buy_products = set(db.scalars(select(Product.id).where(
+    product_query = select(Product.id).where(
         Product.id.in_(product_ids), Product.is_active.is_(True), Product.item_type == "BUY",
-    )))
+    )
+    if data.catalog_type:
+        product_query = product_query.where(Product.catalog_type == data.catalog_type)
+    active_buy_products = set(db.scalars(product_query))
     if product_ids != active_buy_products:
         raise HTTPException(422, "Choose active BUY items for every receiving line")
     if invoice_number:
@@ -187,13 +295,27 @@ def save_receiving_photo_drafts(
         ).limit(1))
         if existing_import or existing_receipt or existing_invoice:
             raise HTTPException(409, "This supplier invoice already appears in Receiving or AP. Open the existing record before importing it again.")
+    tax = data.document_tax
+    tax_note = None
+    if tax and tax.status == "PRINTED":
+        inclusion = {True: "included in the printed total", False: "separate from the printed total",
+                     None: "inclusion unconfirmed"}[tax.included_in_total]
+        tax_note = f"Printed tax: {tax.amount:.2f} ({inclusion}; confirm in AP)"
+    elif tax:
+        tax_note = {
+            "NOT_SHOWN": "Document tax: not shown",
+            "UNREADABLE": "Document tax: unreadable; confirm in AP",
+            "UNKNOWN": "Document tax: unconfirmed",
+        }[tax.status]
     split = len(dates) > 1
     notes = "\n".join(filter(None, [
         f"Supplier invoice: {invoice_number}" if invoice_number else None,
-        f"Invoice date: {data.invoice_date}" if data.invoice_date else None,
-        f"Printed invoice total: {data.invoice_total}" if data.invoice_total else None,
+        f"Invoice date: {invoice_date}" if invoice_date else None,
+        f"Printed invoice total: {invoice_total}" if invoice_total is not None else None,
+        f"Printed Receiving Report total: {report_total}" if is_report and report_total is not None else None,
+        tax_note,
         f"Supplier PO reference: {data.purchase_order_number}" if data.purchase_order_number else None,
-        "Shared invoice across delivery dates. Consolidate the receipt lines in AP." if split else None,
+        "Shared invoice across delivery dates. Consolidate the receipt lines in AP." if split and invoice_number else None,
     ]))
     receipt_ids = []
     storage = get_document_storage()
@@ -210,18 +332,21 @@ def save_receiving_photo_drafts(
                 received_at=datetime.combine(delivery.date, time(), tzinfo=ZoneInfo("Asia/Jakarta")),
                 external_reference=data.delivery_note_number,
                 supplier_invoice_number=None if split else invoice_number,
-                supplier_invoice_date=None if split else data.invoice_date,
+                supplier_invoice_date=None if split else invoice_date,
                 notes=notes or None,
-                items=delivery.items,
+                items=[
+                    item.model_copy(update={"is_taxable": False, "tax_rate": 0})
+                    for item in delivery.items
+                ] if is_report or tax is not None else delivery.items,
             ),
         )
         if not split:
-            receipt.supplier_document_total = data.invoice_total
+            receipt.supplier_document_total = invoice_total
         receipt_ids.append(receipt.id)
         for photo in job.photos:
             db.add(DocumentAttachment(
                 entity_type="GOODS_RECEIPT", entity_id=receipt.id, attachment_type=ATTACHMENT_TYPE,
-                document_number=invoice_number, document_date=data.invoice_date,
+                document_number=invoice_number, document_date=delivery.date if is_report else invoice_date,
                 original_file_name=photo["name"], stored_file_name=photo["stored_name"],
                 storage_provider=storage.provider_name, storage_path=photo["path"],
                 mime_type=photo["mime_type"], file_size=photo["size"], checksum_sha256=photo["checksum"],

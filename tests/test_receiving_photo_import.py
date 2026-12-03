@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import date
 from decimal import Decimal
@@ -12,9 +13,10 @@ from app.api.v1 import receiving_photo_imports as api
 from app.models.document_attachment import DocumentAttachment
 from app.models.fiscal_period import FiscalPeriod
 from app.models.goods_receipt import GoodsReceipt
+from app.models.product import Product
 from app.models.stock_movement import StockMovement
 from app.models.supplier_invoice import SupplierInvoice
-from app.schemas.receiving_photo_import import SaveReceivingPhotoImport
+from app.schemas.receiving_photo_import import SaveReceivingPhotoImport, StartPhotoUpload
 from app.scripts import receiving_photo_worker as worker
 from app.services.file_storage import LocalFileStorage
 from app.services.goods_receipt_service import GoodsReceiptService
@@ -103,6 +105,8 @@ def test_single_delivery_keeps_invoice_fields(photo_import):
 
 def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch):
     extracted = {
+        "document_type": "SUPPLIER_INVOICE",
+        "tax": {"status": "NOT_SHOWN", "amount": None, "included_in_total": None},
         "supplier_name": "Batam Provision Services", "invoice_number": "062-INV-BPS-II-2026",
         "invoice_date": "2026-02-26", "invoice_total": None, "purchase_order_number": None,
         "delivery_note_number": None, "warnings": ["Page 2 item is covered."],
@@ -125,7 +129,7 @@ def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch)
         assert url == "https://api.openai.com/v1/responses"
         assert json["store"] is False
         content = json["input"][0]["content"]
-        assert sum(part["type"] == "input_image" for part in content) == 2
+        assert sum(part["type"] == "input_image" for part in content) == 3
         assert json["text"]["format"]["strict"] is True
         return response
 
@@ -138,4 +142,114 @@ def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch)
     assert worker.extract_photos([
         {"path": "header.jpg", "mime_type": "image/jpeg"},
         {"path": "continuation.jpg", "mime_type": "image/jpeg"},
-    ]) == extracted
+        {"path": "signature.jpg", "mime_type": "image/jpeg"},
+    ]) == {**extracted, "warnings": [
+        *extracted["warnings"], "No item rows were read from page 3. Check the source photo.",
+    ]}
+
+
+def test_receiving_report_keeps_delivery_dates_and_tax_as_evidence(photo_import):
+    db, user, job_id, payload = photo_import
+    product_id = payload["deliveries"][0]["items"][0]["product_id"]
+    payload.update({
+        "document_type": "RECEIVING_REPORT",
+        "reported_receiving_total": "3199500",
+        "document_tax": {"status": "NOT_SHOWN"},
+        "deliveries": [
+            {"date": f"2026-03-{day}", "items": [
+                {"product_id": product_id, "quantity": qty, "unit_cost": price}
+                for qty, price in rows
+            ]}
+            for day, rows in [
+                (27, [(16, 18000)]),
+                (29, [(52, 14500)]),
+                (31, [(47, 14500), (16, 18000), (66, 18000)]),
+            ]
+        ],
+    })
+    saved = api.save_receiving_photo_drafts(job_id, SaveReceivingPhotoImport.model_validate(payload), db, user)
+    receipts = [db.get(GoodsReceipt, receipt_id) for receipt_id in saved["receipt_ids"]]
+    assert [GoodsReceiptService.business_date(row.received_at).day for row in receipts] == [27, 29, 31]
+    assert [row.total_amount for row in receipts] == [288000, 754000, 2157500]
+    assert all(row.tax_amount == 0 and "Document tax: not shown" in row.notes for row in receipts)
+    assert all(row.supplier_invoice_date is None and row.supplier_invoice_number is None for row in receipts)
+    assert all(row.supplier_document_total is None for row in receipts)
+    assert all("Printed Receiving Report total: 3199500" in row.notes for row in receipts)
+
+
+def test_legacy_report_client_does_not_promote_report_total_to_invoice(photo_import):
+    db, user, job_id, payload = photo_import
+    api.owned_job(db, job_id, user).extraction = {"document_type": "RECEIVING_REPORT"}
+    db.commit()
+    payload["deliveries"].pop()
+    payload["document_tax"] = {"status": "PRINTED", "amount": "10000", "included_in_total": True}
+    payload["deliveries"][0]["items"][0].update(is_taxable=True, tax_rate=10)
+    saved = api.save_receiving_photo_drafts(job_id, SaveReceivingPhotoImport.model_validate(payload), db, user)
+    receipt = db.get(GoodsReceipt, saved["receipt_ids"][0])
+    assert receipt.tax_amount == 0
+    assert receipt.supplier_document_total is None
+    assert receipt.supplier_invoice_date is None
+    assert "Printed tax: 10000.00 (included in the printed total; confirm in AP)" in receipt.notes
+    assert "Printed Receiving Report total: 150000.00" in receipt.notes
+
+
+def test_photo_item_matching_checks_inactive_items_and_groups_repeated_names(photo_import):
+    db, user, job_id, payload = photo_import
+    item = db.get(Product, payload["deliveries"][0]["items"][0]["product_id"])
+    item.name, item.uom, item.catalog_type = "Siomay Minas", "PORSI", "CATERING"
+    other = db.query(Product).filter(Product.id != item.id).first()
+    other.name, other.uom, other.catalog_type, other.is_active = "SIOMAY", "PORSI", "CATERING", False
+    api.owned_job(db, job_id, user).extraction = {"lines": [
+        {"description": " SIOMAY  MINAS ", "unit": "porsi"},
+        {"description": "Siomay Minas", "unit": "PORSI"},
+        {"description": "SIOMAY MINAS", "unit": "box"},
+        {"description": "SIOMAY", "unit": "porsi"},
+        {"description": "BATAGOR", "unit": "porsi"},
+        {"description": None, "unit": "porsi"},
+    ]}
+    db.commit()
+
+    matches = api.get_photo_item_matches(job_id, "CATERING", db, user)["lines"]
+    assert [match["status"] for match in matches] == ["MATCHED", "MATCHED", "REVIEW", "REVIEW", "MISSING", "UNREADABLE"]
+    assert matches[0]["group"] == matches[1]["group"] == 0
+    assert matches[0]["product"]["id"] == item.id
+    assert matches[2]["product"] is None
+    assert matches[3]["candidates"][0]["is_active"] is False
+    assert api.get_photo_item_matches(job_id, "HOTEL", db, user)["lines"][0]["status"] == "MISSING"
+
+
+def test_large_document_resumes_missing_pages_and_preserves_order(photo_import):
+    db, user, _, payload = photo_import
+    pages = [b"\xff\xd8\xff" + bytes([index]) * (2 * 1024 * 1024) for index in range(1, 4)]
+    manifest = StartPhotoUpload(pages=[
+        {"size": len(page), "checksum": hashlib.sha256(page).hexdigest()} for page in pages
+    ])
+    started = api.start_receiving_photo_upload(manifest, db, user)
+    job_id = UUID(started["id"])
+    assert started["status"] == "UPLOADING"
+    assert started["uploaded_pages"] == []
+
+    def upload(page, data):
+        return api.upload_receiving_photo_page(job_id, page, UploadFile(
+            BytesIO(data), filename=f"{page}.jpg", headers={"content-type": "image/jpeg"},
+        ), db, user)
+
+    with pytest.raises(HTTPException, match="differs from the selected file"):
+        upload(1, pages[1])
+    assert upload(2, pages[1])["uploaded_pages"] == [2]
+    assert api.start_receiving_photo_upload(manifest, db, user)["uploaded_pages"] == [2]
+    with pytest.raises(HTTPException, match="Upload all document pages"):
+        api.complete_receiving_photo_upload(job_id, db, user)
+    assert upload(1, pages[0])["uploaded_pages"] == [1, 2]
+    assert upload(3, pages[2])["uploaded_pages"] == [1, 2, 3]
+
+    queued = api.complete_receiving_photo_upload(job_id, db, user)
+    assert queued["status"] == "QUEUED"
+    assert api.complete_receiving_photo_upload(job_id, db, user) == queued
+    job = api.owned_job(db, job_id, user)
+    assert [photo["stored_name"] for photo in job.photos] == ["1.jpg", "2.jpg", "3.jpg"]
+    job.status = "READY"
+    db.commit()
+    payload["deliveries"].pop()
+    api.save_receiving_photo_drafts(job_id, SaveReceivingPhotoImport.model_validate(payload), db, user)
+    assert db.query(DocumentAttachment).count() == 3
