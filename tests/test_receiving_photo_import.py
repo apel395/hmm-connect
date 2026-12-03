@@ -412,8 +412,51 @@ def test_row_check_withholds_values_when_coherent_neighbor_row_was_read():
     assert result.lines[0].ppn_unreadable is True
     assert result.lines[1] == first.lines[1]
     assert result.warnings == [
-        "The two readings disagree on rows 138. Check their quantity, price, or PPN against this photo."
+        "Conflicting values on rows 138 (price, quantity, PPN). Check these fields against the photo."
     ]
+
+
+def test_sparse_secondary_read_preserves_all_204_receiving_rows():
+    pages = []
+    for numbers in (range(1, 82), range(82, 182), range(182, 205)):
+        first = _report_page(numbers)
+        check = first.model_copy(update={"lines": [
+            line.model_copy(update={
+                "description": None, "unit": None, "printed_line_dpp": None, "ppn_amount": None,
+                "quantities": [line.quantities[0].model_copy(update={"quantity": "1.00", "delivery_date": None})],
+            })
+            for line in first.lines[:-1]
+        ]})
+        pages.append(compare_photo_page_rows(first, check))
+    assembled = assemble_photo_pages(pages)
+    assert len(assembled["lines"]) == 204
+    assert assembled["warnings"] == []
+    assert all(row["unit_cost"] == "100" and row["quantities"][0]["quantity"] == "1" for row in assembled["lines"])
+    assert all(row["ppn_rate"] == "11.00" for row in assembled["lines"])
+
+
+def test_shared_printed_amount_can_confirm_the_correct_quantity():
+    page = _report_page([1])
+    source = page.lines[0].model_copy(update={"printed_line_dpp": "400", "ppn_amount": "44"})
+    check = source.model_copy(update={
+        "quantities": [source.quantities[0].model_copy(update={"quantity": "4.00"})],
+    })
+    result = compare_photo_page_rows(page.model_copy(update={"lines": [source]}), page.model_copy(update={"lines": [check]}))
+    assert result.warnings == []
+    line = review_photo_line(result.lines[0], 1, receiving_report=True)
+    assert line["quantities"][0]["quantity"] == "4.00"
+    assert line["ppn_rate"] == "11.00"
+
+
+def test_a_price_conflict_does_not_blank_unchanged_quantity():
+    page = _report_page([1])
+    source = page.lines[0].model_copy(update={"printed_line_dpp": None})
+    check = source.model_copy(update={"unit_cost": "200", "ppn_amount": None})
+    result = compare_photo_page_rows(page.model_copy(update={"lines": [source]}), page.model_copy(update={"lines": [check]}))
+    assert result.lines[0].unit_cost is None
+    assert result.lines[0].quantities == source.quantities
+    assert result.lines[0].ppn_amount == source.ppn_amount
+    assert "(price)" in result.warnings[0]
 
 
 @pytest.mark.parametrize(("document_type", "header_date", "expected"), [
@@ -507,13 +550,13 @@ def test_reread_requeues_legacy_ready_job_and_preserves_photos(photo_import):
     db, user, job_id, payload = photo_import
     job = api.owned_job(db, job_id, user)
     original_photos = job.photos
-    job.extraction = {"lines": [], "line_ppn_read": True}
+    job.extraction = {"lines": [], "line_ppn_read": True, "receiving_quantity_checked": True}
     db.commit()
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
     assert job.photos == original_photos
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
     job.status = "READY"
-    job.extraction = {"line_ppn_read": True, "printed_totals_checked": True, "receiving_quantity_checked": True}
+    job.extraction = {"line_ppn_read": True, "printed_totals_checked": True, "receiving_quantity_checked": True, "field_reconciliation_checked": True}
     db.commit()
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "READY"
     job.status = "SAVED"

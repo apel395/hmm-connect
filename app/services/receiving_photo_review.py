@@ -105,6 +105,71 @@ def _row_key(line: PhotoLine) -> str | int | None:
     return None
 
 
+def _reviewed_line_base(line: dict) -> Decimal | None:
+    cost = _decimal(line["unit_cost"])
+    amounts = [_decimal(cell["quantity"]) for cell in line["quantities"]]
+    if cost is None or not amounts or any(amount is None for amount in amounts):
+        return None
+    return sum((cost * amount).quantize(CENT, rounding=ROUND_HALF_UP) for amount in amounts)
+
+
+def _numeric_conflict(first: str | None, second: str | None) -> bool:
+    left, right = _decimal(first), _decimal(second)
+    return left is not None and right is not None and left != right
+
+
+def _compare_row_values(line: PhotoLine, other: PhotoLine, *, receiving_report: bool) -> tuple[dict, list[str]]:
+    values = review_photo_line(line, 1, receiving_report=receiving_report)
+    check = review_photo_line(other, 1, receiving_report=receiving_report)
+    printed_dpp = _decimal(line.printed_line_dpp)
+    fields = []
+    updates = {}
+    description_matches = not line.description or not other.description or (
+        re.findall(r"\w+", line.description.casefold()) == re.findall(r"\w+", other.description.casefold())
+    )
+    if printed_dpp is not None and printed_dpp == _decimal(other.printed_line_dpp):
+        primary_matches = _reviewed_line_base(values) == printed_dpp
+        second_matches = _reviewed_line_base(check) == printed_dpp and description_matches
+    else:
+        primary_matches = second_matches = False
+    if second_matches and not primary_matches:
+        updates["unit_cost"] = other.unit_cost
+        updates["quantities"] = other.quantities
+    elif not primary_matches or second_matches:
+        if _numeric_conflict(values["unit_cost"], check["unit_cost"]):
+            updates["unit_cost"] = None
+            fields.append("price")
+
+        original = values["quantities"]
+        verified = check["quantities"]
+        # By position only for a single quantity. Multiple quantities need the
+        # same printed date headings so a partial check cannot shift columns.
+        if len(original) == len(verified) == 1 or (
+            len(original) > 1 and all(cell["delivery_date"] for cell in original)
+            and [cell["delivery_date"] for cell in original]
+            == [cell["delivery_date"] for cell in verified]
+        ):
+            quantities = [
+                PhotoQuantity.model_validate(
+                    first | {"quantity": None} if _numeric_conflict(first["quantity"], second["quantity"]) else first
+                )
+                for first, second in zip(original, verified)
+            ]
+            if any(cell.quantity is None and original[index]["quantity"] is not None for index, cell in enumerate(quantities)):
+                updates["quantities"] = quantities
+                fields.append("quantity")
+
+    tax_conflict = (
+        _numeric_conflict(line.ppn_amount, other.ppn_amount)
+        or _numeric_conflict(line.ppn_percent, other.ppn_percent)
+        or (line.taxable is not None and other.taxable is not None and line.taxable != other.taxable)
+    )
+    if tax_conflict:
+        updates.update(ppn_amount=None, ppn_percent=None, taxable=None, ppn_unreadable=True)
+        fields.append("PPN")
+    return updates, fields
+
+
 def compare_photo_page_rows(page: PhotoPageExtraction, check: PhotoPageExtraction) -> PhotoPageExtraction:
     primary_counts = Counter(map(_row_key, page.lines))
     check_counts = Counter(map(_row_key, check.lines))
@@ -115,36 +180,17 @@ def compare_photo_page_rows(page: PhotoPageExtraction, check: PhotoPageExtractio
     for index, line in enumerate(page.lines, 1):
         key = _row_key(line)
         other = matches.get(key) if primary_counts[key] == 1 else None
-        values = review_photo_line(line, 1, receiving_report=receiving_report)
-        confirmation = review_photo_line(other, 1, receiving_report=receiving_report) if other else None
-        financials_agree = confirmation is not None and (
-            " ".join(re.findall(r"\w+", (line.description or "").casefold()))
-            == " ".join(re.findall(r"\w+", (other.description or "").casefold()))
-            and _decimal(line.unit_cost) == _decimal(other.unit_cost)
-            and _decimal(line.printed_line_dpp) == _decimal(other.printed_line_dpp)
-            and (values["unit"] or "").strip().casefold() == (confirmation["unit"] or "").strip().casefold()
-            and [(cell["delivery_date"], _decimal(cell["quantity"])) for cell in values["quantities"]]
-            == [(cell["delivery_date"], _decimal(cell["quantity"])) for cell in confirmation["quantities"]]
-        )
-        tax_agrees = confirmation is not None and (
-            _decimal(line.ppn_amount) == _decimal(other.ppn_amount)
-            and _decimal(values["ppn_rate"]) == _decimal(confirmation["ppn_rate"])
-        )
-        if not financials_agree or not tax_agrees:
-            disputed.append(str(line.row_number) if isinstance(key, int) else f"item {index}")
-        if not financials_agree:
-            line = line.model_copy(update={
-                "quantities": [cell.model_copy(update={"quantity": None}) for cell in line.quantities],
-                "unit_cost": None,
-            })
-        if not tax_agrees:
-            line = line.model_copy(update={
-                "ppn_amount": None, "ppn_percent": None, "taxable": None, "ppn_unreadable": True,
-            })
+        if other is not None:
+            updates, fields = _compare_row_values(line, other, receiving_report=receiving_report)
+            if fields:
+                label = str(line.row_number) if isinstance(key, int) else f"item {index}"
+                disputed.append(f"{label} ({', '.join(fields)})")
+            if updates:
+                line = line.model_copy(update=updates)
         rows.append(line)
     warnings = list(page.warnings)
     if disputed:
-        warnings.append("The two readings disagree on rows " + ", ".join(disputed) + ". Check their quantity, price, or PPN against this photo.")
+        warnings.append("Conflicting values on rows " + ", ".join(disputed) + ". Check these fields against the photo.")
     return page.model_copy(update={"lines": rows, "warnings": warnings})
 
 
@@ -231,5 +277,6 @@ def assemble_photo_pages(pages: list[PhotoPageExtraction]) -> dict:
         **headers, "document_type": document_type, "lines": lines, "warnings": warnings,
         "line_ppn_read": True, "printed_totals_checked": True, "printed_totals": totals,
         "printed_page_numbers": printed_page_numbers, "receiving_quantity_checked": True,
+        "field_reconciliation_checked": True,
         "suggested_receiving_date": _suggested_receiving_date(headers, document_type, lines),
     }

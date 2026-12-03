@@ -84,7 +84,7 @@ Use page_content ITEM_TABLE when the page contains item rows, or SUPPORTING_PAGE
 such as signatures or terms. Set UNREADABLE when a visible item table cannot be read. A supporting page has no lines.
 """
 
-PAGE_STATE = "receiving_photo_pages_v5"
+PAGE_STATE = "receiving_photo_pages_v6"
 
 
 class PageReadError(RuntimeError):
@@ -173,7 +173,8 @@ def extract_photos(
                         "type": "input_text",
                         "text": (
                             "Independently check the numeric table. Starting at the printed row number, trace "
-                            "the row through quantity, unit, price, and tax. Check the same horizontal band "
+                            "the row through quantity, unit, price, tax and printed amount. Keep the row number and item name. "
+                            "Check the same horizontal band "
                             "even when the table is skewed. " + page_context
                         ),
                     }, photo_input])
