@@ -80,45 +80,90 @@ def review_photo_line(line: PhotoLine, page: int, *, receiving_report: bool = Fa
     }
 
 
+def _printed_dpp_supports_11(row: dict) -> bool:
+    dpp = _decimal(row.get("printed_line_dpp"))
+    amount = _decimal(row.get("ppn_amount"))
+    if dpp is None or dpp <= 0 or amount is None or amount <= 0:
+        return False
+    calculated = dpp * Decimal("0.11")
+    return calculated.quantize(CENT, rounding=ROUND_HALF_UP) == amount or (
+        amount == amount.to_integral_value()
+        and calculated.quantize(Decimal("1"), rounding=ROUND_HALF_UP) == amount
+    )
+
+
+def _corroborated_report_cost(row: dict) -> str | None:
+    quantities = row.get("quantities", [])
+    if len(quantities) != 1:
+        return None
+    quantity = _decimal(quantities[0].get("quantity"))
+    cost = _decimal(row.get("unit_cost"))
+    dpp = _decimal(row.get("printed_line_dpp"))
+    if not quantity or not cost or dpp is None or dpp == quantity * cost:
+        return None
+    # If editing the quantity alone could also reconcile DPP, leave the line to review.
+    alternative_qty = dpp / cost
+    if (alternative_qty.quantize(CENT, rounding=ROUND_HALF_UP) * cost).quantize(CENT, rounding=ROUND_HALF_UP) == dpp:
+        return None
+    candidate = (dpp / quantity).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    if (candidate * quantity).quantize(CENT, rounding=ROUND_HALF_UP) != dpp:
+        return None
+    return _receipt_value(format(candidate, "f"), precision=18, places=4)
+
+
 def apply_document_ppn(extraction: dict) -> dict:
-    if extraction.get("document_ppn_applied"):
+    if extraction.get("document_ppn_reconciled"):
         return extraction
     rows = extraction.get("lines", [])
     printed_rate = _decimal(extraction.get("printed_ppn_percent"))
-    evidence = [
-        rate for row in rows
-        if (rate := _decimal(row.get("ppn_rate"))) is not None and rate > 0
-    ]
     explicit_other_rate = any(
         _decimal(row.get("ppn_percent")) not in (None, Decimal(0), Decimal(11))
         for row in rows
     )
-    if explicit_other_rate or extraction.get("mixed_printed_ppn_rates"):
+    if explicit_other_rate or extraction.get("mixed_printed_ppn_rates") or printed_rate not in (None, Decimal(11)):
         return extraction
-    if printed_rate != 11 and (printed_rate is not None or len(evidence) < 2 or set(evidence) != {Decimal(11)}):
+
+    corroborated = [_printed_dpp_supports_11(row) and row.get("taxable") is not False for row in rows]
+    evidence = [
+        Decimal(11) if supported else rate
+        for row, supported in zip(rows, corroborated)
+        if supported or ((rate := _decimal(row.get("ppn_rate"))) is not None and rate > 0)
+    ]
+    common_rate = printed_rate == 11 or (len(evidence) >= 2 and set(evidence) == {Decimal(11)})
+    if not common_rate and sum(corroborated) < 2:
         return extraction
 
     applied = 0
+    corrected = []
     output = []
-    for row in rows:
+    for row, supported in zip(rows, corroborated):
         amount = _decimal(row.get("ppn_amount"))
         row_rate = _decimal(row.get("ppn_percent"))
         taxable = row.get("taxable")
         if (
-            row.get("ppn_rate") is None and taxable is not False and amount != 0 and row_rate != 0
+            (common_rate or supported) and taxable is not False and amount != 0 and row_rate != 0
             and (taxable is True or (amount is not None and amount > 0) or row_rate == 11)
         ):
-            row = row | {"ppn_rate": "11.00", "ppn_needs_review": False}
-            applied += 1
+            if supported and extraction.get("document_type") == "RECEIVING_REPORT":
+                cost = _corroborated_report_cost(row)
+                if cost is not None:
+                    corrected.append(str(row.get("row_number") or len(output) + 1))
+                    row = row | {"unit_cost": cost}
+            if row.get("ppn_rate") is None or (supported and _decimal(row.get("ppn_rate")) != 11):
+                row = row | {"ppn_rate": "11.00", "ppn_needs_review": False}
+                applied += 1
         output.append(row)
-    if not applied:
+    if not applied and not corrected:
         return extraction
     warnings = list(extraction.get("warnings", []))
-    warnings.append(
-        f"Applied the document's 11% PPN rate to {applied} taxable row(s). "
-        "Compare calculated PPN with the printed amounts and review any differences."
-    )
-    return extraction | {"lines": output, "warnings": warnings, "document_ppn_applied": True}
+    if applied:
+        warnings.append(
+            f"Applied the document's 11% PPN rate to {applied} taxable row(s). "
+            "Compare calculated PPN with the printed amounts and review any differences."
+        )
+    if corrected:
+        warnings.append("Unit price reconciled with printed DPP and PPN on rows " + ", ".join(corrected) + ".")
+    return extraction | {"lines": output, "warnings": warnings, "document_ppn_reconciled": True}
 
 
 def read_printed_totals(pages: list[PhotoExtraction], warnings: list[str]) -> dict[str, str]:
