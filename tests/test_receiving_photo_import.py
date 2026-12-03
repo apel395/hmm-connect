@@ -113,13 +113,13 @@ def test_extraction_preserves_delivery_columns_and_unreadable_cells(monkeypatch)
         "document_date": "2026-02-26",
         "delivery_note_number": "062-INV-BPS-II-2026", "warnings": ["Page 2 item is covered."],
         "lines": [
-            {"page": 1, "description": "Bawang Bombay", "item_code": None, "unit": "Kg",
+            {"page": 1, "description": "Bawang Bombay", "item_code": None, "unit": "Kg", "unit_from_uom_column": True,
              "unit_cost": "15000", "printed_line_dpp": None, "ppn_amount": None, "ppn_percent": None, "taxable": None, "ppn_unreadable": False, "quantities": [
-                 {"delivery_date": "2026-02-26", "quantity": "5"},
-                 {"delivery_date": "2026-03-02", "quantity": "5"},
+                 {"delivery_date": "2026-02-26", "quantity": "5", "column": "QUANTITY"},
+                 {"delivery_date": "2026-03-02", "quantity": "5", "column": "QUANTITY"},
              ]},
-            {"page": 2, "description": None, "item_code": None, "unit": "Kg", "unit_cost": None, "printed_line_dpp": None, "ppn_amount": None, "ppn_percent": None, "taxable": None, "ppn_unreadable": False,
-             "quantities": [{"delivery_date": "2026-03-02", "quantity": None}]},
+            {"page": 2, "description": None, "item_code": None, "unit": "Kg", "unit_from_uom_column": True, "unit_cost": None, "printed_line_dpp": None, "ppn_amount": None, "ppn_percent": None, "taxable": None, "ppn_unreadable": False,
+             "quantities": [{"delivery_date": "2026-03-02", "quantity": None, "column": "QUANTITY"}]},
         ],
     }
 
@@ -334,9 +334,9 @@ def _report_page(rows, *, header_date=None, printed_totals=None, printed_page_nu
         "warnings": [],
         "lines": [
             {"page": 1, "row_number": row, "description": f"Item {row}",
-             "item_code": None, "unit": "PORSI", "unit_cost": "100",
+             "item_code": None, "unit": "PORSI", "unit_from_uom_column": True, "unit_cost": "100",
              "printed_line_dpp": "100", "ppn_amount": "11", "ppn_percent": None, "taxable": True, "ppn_unreadable": False,
-             "quantities": [{"delivery_date": "2026-03-03", "quantity": "1"}]}
+             "quantities": [{"delivery_date": "2026-03-03", "quantity": "1", "column": "RECEIVED"}]}
             for row in rows
         ],
     })
@@ -412,8 +412,8 @@ def test_report_review_flags_missing_rows_and_duplicates():
 ])
 def test_review_uses_line_dpp_and_printed_ppn(taxable, amount, percent, unreadable, rate, needs_review):
     line = PhotoLine(
-        page=1, description="Ice Cream Cup", item_code=None, unit="Cup", unit_cost="8500",
-        quantities=[{"delivery_date": None, "quantity": "40"}],
+        page=1, description="Ice Cream Cup", item_code=None, unit="Cup", unit_from_uom_column=True, unit_cost="8500",
+        quantities=[{"delivery_date": None, "quantity": "40", "column": "QUANTITY"}],
         taxable=taxable, printed_line_dpp=None, ppn_amount=amount, ppn_percent=percent, ppn_unreadable=unreadable,
     )
     review = review_photo_line(line, 1)
@@ -426,6 +426,25 @@ def test_read_seven_pages_calculates_line_ppn():
     assert result["line_ppn_read"] is True
     assert [row["page"] for row in result["lines"]] == list(range(1, 8))
     assert [row["ppn_rate"] for row in result["lines"]] == ["11.00"] * 7
+
+
+@pytest.mark.parametrize("received_qty", ["40", None])
+def test_receiving_report_uses_qty_rr_and_does_not_use_brand_as_uom(received_qty):
+    line = PhotoLine(
+        page=1, description="Ice Cream Walls", item_code=None, unit="WALLS", unit_from_uom_column=False,
+        unit_cost="8500", printed_line_dpp="340000", ppn_amount="37400", ppn_percent=None,
+        taxable=True, ppn_unreadable=False,
+        quantities=[
+            {"delivery_date": None, "quantity": "40", "column": "ORDERED"},
+            {"delivery_date": None, "quantity": received_qty, "column": "RECEIVED"},
+        ],
+    )
+    result = review_photo_line(line, 1, receiving_report=True)
+    assert result["unit"] is None
+    assert result["quantities"] == [{"delivery_date": None, "quantity": received_qty, "column": "RECEIVED"}]
+    assert result["ppn_rate"] == ("11.00" if received_qty else None)
+    ordered_only = line.model_copy(update={"quantities": line.quantities[:1]})
+    assert review_photo_line(ordered_only, 1, receiving_report=True)["quantities"][0]["quantity"] is None
 
 
 def test_invoice_preserves_last_page_totals_and_reports_numbering_errors():
@@ -451,7 +470,7 @@ def test_reread_requeues_legacy_ready_job_and_preserves_photos(photo_import):
     assert job.photos == original_photos
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "QUEUED"
     job.status = "READY"
-    job.extraction = {"line_ppn_read": True, "printed_totals_checked": True}
+    job.extraction = {"line_ppn_read": True, "printed_totals_checked": True, "receiving_quantity_checked": True}
     db.commit()
     assert api.reread_receiving_photo_import(job_id, db, user)["status"] == "READY"
     job.status = "SAVED"

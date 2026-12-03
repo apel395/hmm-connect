@@ -2,7 +2,7 @@ import re
 from collections import Counter
 from decimal import Decimal, ROUND_HALF_UP
 
-from app.schemas.receiving_photo_import import PhotoExtraction, PhotoLine, PhotoPageExtraction
+from app.schemas.receiving_photo_import import PhotoExtraction, PhotoLine, PhotoPageExtraction, PhotoQuantity
 
 
 HEADERS = ("supplier_name", "document_date", "header_delivery_date", "delivery_note_number")
@@ -17,11 +17,25 @@ def _decimal(value: str | None) -> Decimal | None:
     return Decimal(value)
 
 
-def review_photo_line(line: PhotoLine, page: int) -> dict:
+def review_photo_line(line: PhotoLine, page: int, *, receiving_report: bool = False) -> dict:
+    quantities_for_receipt = line.quantities
+    received = [cell for cell in line.quantities if cell.column == "RECEIVED"]
+    if received:
+        quantities_for_receipt = received
+    elif receiving_report:
+        generic = [cell for cell in line.quantities if cell.column == "QUANTITY"]
+        quantities_for_receipt = generic if len(generic) == 1 and len(line.quantities) == 1 else [
+            PhotoQuantity(delivery_date=None, quantity=None, column="RECEIVED")
+        ]
+    if receiving_report and len(received) > 1:
+        dates = {cell.delivery_date for cell in received}
+        if None in dates or len(dates) != len(received):
+            quantities_for_receipt = [PhotoQuantity(delivery_date=None, quantity=None, column="RECEIVED")]
+
     amount = _decimal(line.ppn_amount)
     rate = _decimal(line.ppn_percent)
     cost = _decimal(line.unit_cost)
-    quantities = [_decimal(cell.quantity) for cell in line.quantities]
+    quantities = [_decimal(cell.quantity) for cell in quantities_for_receipt]
     bases = [cost * quantity for quantity in quantities if cost is not None and quantity is not None]
     base = sum(bases, Decimal(0)) if len(bases) == len(quantities) else Decimal(0)
     consistent = (line.ppn_amount is None or amount is not None) and (
@@ -46,6 +60,8 @@ def review_photo_line(line: PhotoLine, page: int) -> dict:
     )
     return line.model_dump() | {
         "page": page,
+        "unit": line.unit if not receiving_report or line.unit_from_uom_column else None,
+        "quantities": [cell.model_dump() for cell in quantities_for_receipt],
         "ppn_rate": format(rate, "f") if rate is not None and not review else None,
         "ppn_needs_review": review,
     }
@@ -74,7 +90,10 @@ def assemble_photo_pages(pages: list[PhotoPageExtraction]) -> dict:
         warnings.extend(f"Page {index}: {warning}" for warning in page.warnings)
         if not page.lines:
             warnings.append(f"No item rows were read from page {index}. Check the source photo.")
-        lines.extend(review_photo_line(line, index) for line in page.lines)
+        lines.extend(
+            review_photo_line(line, index, receiving_report=document_type == "RECEIVING_REPORT")
+            for line in page.lines
+        )
     if not lines:
         raise ValueError("No document lines were extracted")
 
@@ -106,5 +125,5 @@ def assemble_photo_pages(pages: list[PhotoPageExtraction]) -> dict:
     return {
         **headers, "document_type": document_type, "lines": lines, "warnings": warnings,
         "line_ppn_read": True, "printed_totals_checked": True, "printed_totals": totals,
-        "printed_page_numbers": printed_page_numbers,
+        "printed_page_numbers": printed_page_numbers, "receiving_quantity_checked": True,
     }

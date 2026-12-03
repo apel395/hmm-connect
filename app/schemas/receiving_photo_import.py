@@ -34,6 +34,7 @@ class PhotoQuantity(BaseModel):
 
     delivery_date: str | None
     quantity: str | None
+    column: Literal["RECEIVED", "ORDERED", "QUANTITY"]
 
 
 class PhotoLine(BaseModel):
@@ -43,6 +44,7 @@ class PhotoLine(BaseModel):
     description: str | None
     item_code: str | None
     unit: str | None
+    unit_from_uom_column: bool
     unit_cost: str | None
     printed_line_dpp: str | None
     ppn_amount: str | None

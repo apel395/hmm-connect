@@ -29,8 +29,16 @@ purchasing documents. Use UNKNOWN only when the type is unclear.
 Transcribe every visible item row, even with missing fields. Keep repeated source rows separate. Capture item
 description, code, unit, quantity and printed unit cost. Leave missing or unreadable values null. Skip section labels,
 subtotals, document-level tax, charges, banking details and other fields outside historical Receiving item entry. Do not derive unit
-cost from a printed total. Use the received quantity (Qty RR) when available. If a PO shows only ordered quantities,
-transcribe them as suggestions so the reviewer can check the quantity received. Preserve distinct quantity columns.
+cost from a printed total. On tilted tables, trace from each item number across the same printed row to the quantity,
+unit, price, tax and amount. Recheck alignment at a change in tax status or unit. Leave ambiguous cells blank.
+
+Label quantity cells RECEIVED for Qty RR or other received quantity, ORDERED for Qty PO or ordered quantity,
+and QUANTITY for a generic quantity column. If a Receiving Report has Qty PO and Qty RR, transcribe only Qty RR.
+A blank or unreadable Qty RR stays null. Never fill it from Qty PO. For a standalone PO, retain the ordered
+quantity as a suggestion. Preserve separately dated quantity columns when they represent separate deliveries.
+For a Receiving Report, unit is the exact cell in UOM or Unit, and unit_from_uom_column is true only if read
+from that column. Leave it null when blank. Never copy Brand (for example LOKAL or WALLS) into UOM.
+On a Receiving Report, TAX is the row PPN amount. Copy Amount as printed_line_dpp when TAX is separate.
 
 Read PPN for each item. Use the tax-exclusive Unit Price DPP as unit_cost when shown. If the only price is
 explicitly tax-inclusive and the DPP is missing, leave unit_cost null. Read Total PPN for this row as ppn_amount
@@ -76,7 +84,7 @@ such as signatures or terms. Set UNREADABLE when a visible item table cannot be 
 """
 
 ExtractionType = TypeVar("ExtractionType", PhotoExtraction, PhotoPageExtraction)
-PAGE_STATE = "receiving_photo_pages_v3"
+PAGE_STATE = "receiving_photo_pages_v4"
 
 
 class PageReadError(RuntimeError):
@@ -164,9 +172,13 @@ def extract_photos(
         if not extraction.lines:
             raise ValueError("No document lines were extracted")
         return extraction.model_dump() | {
-            "lines": [review_photo_line(line, 1) for line in extraction.lines],
+            "lines": [
+                review_photo_line(line, 1, receiving_report=extraction.document_type == "RECEIVING_REPORT")
+                for line in extraction.lines
+            ],
             "line_ppn_read": True,
             "printed_totals_checked": True,
+            "receiving_quantity_checked": True,
             "printed_totals": read_printed_totals([extraction], []),
             "printed_page_numbers": [extraction.printed_page_number],
         }
