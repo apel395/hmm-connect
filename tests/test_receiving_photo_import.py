@@ -348,3 +348,26 @@ def test_report_review_flags_missing_rows_duplicates_and_tax_mismatch():
     assert any("missing from extraction: 2" in warning for warning in data["warnings"])
     assert any("row amounts do not reconcile" in warning for warning in data["warnings"])
     assert any("row taxes differ" in warning for warning in data["warnings"])
+
+
+def test_worker_identifies_incomplete_provider_output(monkeypatch):
+    class Storage:
+        def open(self, path):
+            return BytesIO(path.encode())
+
+    def responses(url, *, headers, json, timeout):
+        return httpx.Response(
+            status_code=200, request=httpx.Request("POST", url),
+            json={"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}},
+        )
+
+    monkeypatch.setattr(worker, "S3FileStorage", lambda *_: Storage())
+    monkeypatch.setattr(worker.httpx, "post", responses)
+    with pytest.raises(worker.PageReadError) as result:
+        worker.extract_photos([
+            {"path": "header.jpg", "mime_type": "image/jpeg"},
+            {"path": "continuation.jpg", "mime_type": "image/jpeg"},
+        ])
+    message, detail = worker._failure_message(result.value)
+    assert "Page 1 reached the model's output limit" in message
+    assert "status=incomplete reason=max_output_tokens" in detail

@@ -70,8 +70,21 @@ class PageReadError(RuntimeError):
         super().__init__(f"Could not read document page {page}")
 
 
+class IncompletePhotoResponse(RuntimeError):
+    def __init__(self, status: str, reason: str | None):
+        self.status = status
+        self.reason = reason
+        super().__init__("Document extraction did not complete")
+
+
 class JobClaimLost(RuntimeError):
     pass
+
+
+def _safe_code(value: object) -> str | None:
+    if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", value):
+        return value
+    return None
 
 
 def _image_input(storage: S3FileStorage, photo: dict) -> dict:
@@ -100,7 +113,11 @@ def _read_with_openai(content: list[dict], schema: type[ExtractionType], *, page
     response.raise_for_status()
     body = response.json()
     if body.get("status") != "completed":
-        raise ValueError("Document extraction did not complete")
+        incomplete = body.get("incomplete_details") or {}
+        raise IncompletePhotoResponse(
+            _safe_code(body.get("status")) or "unknown",
+            _safe_code(incomplete.get("reason")),
+        )
     output = [
         chunk["text"] for item in body.get("output", [])
         for chunk in item.get("content", []) if chunk.get("type") == "output_text"
@@ -168,13 +185,20 @@ def _failure_message(error: Exception) -> tuple[str, str]:
     cause = error.__cause__ if isinstance(error, PageReadError) and error.__cause__ else error
     label = f"Page {error.page}" if isinstance(error, PageReadError) else "The document"
     detail = f"{label}: {type(cause).__name__}"
+    if isinstance(cause, IncompletePhotoResponse):
+        detail += f" status={cause.status}"
+        if cause.reason:
+            detail += f" reason={cause.reason}"
+        if cause.reason == "max_output_tokens":
+            return f"{label} reached the model's output limit. Try splitting that page into smaller photos.", detail
+        return f"{label} returned an incomplete extraction. Select the same pages and click Read Photos to retry.", detail
     if isinstance(cause, httpx.HTTPStatusError):
         try:
-            code = (cause.response.json().get("error") or {}).get("code")
+            code = _safe_code((cause.response.json().get("error") or {}).get("code"))
         except (ValueError, AttributeError):
             code = None
         detail += f" {cause.response.status_code}"
-        if isinstance(code, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", code):
+        if code:
             detail += f" {code}"
         if code in ("credit_balance_exhausted", "insufficient_quota"):
             return "OpenAI API credits are unavailable. Once credits are available, select the same pages and retry.", detail
@@ -182,8 +206,11 @@ def _failure_message(error: Exception) -> tuple[str, str]:
         return f"{label} timed out. Select the same pages and click Read Photos to retry.", detail
     if isinstance(cause, FileStorageError):
         return f"{label} could not be read from storage. Select the same pages and retry.", detail
-    if isinstance(cause, ValueError) and str(cause) == "No document lines were extracted":
-        return "No item rows were found. Select photos that show the item table.", detail
+    if isinstance(cause, ValueError):
+        if str(cause) == "No document lines were extracted":
+            return "No item rows were found. Select photos that show the item table.", f"{detail} no_document_rows"
+        if str(cause) == "The page item table was unreadable":
+            return f"{label}'s item table was unreadable. Check the photo and try again.", f"{detail} unreadable_item_table"
     return f"{label} could not be extracted. Select the same pages and click Read Photos to retry.", detail
 
 
