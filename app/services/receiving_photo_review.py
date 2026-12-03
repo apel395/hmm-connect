@@ -2,7 +2,7 @@ import re
 from collections import Counter
 from decimal import Decimal, ROUND_HALF_UP
 
-from app.schemas.receiving_photo_import import PhotoLine, PhotoPageExtraction
+from app.schemas.receiving_photo_import import PhotoExtraction, PhotoLine, PhotoPageExtraction
 
 
 HEADERS = ("supplier_name", "document_date", "header_delivery_date", "delivery_note_number")
@@ -51,6 +51,20 @@ def review_photo_line(line: PhotoLine, page: int) -> dict:
     }
 
 
+def read_printed_totals(pages: list[PhotoExtraction], warnings: list[str]) -> dict[str, str]:
+    totals = {}
+    for field, label in (("subtotal", "subtotal"), ("ppn", "PPN"), ("grand_total", "grand total")):
+        amounts = {
+            amount for page in pages if page.printed_totals is not None
+            if (amount := _decimal(getattr(page.printed_totals, field))) is not None
+        }
+        if len(amounts) == 1:
+            totals[field] = format(amounts.pop(), "f")
+        elif amounts:
+            warnings.append(f"The photos show different document {label} values. Review the printed totals.")
+    return totals
+
+
 def assemble_photo_pages(pages: list[PhotoPageExtraction]) -> dict:
     headers = {key: next((getattr(page, key) for page in pages if getattr(page, key)), None) for key in HEADERS}
     document_type = next((page.document_type for page in pages if page.document_type != "UNKNOWN"), "UNKNOWN")
@@ -64,8 +78,8 @@ def assemble_photo_pages(pages: list[PhotoPageExtraction]) -> dict:
     if not lines:
         raise ValueError("No document lines were extracted")
 
-    if document_type == "RECEIVING_REPORT":
-        numbers = [line["row_number"] for line in lines if line["row_number"] is not None and line["row_number"] > 0]
+    numbers = [line["row_number"] for line in lines if line["row_number"] is not None and line["row_number"] > 0]
+    if numbers or document_type == "RECEIVING_REPORT":
         counts = Counter(numbers)
         duplicates = sorted(number for number, count in counts.items() if count > 1)
         if duplicates:
@@ -83,4 +97,14 @@ def assemble_photo_pages(pages: list[PhotoPageExtraction]) -> dict:
             warnings.append("No printed row numbers were captured. Check row completeness against the photos.")
         elif len(numbers) < len(lines):
             warnings.append("Some printed row numbers were unreadable. Check the row sequence against the photos.")
-    return {**headers, "document_type": document_type, "lines": lines, "warnings": warnings, "line_ppn_read": True}
+    printed_page_numbers = [page.printed_page_number for page in pages]
+    printed_pages = Counter(number for number in printed_page_numbers if number is not None and number > 0)
+    duplicates = sorted(number for number, count in printed_pages.items() if count > 1)
+    if duplicates:
+        warnings.append("Repeated printed page numbers: " + ", ".join(map(str, duplicates)) + ". Check for overlapping photos.")
+    totals = read_printed_totals(pages, warnings)
+    return {
+        **headers, "document_type": document_type, "lines": lines, "warnings": warnings,
+        "line_ppn_read": True, "printed_totals_checked": True, "printed_totals": totals,
+        "printed_page_numbers": printed_page_numbers,
+    }

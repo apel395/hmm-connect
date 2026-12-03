@@ -44,6 +44,7 @@ class PhotoLine(BaseModel):
     item_code: str | None
     unit: str | None
     unit_cost: str | None
+    printed_line_dpp: str | None
     ppn_amount: str | None
     ppn_percent: str | None
     taxable: bool | None
@@ -58,6 +59,14 @@ PhotoTaxStatus = Literal["PRINTED", "NOT_SHOWN", "UNREADABLE", "UNKNOWN"]
 PhotoCatalog = Literal["CATERING", "HOTEL"]
 
 
+class PrintedPhotoTotals(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    subtotal: str | None
+    ppn: str | None
+    grand_total: str | None
+
+
 class PhotoExtraction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -66,6 +75,8 @@ class PhotoExtraction(BaseModel):
     document_date: str | None
     header_delivery_date: str | None
     delivery_note_number: str | None
+    printed_page_number: int | None
+    printed_totals: PrintedPhotoTotals | None
     lines: list[PhotoLine]
     warnings: list[str]
 
