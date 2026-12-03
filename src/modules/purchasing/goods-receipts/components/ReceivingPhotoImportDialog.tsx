@@ -54,6 +54,7 @@ type Job = {
   id: string;
   status: "UPLOADING" | "QUEUED" | "PROCESSING" | "READY" | "SAVED" | "FAILED";
   extraction: Extraction | null;
+  review_progress?: ReviewProgress | null;
   error_message: string | null;
   receipt_ids: number[];
   uploaded_pages?: number[];
@@ -81,6 +82,22 @@ type ReviewLine = LineRouting & {
   product?: ProductComboboxOption;
   matchOverride?: boolean;
   expenseAccount?: number | null;
+};
+
+type ReviewProgress = {
+  revision?: string;
+  receivingDate: string;
+  catalog: PurchaseCatalog | "";
+  reference: string;
+  notes: string;
+  supplierSearch: string;
+  supplierChoice?: number | null;
+  unit?: number;
+  location?: number;
+  department?: number;
+  warehouse?: number;
+  currentPhoto: number;
+  lines: ReviewLine[];
 };
 
 const emptyLine: Omit<ReviewLine, "id"> = { page: 0, source: "", printedName: "", unit: "", quantity: "", cost: "", taxRate: "" };
@@ -113,13 +130,20 @@ function PhotoPreview({ file, jobId, page }: { file?: File; jobId?: string; page
   </a> : null;
 }
 
-function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
-  job: Job; files: File[]; onSaved: (job: Job) => void; onSaving: (pending: boolean) => void;
+function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved }: {
+  job: Job;
+  files: File[];
+  onSaved: (job: Job) => void;
+  onSaving: (pending: boolean) => void;
+  onProgressSaved: (job: Job) => void;
 }) {
   const extracted = job.extraction!;
+  const progress = job.review_progress;
+  const [reviewRevision] = useState(progress?.revision);
   const photoPages = job.uploaded_pages ?? files.map((_, index) => index + 1);
   const queryClient = useQueryClient();
   const [receivingDate, setReceivingDate] = useState(() => {
+    if (progress) return progress.receivingDate;
     if (extracted.suggested_receiving_date !== undefined) return extracted.suggested_receiving_date ?? "";
     if (extracted.header_delivery_date) return extracted.header_delivery_date;
     if (extracted.document_type === "PURCHASE_ORDER") return "";
@@ -131,21 +155,21 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
   });
   const { isSuperuser } = useAuthorization();
   const [newItem, setNewItem] = useState<ReviewLine>();
-  const [catalog, setCatalog] = useState<PurchaseCatalog | "">("");
+  const [catalog, setCatalog] = useState<PurchaseCatalog | "">(progress?.catalog ?? "");
   const [reference, setReference] = useState(
-    extracted.delivery_note_number ?? extracted.document_number ?? extracted.purchase_order_number ?? extracted.invoice_number ?? "",
+    progress?.reference ?? extracted.delivery_note_number ?? extracted.document_number ?? extracted.purchase_order_number ?? extracted.invoice_number ?? "",
   );
-  const [notes, setNotes] = useState("");
-  const [supplierSearch, setSupplierSearch] = useState(extracted.supplier_name ?? "");
-  const [supplierChoice, setSupplierChoice] = useState<number | null>();
-  const [unit, setUnit] = useState<number>();
-  const [location, setLocation] = useState<number>();
-  const [department, setDepartment] = useState<number>();
-  const [warehouse, setWarehouse] = useState<number>();
-  const [currentPhoto, setCurrentPhoto] = useState(0);
+  const [notes, setNotes] = useState(progress?.notes ?? "");
+  const [supplierSearch, setSupplierSearch] = useState(progress?.supplierSearch ?? extracted.supplier_name ?? "");
+  const [supplierChoice, setSupplierChoice] = useState<number | null | undefined>(progress?.supplierChoice);
+  const [unit, setUnit] = useState<number | undefined>(progress?.unit);
+  const [location, setLocation] = useState<number | undefined>(progress?.location);
+  const [department, setDepartment] = useState<number | undefined>(progress?.department);
+  const [warehouse, setWarehouse] = useState<number | undefined>(progress?.warehouse);
+  const [currentPhoto, setCurrentPhoto] = useState(progress?.currentPhoto ?? 0);
   const [error, setError] = useState("");
   const [taxReviewOnly, setTaxReviewOnly] = useState(false);
-  const [sourceLines, setLines] = useState<ReviewLine[]>(() => extracted.lines.flatMap((line, index) =>
+  const [sourceLines, setLines] = useState<ReviewLine[]>(() => progress?.lines ?? extracted.lines.flatMap((line, index) =>
     (line.quantities.length ? line.quantities : [{ delivery_date: null, quantity: null }]).map((entry, column) => ({
       id: `${index}-${column}`,
       page: line.page,
@@ -212,13 +236,38 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
     },
   });
 
+  const saveProgress = useMutation({
+    mutationFn: async (snapshot: ReviewProgress) => (await api.put<Job>(`${path}/${job.id}/review`, snapshot)).data,
+    onMutate: () => onSaving(true),
+    onSuccess: onProgressSaved,
+    onSettled: () => onSaving(false),
+    onError: failure => setError(readPurchasingError(failure).message),
+  });
+
   const patch = (id: string, value: Partial<ReviewLine>) =>
     setLines(current => current.map(line => line.id === id ? { ...line, ...value } : line));
 
   function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
-    if (save.isPending) return;
+    if (save.isPending || saveProgress.isPending) return;
+    if (((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.name === "save-review-progress") {
+      saveProgress.mutate({
+        revision: reviewRevision, catalog, receivingDate, reference, notes, supplierSearch,
+        supplierChoice, unit, location, department, warehouse, currentPhoto,
+        lines: sourceLines.map(line => {
+          const product = line.product;
+          return {
+            ...line,
+            product: product && {
+              id: product.id, code: product.code ?? product.product_code, name: product.name ?? product.product_name,
+              uom: product.uom, inventory_treatment: product.inventory_treatment, purchase_account_id: product.purchase_account_id,
+            },
+          };
+        }),
+      });
+      return;
+    }
     if (!catalog) {
       setError("Choose the BUY catalog.");
       return;
@@ -306,7 +355,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
             {extracted.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
           </div>
         )}
-        <fieldset disabled={save.isPending} className="grid gap-3 sm:grid-cols-2">
+        <fieldset disabled={save.isPending || saveProgress.isPending} className="grid gap-3 sm:grid-cols-2">
           <label className="text-xs">Search supplier master
             <input value={supplierSearch} className={PURCHASING_FIELD}
               onChange={event => { setSupplierSearch(event.target.value); setSupplierChoice(undefined); }} />
@@ -351,7 +400,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving }: {
         </fieldset>
         {itemMatches.isLoading && <p role="status" className="text-xs text-slate-600">Checking Item Master…</p>}
         {itemMatches.isError && <Button type="button" variant="outline" onClick={() => void itemMatches.refetch()}>Retry Item Master check</Button>}
-        <fieldset disabled={save.isPending} className="min-w-0">
+        <fieldset disabled={save.isPending || saveProgress.isPending} className="min-w-0">
           {taxReviewCount > 0 && <label className="mb-2 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={taxReviewOnly} onChange={event => setTaxReviewOnly(event.target.checked)} />
             Show rows needing PPN review ({taxReviewCount})
@@ -594,7 +643,9 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
     onError: failure => setError(readPurchasingError(failure).message),
   });
   const reread = useMutation({
-    mutationFn: async (id: string) => (await api.post<Job>(`${path}/${id}/reread`)).data,
+    mutationFn: async ({ id, revision }: { id: string; revision?: string }) => (
+      await api.post<Job>(`${path}/${id}/reread`, undefined, { params: { discard_review_revision: revision } })
+    ).data,
     onSuccess: data => {
       queryClient.setQueryData(["receiving-photo-import", data.id], data);
       queryClient.removeQueries({ queryKey: ["photo-item-matches", data.id] });
@@ -680,7 +731,11 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
             && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}
-          {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={files} onSaving={setSaving} onSaved={saved => {
+          {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={files} onSaving={setSaving} onProgressSaved={saved => {
+            queryClient.setQueryData(["receiving-photo-import", saved.id], saved);
+            void queryClient.invalidateQueries({ queryKey: ["receiving-photo-drafts"] });
+            onClose();
+          }} onSaved={saved => {
             queryClient.setQueryData(["receiving-photo-import", saved.id], saved);
             void queryClient.invalidateQueries({ queryKey: ["goods-receipts"] });
             void queryClient.invalidateQueries({ queryKey: ["receiving-photo-drafts"] });
@@ -700,10 +755,16 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
             <Button disabled={busy} onClick={readPhotos}>Read Photos</Button>}
           {!itemCatalog && job?.status === "READY" && <Button type="button" variant="outline"
             disabled={saving} loading={reread.isPending} onClick={() => {
+              const revision = job.review_progress?.revision;
+              if (revision && !window.confirm("Re-reading replaces the saved review edits. Continue?")) return;
               setError("");
-              reread.mutate(job.id);
+              reread.mutate({ id: job.id, revision });
             }}>Re-read and check totals</Button>}
-          {!itemCatalog && job?.status === "READY" && <Button type="submit" form="receiving-photo-review" disabled={reread.isPending} loading={saving}>Save Receiving Draft</Button>}
+          {!itemCatalog && job?.status === "READY" && <>
+            <Button type="submit" form="receiving-photo-review" disabled={reread.isPending || saving}>Save Receiving Draft</Button>
+            <Button variant="outline" type="submit" form="receiving-photo-review" formNoValidate
+              name="save-review-progress" disabled={reread.isPending || saving}>Save progress &amp; close</Button>
+          </>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
