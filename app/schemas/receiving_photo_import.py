@@ -1,7 +1,8 @@
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.goods_receipt import GoodsReceiptItemCreate
 
@@ -25,9 +26,24 @@ class PhotoLine(BaseModel):
     quantities: list[PhotoQuantity]
 
 
+PhotoDocumentType = Literal["SUPPLIER_INVOICE", "RECEIVING_REPORT"]
+PhotoTaxStatus = Literal["PRINTED", "NOT_SHOWN", "UNREADABLE", "UNKNOWN"]
+PhotoCatalog = Literal["CATERING", "HOTEL"]
+
+
+class PhotoTax(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: PhotoTaxStatus
+    amount: str | None
+    included_in_total: bool | None
+
+
 class PhotoExtraction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    document_type: Literal["SUPPLIER_INVOICE", "RECEIVING_REPORT", "UNKNOWN"]
+    tax: PhotoTax
     supplier_name: str | None
     invoice_number: str | None
     invoice_date: str | None
@@ -49,7 +65,26 @@ class ReviewedDelivery(BaseModel):
     items: list[ReviewedItem] = Field(min_length=1, max_length=350)
 
 
+class ReviewedPhotoTax(BaseModel):
+    status: PhotoTaxStatus
+    amount: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=2)
+    included_in_total: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_evidence(self):
+        if self.status == "PRINTED":
+            if self.amount is None:
+                raise ValueError("Enter the printed tax amount")
+        elif self.amount is not None or self.included_in_total is not None:
+            raise ValueError("A tax amount and inclusion require a printed tax value")
+        return self
+
+
 class SaveReceivingPhotoImport(BaseModel):
+    document_type: PhotoDocumentType | None = None
+    catalog_type: PhotoCatalog | None = None
+    reported_receiving_total: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=2)
+    document_tax: ReviewedPhotoTax | None = None
     supplier_id: int = Field(gt=0)
     business_unit_id: int = Field(gt=0)
     department_id: int = Field(gt=0)

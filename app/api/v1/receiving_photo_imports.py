@@ -20,9 +20,10 @@ from app.models.product import Product
 from app.models.supplier_invoice import SupplierInvoice
 from app.models.receiving_photo_import import ReceivingPhotoImport
 from app.schemas.goods_receipt import GoodsReceiptCreate
-from app.schemas.receiving_photo_import import SaveReceivingPhotoImport
+from app.schemas.receiving_photo_import import PhotoCatalog, SaveReceivingPhotoImport
 from app.services.file_storage import FileStorageError
 from app.services.goods_receipt_service import GoodsReceiptService
+from app.services.receiving_photo_items import match_photo_items
 
 router = APIRouter(prefix="/photo-imports")
 receive_user = require_permission("receiving.create")
@@ -145,6 +146,20 @@ def get_receiving_photo_import(job_id: UUID, db: Session = Depends(get_db), user
     return job_payload(owned_job(db, job_id, user))
 
 
+@router.get("/{job_id}/item-matches")
+def get_photo_item_matches(
+    job_id: UUID,
+    catalog_type: PhotoCatalog,
+    db: Session = Depends(get_db),
+    user=Depends(receive_user),
+):
+    require_photo_import(db, user)
+    job = owned_job(db, job_id, user)
+    if job.status not in ("READY", "SAVED") or not job.extraction:
+        raise HTTPException(409, "Read the photos before checking Item Master")
+    return match_photo_items(db, catalog_type, job.extraction["lines"])
+
+
 @router.post("/{job_id}/drafts")
 def save_receiving_photo_drafts(
     job_id: UUID,
@@ -161,11 +176,22 @@ def save_receiving_photo_drafts(
     dates = {delivery.date for delivery in data.deliveries}
     if len(dates) != len(data.deliveries):
         raise HTTPException(422, "Combine items belonging to the same receiving date")
-    invoice_number = (data.invoice_number or "").strip() or None
+    document_type = data.document_type or (job.extraction or {}).get("document_type")
+    is_report = document_type == "RECEIVING_REPORT"
+    invoice_number = None if is_report else (data.invoice_number or "").strip() or None
+    invoice_date = None if is_report else data.invoice_date
+    invoice_total = None if is_report else data.invoice_total
+    report_total = data.reported_receiving_total
+    if is_report and report_total is None:
+        # Older clients sent the printed report total in the invoice field.
+        report_total = data.invoice_total
     product_ids = {item.product_id for delivery in data.deliveries for item in delivery.items}
-    active_buy_products = set(db.scalars(select(Product.id).where(
+    product_query = select(Product.id).where(
         Product.id.in_(product_ids), Product.is_active.is_(True), Product.item_type == "BUY",
-    )))
+    )
+    if data.catalog_type:
+        product_query = product_query.where(Product.catalog_type == data.catalog_type)
+    active_buy_products = set(db.scalars(product_query))
     if product_ids != active_buy_products:
         raise HTTPException(422, "Choose active BUY items for every receiving line")
     if invoice_number:
@@ -187,13 +213,27 @@ def save_receiving_photo_drafts(
         ).limit(1))
         if existing_import or existing_receipt or existing_invoice:
             raise HTTPException(409, "This supplier invoice already appears in Receiving or AP. Open the existing record before importing it again.")
+    tax = data.document_tax
+    tax_note = None
+    if tax and tax.status == "PRINTED":
+        inclusion = {True: "included in the printed total", False: "separate from the printed total",
+                     None: "inclusion unconfirmed"}[tax.included_in_total]
+        tax_note = f"Printed tax: {tax.amount:.2f} ({inclusion}; confirm in AP)"
+    elif tax:
+        tax_note = {
+            "NOT_SHOWN": "Document tax: not shown",
+            "UNREADABLE": "Document tax: unreadable; confirm in AP",
+            "UNKNOWN": "Document tax: unconfirmed",
+        }[tax.status]
     split = len(dates) > 1
     notes = "\n".join(filter(None, [
         f"Supplier invoice: {invoice_number}" if invoice_number else None,
-        f"Invoice date: {data.invoice_date}" if data.invoice_date else None,
-        f"Printed invoice total: {data.invoice_total}" if data.invoice_total else None,
+        f"Invoice date: {invoice_date}" if invoice_date else None,
+        f"Printed invoice total: {invoice_total}" if invoice_total is not None else None,
+        f"Printed Receiving Report total: {report_total}" if is_report and report_total is not None else None,
+        tax_note,
         f"Supplier PO reference: {data.purchase_order_number}" if data.purchase_order_number else None,
-        "Shared invoice across delivery dates. Consolidate the receipt lines in AP." if split else None,
+        "Shared invoice across delivery dates. Consolidate the receipt lines in AP." if split and invoice_number else None,
     ]))
     receipt_ids = []
     storage = get_document_storage()
@@ -210,18 +250,21 @@ def save_receiving_photo_drafts(
                 received_at=datetime.combine(delivery.date, time(), tzinfo=ZoneInfo("Asia/Jakarta")),
                 external_reference=data.delivery_note_number,
                 supplier_invoice_number=None if split else invoice_number,
-                supplier_invoice_date=None if split else data.invoice_date,
+                supplier_invoice_date=None if split else invoice_date,
                 notes=notes or None,
-                items=delivery.items,
+                items=[
+                    item.model_copy(update={"is_taxable": False, "tax_rate": 0})
+                    for item in delivery.items
+                ] if is_report or tax is not None else delivery.items,
             ),
         )
         if not split:
-            receipt.supplier_document_total = data.invoice_total
+            receipt.supplier_document_total = invoice_total
         receipt_ids.append(receipt.id)
         for photo in job.photos:
             db.add(DocumentAttachment(
                 entity_type="GOODS_RECEIPT", entity_id=receipt.id, attachment_type=ATTACHMENT_TYPE,
-                document_number=invoice_number, document_date=data.invoice_date,
+                document_number=invoice_number, document_date=delivery.date if is_report else invoice_date,
                 original_file_name=photo["name"], stored_file_name=photo["stored_name"],
                 storage_provider=storage.provider_name, storage_path=photo["path"],
                 mime_type=photo["mime_type"], file_size=photo["size"], checksum_sha256=photo["checksum"],
