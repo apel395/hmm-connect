@@ -37,7 +37,6 @@ def client_setup(monkeypatch):
 
     monkeypatch.setitem(app.dependency_overrides, get_db, database)
     monkeypatch.setattr(settings, "AI_ASSISTANT_ENABLED", True)
-    monkeypatch.setattr(settings, "AI_ASSISTANT_USERNAMES", " PILOT ")
     monkeypatch.setattr(settings, "AI_ASSISTANT_OPENAI_API_KEY", SecretStr("test-key"))
 
     def headers(name):
@@ -49,14 +48,15 @@ def client_setup(monkeypatch):
     engine.dispose()
 
 
-def test_assistant_requires_an_active_allowlisted_account(client_setup, monkeypatch):
+def test_assistant_is_available_to_every_active_account(client_setup, monkeypatch):
     client, headers, _ = client_setup
+    monkeypatch.setattr(assistant, "_request_answer", lambda *_: assistant.ChatReply(answer="Buka Receiving."))
     assert client.get("/api/v1/assistant/status").status_code == 401
     assert client.post("/api/v1/assistant/chat", json={"question": "Receiving?"}).status_code == 401
-    assert client.get("/api/v1/assistant/status", headers=headers("other")).json() == {"enabled": False}
+    assert client.get("/api/v1/assistant/status", headers=headers("other")).json() == {"enabled": True}
     assert client.post(
         "/api/v1/assistant/chat", headers=headers("other"), json={"question": "Receiving?"},
-    ).status_code == 403
+    ).status_code == 200
     assert client.get("/api/v1/assistant/status", headers=headers("pilot")).json() == {"enabled": True}
 
     monkeypatch.setattr(settings, "AI_ASSISTANT_ENABLED", False)
@@ -77,7 +77,10 @@ def test_assistant_reserves_quota_and_sends_only_chat_context(client_setup, monk
             "status": "completed",
             "output": [
                 {"type": "reasoning"},
-                {"type": "message", "content": [{"type": "output_text", "text": "Buka menu Receiving."}]},
+                {"type": "message", "content": [{
+                    "type": "output_text",
+                    "text": '{"in_scope": true, "answer": "Buka menu Receiving."}',
+                }]},
             ],
         })
 
@@ -90,6 +93,7 @@ def test_assistant_reserves_quota_and_sends_only_chat_context(client_setup, monk
     assert client.post(chat_url, headers=auth, json=payload).status_code == 429
     assert len(requests) == 1
     assert requests[0]["store"] is False
+    assert requests[0]["text"]["format"]["strict"] is True
     assert requests[0]["input"] == [
         {"role": "user", "content": "Receiving?"},
         {"role": "assistant", "content": "Pilih PO."},
@@ -131,7 +135,40 @@ def test_assistant_reuses_lambda_photo_key(client_setup, monkeypatch, assistant_
         return assistant.ChatReply(answer="Buka Receiving.")
 
     monkeypatch.setattr(assistant, "_request_answer", provider)
-    assert client.get("/api/v1/assistant/status", headers=headers("other")).json() == {"enabled": False}
+    assert client.get("/api/v1/assistant/status", headers=headers("other")).json() == {"enabled": True}
     auth = headers("pilot")
     assert client.get("/api/v1/assistant/status", headers=auth).json() == {"enabled": True}
     assert client.post("/api/v1/assistant/chat", headers=auth, json={"question": "Receiving?"}).status_code == 200
+
+
+@pytest.mark.parametrize(("output", "expected_status", "expected_body"), [
+    (
+        '{"in_scope": false, "answer": "Unrelated material should not appear."}',
+        200,
+        {"answer": assistant.SCOPE_REPLY},
+    ),
+    (
+        'Unstructured text should not appear.',
+        502,
+        {"detail": "Assistant service unavailable"},
+    ),
+])
+def test_assistant_filters_off_topic_or_unstructured_provider_output(
+    client_setup, monkeypatch, output, expected_status, expected_body,
+):
+    client, headers, _ = client_setup
+
+    def provider(url, **kwargs):
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "status": "completed",
+            "output": [
+                {"type": "message", "content": [{"type": "output_text", "text": output}]},
+            ],
+        })
+
+    monkeypatch.setattr(assistant.httpx, "post", provider)
+    response = client.post(
+        "/api/v1/assistant/chat", headers=headers("other"), json={"question": "What is the weather?"},
+    )
+    assert response.status_code == expected_status
+    assert response.json() == expected_body

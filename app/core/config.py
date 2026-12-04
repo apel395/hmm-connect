@@ -55,8 +55,7 @@ class Settings(BaseSettings):
     RECEIVING_PHOTO_OPENAI_API_KEY: str | None = None
     RECEIVING_PHOTO_OPENAI_MODEL: str = "gpt-4.1-mini"
 
-    AI_ASSISTANT_ENABLED: bool = False
-    AI_ASSISTANT_USERNAMES: str = ""
+    AI_ASSISTANT_ENABLED: bool = True
     AI_ASSISTANT_OPENAI_API_KEY: SecretStr | None = None
     AI_ASSISTANT_OPENAI_MODEL: str = "gpt-4.1-mini"
 
@@ -71,10 +70,6 @@ class Settings(BaseSettings):
             for item in self.ALLOWED_DOCUMENT_MIME_TYPES.split(",")
             if item.strip()
         }
-
-    @property
-    def ai_assistant_usernames(self) -> set[str]:
-        return {name.strip().casefold() for name in self.AI_ASSISTANT_USERNAMES.split(",") if name.strip()}
 
     @property
     def demo_usernames(self) -> set[str]:
