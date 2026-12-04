@@ -5,7 +5,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     accounting, accounting_posting_rules, admin_lifecycle, amortizations, ap_aging, ap_movement, ap_reconciliation, ap_reporting, approvals, ar_aging, ar_reporting, ar_imports,
-    audit_trail, auth, balance_sheet, bank_accounts, bank_reconciliations, bank_transfers,
+    assistant, audit_trail, auth, balance_sheet, bank_accounts, bank_reconciliations, bank_transfers,
     cash_flow, chart_of_accounts, customer_payments, dashboard,
     document_attachments, document_drilldown, document_events, exports, financial_reconciliation, fiscal, fiscal_balance_sheet, fiscal_periods,
     fixed_assets_core, general_ledger, goods_receipts, inventory, journal_detail, journals, market_lists,
@@ -19,6 +19,7 @@ api_router = APIRouter()
 
 for router in (
     auth.router,
+    assistant.router,
     approvals.router,
     products.router,
     suppliers.router,
