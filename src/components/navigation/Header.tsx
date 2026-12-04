@@ -7,6 +7,7 @@ import {
 import { Link } from "react-router-dom";
 import useAuthStore from "@/store/auth";
 import FeatureSearch from "./FeatureSearch";
+import AssistantChat from "@/modules/assistant/AssistantChat";
 
 interface Props {
   onMenuClick: () => void;
@@ -41,6 +42,7 @@ export default function Header({
       </div>
 
       <div className="flex items-center gap-1 sm:gap-2">
+        <AssistantChat />
         <FeatureSearch />
         <Link
           to="/notifications"

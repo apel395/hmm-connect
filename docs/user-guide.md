@@ -24,6 +24,12 @@ Jika menu atau lokasi tidak muncul, minta administrator memeriksa permission dan
 
 Mengubah filter tidak membuat tab modul baru. Dokumen dengan ID berbeda dapat dibuka sebagai tab tersendiri.
 
+## Asisten AI
+
+Jika akses sudah diaktifkan, buka **Asisten AI** di header. Tanyakan cara menemukan menu atau menjalankan alur kerja seperti Receiving, Accounts Payable, dan General Ledger. Anda dapat melanjutkan pertanyaan atau memilih **Percakapan baru** untuk mengosongkan chat. Percakapan hilang saat halaman dimuat ulang.
+
+Pesan dikirim ke OpenAI. Tanyakan langkah umum tanpa memasukkan data transaksi, data pribadi, atau kata sandi. Periksa status dokumen dan angka langsung di modul terkait.
+
 ## Memilih unit dan organisasi
 
 Pilih Hotel, Catering, atau Consolidated pada laporan yang menyediakan pilihan unit. Kemudian pilih lokasi atau department yang tersedia. Scope laporan dan export tetap mengikuti akses akun.
