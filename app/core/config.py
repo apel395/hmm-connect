@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -56,8 +56,6 @@ class Settings(BaseSettings):
     RECEIVING_PHOTO_OPENAI_MODEL: str = "gpt-4.1-mini"
 
     AI_ASSISTANT_ENABLED: bool = True
-    AI_ASSISTANT_OPENAI_API_KEY: SecretStr | None = None
-    AI_ASSISTANT_OPENAI_MODEL: str = "gpt-4.1-mini"
 
     JOURNAL_IMPORT_S3_PREFIX: str = "journal-imports"
     JOURNAL_IMPORT_UPLOAD_URL_EXPIRES_SECONDS: int = Field(default=900, ge=60, le=3600)

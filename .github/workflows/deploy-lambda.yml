@@ -155,11 +155,6 @@ jobs:
           APPLIED_ENV="$(aws lambda get-function-configuration --function-name "$FUNCTION" --query Environment.Variables --output json)"
           test "$(jq -r '.AI_ASSISTANT_ENABLED' <<<"$APPLIED_ENV")" = "$ASSISTANT_ENABLED"
           echo "Lambda AI_ASSISTANT_ENABLED=$ASSISTANT_ENABLED"
-          if jq -e '[.AI_ASSISTANT_OPENAI_API_KEY, .RECEIVING_PHOTO_OPENAI_API_KEY] | any(.[]; (. // "") | test("\\S"))' <<<"$APPLIED_ENV" >/dev/null; then
-            echo "Lambda assistant OpenAI key is configured"
-          elif [ "$ASSISTANT_ENABLED" = "true" ]; then
-            echo "::warning::Assistant is enabled but neither supported OpenAI key is configured on Lambda"
-          fi
 
       - name: Verify deployed function
         run: |
