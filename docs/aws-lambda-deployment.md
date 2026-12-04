@@ -103,7 +103,7 @@ stores original photos under `receiving-photo-imports/` inside the document pref
 The API needs document write and cleanup access and the worker needs document read
 access. Review drafts and their Supporting Documents use the existing document access flow.
 
-Configure `RECEIVING_PHOTO_OPENAI_API_KEY` on EC2 only and allow the worker to
+For photo processing, configure `RECEIVING_PHOTO_OPENAI_API_KEY` on EC2 and allow the worker to
 reach `api.openai.com` over HTTPS. The optional `RECEIVING_PHOTO_OPENAI_MODEL`
 defaults to `gpt-4.1-mini`. The worker sends invoice images to the OpenAI
 Responses API with response storage disabled. Restart the existing export worker
@@ -123,12 +123,14 @@ with a system administrator using the standard BUY item form.
 
 ### HMM Connect AI assistant
 
-On the API Lambda, configure `AI_ASSISTANT_OPENAI_API_KEY` with a server-side
-OpenAI project key and set `AI_ASSISTANT_USERNAMES` to the comma-separated
-usernames approved for the rollout. Matching ignores case. Set
-`AI_ASSISTANT_ENABLED=true` once the function can reach `api.openai.com:443`
-from its VPC subnets over HTTPS. `AI_ASSISTANT_OPENAI_MODEL` defaults to
-`gpt-4.1-mini`. The historical receiving photo worker uses separate settings.
+The API Lambda uses `AI_ASSISTANT_OPENAI_API_KEY` when set. If that variable
+is empty, it can use the existing `RECEIVING_PHOTO_OPENAI_API_KEY` on the same
+Lambda. An EC2-only key does not carry over to Lambda.
+
+Set `AI_ASSISTANT_USERNAMES` to the comma-separated usernames approved for
+the rollout. Matching ignores case. Set `AI_ASSISTANT_ENABLED=true` once the
+function can reach `api.openai.com:443` from its VPC subnets over HTTPS.
+`AI_ASSISTANT_OPENAI_MODEL` defaults to `gpt-4.1-mini`.
 
 The assistant sends the question and up to six recent turns with the built-in
 workflow guide to the OpenAI Responses API using `store: false`. HMM Connect
