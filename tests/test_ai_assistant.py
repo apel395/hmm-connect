@@ -114,3 +114,24 @@ def test_provider_error_does_not_expose_its_response(client_setup, monkeypatch):
     )
     assert response.status_code == 502
     assert response.json() == {"detail": "Assistant service unavailable"}
+
+
+@pytest.mark.parametrize(("assistant_key", "expected_key"), [
+    (None, "photo-key"),
+    (SecretStr("  "), "photo-key"),
+    (SecretStr("assistant-key"), "assistant-key"),
+])
+def test_assistant_reuses_lambda_photo_key(client_setup, monkeypatch, assistant_key, expected_key):
+    client, headers, _ = client_setup
+    monkeypatch.setattr(settings, "AI_ASSISTANT_OPENAI_API_KEY", assistant_key)
+    monkeypatch.setattr(settings, "RECEIVING_PHOTO_OPENAI_API_KEY", "photo-key")
+
+    def provider(chat, api_key):
+        assert api_key == expected_key
+        return assistant.ChatReply(answer="Buka Receiving.")
+
+    monkeypatch.setattr(assistant, "_request_answer", provider)
+    assert client.get("/api/v1/assistant/status", headers=headers("other")).json() == {"enabled": False}
+    auth = headers("pilot")
+    assert client.get("/api/v1/assistant/status", headers=auth).json() == {"enabled": True}
+    assert client.post("/api/v1/assistant/chat", headers=auth, json={"question": "Receiving?"}).status_code == 200

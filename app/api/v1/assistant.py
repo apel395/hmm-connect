@@ -82,17 +82,18 @@ class ChatReply(BaseModel):
     answer: Answer
 
 
-def _enabled_for(user: User) -> bool:
-    return bool(
-        settings.AI_ASSISTANT_ENABLED
-        and settings.AI_ASSISTANT_OPENAI_API_KEY
-        and user.username.casefold() in settings.ai_assistant_usernames
-    )
+def _assistant_api_key(user: User) -> str | None:
+    if not settings.AI_ASSISTANT_ENABLED or user.username.casefold() not in settings.ai_assistant_usernames:
+        return None
+
+    assistant_key = settings.AI_ASSISTANT_OPENAI_API_KEY
+    dedicated_key = assistant_key.get_secret_value().strip() if assistant_key else ""
+    return dedicated_key or (settings.RECEIVING_PHOTO_OPENAI_API_KEY or "").strip() or None
 
 
 @router.get("/status", response_model=ChatStatus)
 def assistant_status(user: User = Depends(get_current_user)) -> ChatStatus:
-    return ChatStatus(enabled=_enabled_for(user))
+    return ChatStatus(enabled=_assistant_api_key(user) is not None)
 
 
 def _reserve_request(user_id: int, db: Session) -> None:
@@ -167,8 +168,8 @@ def chat(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ChatReply:
-    api_key = settings.AI_ASSISTANT_OPENAI_API_KEY
-    if not _enabled_for(user) or api_key is None:
+    api_key = _assistant_api_key(user)
+    if api_key is None:
         raise HTTPException(status_code=403, detail="AI assistant is disabled for this account")
     _reserve_request(user.id, db)
-    return _request_answer(payload, api_key.get_secret_value())
+    return _request_answer(payload, api_key)
