@@ -120,3 +120,25 @@ For a release check, use a test user with Receiving create and post permissions
 and a sample invoice with two delivery dates in open periods. Confirm two drafts,
 scope-protected photo access, and idempotent save. Verify Item Master creation
 with a system administrator using the standard BUY item form.
+
+### HMM Connect AI assistant
+
+On the API Lambda, configure `AI_ASSISTANT_OPENAI_API_KEY` with a server-side
+OpenAI project key and set `AI_ASSISTANT_USERNAMES` to the comma-separated
+usernames approved for the rollout. Matching ignores case. Set
+`AI_ASSISTANT_ENABLED=true` once the function can reach `api.openai.com:443`
+from its VPC subnets over HTTPS. `AI_ASSISTANT_OPENAI_MODEL` defaults to
+`gpt-4.1-mini`. The historical receiving photo worker uses separate settings.
+
+The assistant sends the question and up to six recent turns with the built-in
+workflow guide to the OpenAI Responses API using `store: false`. HMM Connect
+records one audit event for each accepted request to enforce the per-account
+limit of 30 requests per rolling hour, spaced at least 12 seconds apart. Audit
+events contain no question or reply text. The assistant accesses no ERP
+transaction records. It uses the existing audit table and requires no migration
+or EC2 worker update.
+
+For a smoke test, use an allowlisted account to ask a Receiving question and then
+a follow-up. Check that another account does not see the header button and that
+the API denies its chat requests. Set `AI_ASSISTANT_ENABLED=false` to disable
+access immediately.
