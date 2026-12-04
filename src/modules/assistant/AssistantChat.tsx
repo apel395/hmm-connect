@@ -180,7 +180,7 @@ function ChatDialog() {
             </button>
           </div>
           <p id="assistant-privacy" className="text-xs text-slate-600">
-            Pesan dikirim ke OpenAI. Hindari data transaksi, data pribadi, dan kata sandi.
+            Tanyakan menu atau langkah kerja. Hindari data transaksi, data pribadi, dan kata sandi.
           </p>
         </form>
       </DialogContent>
