@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import PageHeader from "@/components/common/PageHeader";
 import api from "@/api/client";
 import type { ProductComboboxOption } from "@/components/form/ProductCombobox";
@@ -131,13 +132,14 @@ function PhotoPreview({ file, jobId, page }: { file?: File; jobId?: string; page
   </a> : null;
 }
 
-function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, onDirtyChange }: {
+function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, onDirtyChange, onReviewError }: {
   job: Job;
   files: File[];
   onSaved: (job: Job) => void;
   onSaving: (pending: boolean) => void;
   onProgressSaved: (job: Job) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  onReviewError: (message: string) => void;
 }) {
   const extracted = job.extraction!;
   const progress = job.review_progress;
@@ -169,7 +171,6 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
   const [department, setDepartment] = useState<number | undefined>(progress?.department);
   const [warehouse, setWarehouse] = useState<number | undefined>(progress?.warehouse);
   const [currentPhoto, setCurrentPhoto] = useState(progress?.currentPhoto ?? 0);
-  const [error, setError] = useState("");
   const [taxReviewOnly, setTaxReviewOnly] = useState(false);
   const [sourceLines, setLines] = useState<ReviewLine[]>(() => progress?.lines ?? extracted.lines.flatMap((line, index) =>
     (line.quantities.length ? line.quantities : [{ delivery_date: null, quantity: null }]).map((entry, column) => ({
@@ -234,7 +235,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
     onSettled: () => onSaving(false),
     onError: (failure) => {
       const { message, fields } = readPurchasingError(failure);
-      setError(Object.values(fields)[0] || message);
+      onReviewError(Object.values(fields)[0] || message);
     },
   });
 
@@ -255,7 +256,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
     onMutate: () => onSaving(true),
     onSuccess: onProgressSaved,
     onSettled: () => onSaving(false),
-    onError: failure => setError(readPurchasingError(failure).message),
+    onError: failure => onReviewError(readPurchasingError(failure).message),
   });
 
   const patch = (id: string, value: Partial<ReviewLine>) =>
@@ -263,7 +264,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    setError("");
+    onReviewError("");
     if (save.isPending || saveProgress.isPending) return;
     if (((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.name === "save-review-progress") {
       saveProgress.mutate({
@@ -283,26 +284,45 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
       return;
     }
     if (!catalog) {
-      setError("Choose the BUY catalog.");
+      onReviewError("Choose the BUY catalog.");
       return;
     }
-    if (!supplier || !unit || !location || !department || (needsWarehouse && !warehouse)) {
-      setError("Confirm the supplier, business unit, location, department, and any required warehouse.");
+    const missingHeader = [
+      !supplier && "supplier",
+      !unit && "business unit",
+      !location && "location",
+      !department && "department",
+      needsWarehouse && !warehouse && "warehouse",
+    ].filter(Boolean);
+    if (missingHeader.length) {
+      onReviewError(`Complete these fields before saving: ${missingHeader.join(", ")}.`);
       return;
     }
     if (!receivingDate) {
-      setError("Confirm the receiving date for this document.");
+      onReviewError("Confirm the receiving date for this document.");
       return;
     }
     if (taxReviewCount) {
       setTaxReviewOnly(true);
-      setError("Review the flagged PPN rows. Enter 0 only for a row without PPN.");
+      onReviewError("Review the flagged PPN rows. Enter 0 only for a row without PPN.");
       return;
     }
-    const invalid = lines.findIndex(line => !line.product || !(Number(line.quantity) > 0)
-      || !(Number(line.cost) > 0) || Boolean(destinationError(line)));
-    if (!lines.length || invalid >= 0) {
-      setError(invalid >= 0 ? `Review the item, quantity, cost and destination on row ${invalid + 1}.` : "Add at least one item.");
+    if (!lines.length) {
+      onReviewError("Add at least one item.");
+      return;
+    }
+    const rowErrors = lines.map(line => {
+      if (!line.product) return "Choose an Item Master match.";
+      if (!(Number(line.quantity) > 0)) return "Enter a quantity greater than zero.";
+      if (!(Number(line.cost) > 0)) return "Enter a unit cost greater than zero.";
+      return destinationError(line);
+    });
+    const invalid = rowErrors.findIndex(Boolean);
+    if (invalid >= 0) {
+      const sourceLine = lines[invalid].sourceLine;
+      const source = sourceLine === undefined ? undefined : extracted.lines[sourceLine];
+      const row = source?.row_number ?? invalid + 1;
+      onReviewError(`Row ${row} — ${rowErrors[invalid]}`);
       return;
     }
     save.mutate({
@@ -334,15 +354,17 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
   }
 
   const sourceLineTotals = new Map<number, number>();
-  const reviewedTotal = lines.reduce((sum, line) => {
-    const cents = Math.round(Number(line.quantity) * Number(line.cost) * 100);
+  const lineAmounts = lines.map(line => {
+    const base = Number(line.quantity) * Number(line.cost);
+    const dpp = Math.round(base * 100);
+    const ppn = Math.round(base * Number(line.taxRate));
     if (line.sourceLine !== undefined) {
-      sourceLineTotals.set(line.sourceLine, (sourceLineTotals.get(line.sourceLine) ?? 0) + cents);
+      sourceLineTotals.set(line.sourceLine, (sourceLineTotals.get(line.sourceLine) ?? 0) + dpp);
     }
-    return sum + cents;
-  }, 0) / 100;
-  const reviewedTax = lines.reduce((sum, line) =>
-    sum + Math.round(Number(line.quantity) * Number(line.cost) * Number(line.taxRate)), 0) / 100;
+    return { dpp, ppn };
+  });
+  const reviewedTotal = lineAmounts.reduce((sum, line) => sum + line.dpp, 0) / 100;
+  const reviewedTax = lineAmounts.reduce((sum, line) => sum + line.ppn, 0) / 100;
   const totals = [
     { label: "Subtotal (DPP)", calculated: reviewedTotal, printed: extracted.printed_totals?.subtotal },
     { label: "PPN", calculated: reviewedTax, printed: extracted.printed_totals?.ppn },
@@ -350,7 +372,13 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
   ];
 
   return (
-    <form id="receiving-photo-review" onSubmit={submit} className="grid gap-4 xl:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
+    <form id="receiving-photo-review" onSubmit={submit} onInvalid={event => {
+      const field = event.target;
+      if (field instanceof HTMLInputElement && field === field.form?.querySelector("input:invalid")) {
+        const label = field.getAttribute("aria-label");
+        onReviewError(label ? `${label} — ${field.validationMessage}` : field.validationMessage);
+      }
+    }} className="grid gap-4 xl:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
       <div className="space-y-2 xl:sticky xl:top-0 xl:self-start">
         <div className="flex flex-wrap gap-1" aria-label="Source photos">
           {photoPages.map(page => <Button key={page} type="button" size="sm"
@@ -363,7 +391,6 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
         <PhotoPreview file={files[currentPhoto]} jobId={job.id} page={currentPhoto + 1} />
       </div>
       <div className="min-w-0 space-y-3">
-        {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-800">{error}</p>}
         {extracted.warnings.length > 0 && (
           <div className="space-y-1 rounded bg-amber-50 p-2 text-sm text-amber-900">
             {extracted.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
@@ -420,13 +447,14 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
             Show rows needing PPN review ({taxReviewCount})
           </label>}
           <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full min-w-[880px] table-fixed text-left text-xs">
+            <table className="w-full min-w-[900px] table-fixed text-left text-xs">
               <colgroup>
-                <col className="w-[28%]" />
+                <col className="w-[21%]" />
                 <col />
                 <col className="w-[92px]" />
-                <col className="w-[128px]" />
-                <col className="w-[88px]" />
+                <col className="w-[120px]" />
+                <col className="w-[76px]" />
+                <col className="w-[108px]" />
                 <col className="w-[72px]" />
               </colgroup>
               <thead className="bg-slate-100">
@@ -436,6 +464,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
                   <th scope="col" className="p-2">{extracted.document_type === "RECEIVING_REPORT" ? "Qty RR" : "Qty"}</th>
                   <th scope="col" className="p-2">Unit cost</th>
                   <th scope="col" className="p-2">PPN %</th>
+                  <th scope="col" className="p-2 text-right">Line total (Rp)</th>
                   <th scope="col" className="p-2"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -485,6 +514,11 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
                       {line.taxNeedsReview && !line.taxRate && <p className="text-amber-800">
                         {line.printedTax ? `Check printed PPN Rp ${money.format(Number(line.printedTax))}` : "Check PPN on the photo"}
                       </p>}
+                    </td>
+                    <td className="p-2 text-right font-medium tabular-nums">
+                      {Number(line.quantity) > 0 && Number(line.cost) > 0 && (!line.taxNeedsReview || line.taxRate)
+                        ? money.format((lineAmounts[index].dpp + lineAmounts[index].ppn) / 100)
+                        : "—"}
                     </td>
                     <td className="p-2"><button type="button" className="text-red-700 hover:underline" aria-label={`Remove row ${index + 1}`}
                       onClick={() => setLines(current => current.filter(row => row.id !== line.id))}>Remove</button></td>
@@ -640,6 +674,7 @@ export function ReceivingPhotoImportWorkspace({ onClose, itemCatalog, page }: {
   const setJobId = page?.onJobChange ?? setDialogJobId;
   const [uploadProgress, setUploadProgress] = useState("");
   const [error, setError] = useState("");
+  const [reviewError, setReviewError] = useState("");
   const queryClient = useQueryClient();
   const status = useQuery({
     queryKey: ["receiving-photo-import", jobId],
@@ -701,6 +736,7 @@ export function ReceivingPhotoImportWorkspace({ onClose, itemCatalog, page }: {
     setFiles(next);
     setJobId(undefined);
     setError("");
+    setReviewError("");
   }
 
   function movePage(index: number, offset: number) {
@@ -718,6 +754,7 @@ export function ReceivingPhotoImportWorkspace({ onClose, itemCatalog, page }: {
                 <Button variant="outline" type="button" disabled={upload.isPending} onClick={() => {
                   setFiles([]);
                   setError("");
+                  setReviewError("");
                   setJobId(draft.id);
                 }}>{draft.name ?? "Document photos"} · {new Date(draft.created_at).toLocaleDateString("id-ID")} · {
                   draft.status === "READY" ? "Ready to review" : draft.status === "FAILED" ? "Read failed" : "Reading"
@@ -760,9 +797,10 @@ export function ReceivingPhotoImportWorkspace({ onClose, itemCatalog, page }: {
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
             && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}
-          {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={page && uploadedJobId !== job.id ? [] : files} onDirtyChange={page ? setDirty : undefined} onSaving={setSaving} onProgressSaved={saved => {
+          {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={page && uploadedJobId !== job.id ? [] : files} onDirtyChange={page ? setDirty : undefined} onReviewError={setReviewError} onSaving={setSaving} onProgressSaved={saved => {
             queryClient.setQueryData(["receiving-photo-import", saved.id], saved);
             void queryClient.invalidateQueries({ queryKey: ["receiving-photo-drafts"] });
+            toast.success("Photo review progress saved.");
             onClose();
           }} onSaved={saved => {
             queryClient.setQueryData(["receiving-photo-import", saved.id], saved);
@@ -777,6 +815,11 @@ export function ReceivingPhotoImportWorkspace({ onClose, itemCatalog, page }: {
           </div>}
   </>;
   const actions = <>
+          {job?.status === "READY" && reviewError && (
+            <p role="alert" className="w-full rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+              {reviewError}
+            </p>
+          )}
           {!page && <Button variant="outline" disabled={saving || upload.isPending} onClick={onClose}>Close</Button>}
           {job?.status === "FAILED" && !files.length && <Button loading={retry.isPending}
             onClick={() => { setError(""); retry.mutate(job.id); }}>Retry saved photos</Button>}
@@ -787,6 +830,7 @@ export function ReceivingPhotoImportWorkspace({ onClose, itemCatalog, page }: {
               const revision = job.review_progress?.revision;
               if ((revision || dirty) && !window.confirm("Re-reading replaces your review edits. Continue?")) return;
               setError("");
+              setReviewError("");
               reread.mutate({ id: job.id, revision });
             }}>Re-read and check totals</Button>}
           {!itemCatalog && job?.status === "READY" && <>
