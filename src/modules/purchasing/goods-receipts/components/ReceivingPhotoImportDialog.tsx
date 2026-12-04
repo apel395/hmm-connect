@@ -420,7 +420,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
             options={options(warehouses.filter(row => row.is_active && Number(row.location_id) === location))}
             onChange={setWarehouse} disabled={!location} />}
           <label className="text-xs">BUY catalog
-            <select className={PURCHASING_FIELD} value={catalog} required
+            <select className={PURCHASING_FIELD} value={catalog}
               onChange={event => changeCatalog(event.target.value as PurchaseCatalog | "")}>
               <option value="">Choose a catalog</option>
               <option value="HOTEL">Hotel Buy Items</option>
@@ -428,7 +428,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
             </select>
           </label>
           <label className="text-xs">Receipt Date
-            <input type="date" min="2026-01-01" className={PURCHASING_FIELD} value={receivingDate} required
+            <input aria-label="Receipt Date" type="date" min="2026-01-01" className={PURCHASING_FIELD} value={receivingDate}
               onChange={event => setReceivingDate(event.target.value)} />
           </label>
           <label className="text-xs">Delivery Note / Reference
