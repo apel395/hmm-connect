@@ -127,10 +127,11 @@ The API Lambda uses `AI_ASSISTANT_OPENAI_API_KEY` when set. If that variable
 is empty, it can use the existing `RECEIVING_PHOTO_OPENAI_API_KEY` on the same
 Lambda. An EC2-only key does not carry over to Lambda.
 
-Set `AI_ASSISTANT_USERNAMES` to the comma-separated usernames approved for
-the rollout. Matching ignores case. Set `AI_ASSISTANT_ENABLED=true` once the
-function can reach `api.openai.com:443` from its VPC subnets over HTTPS.
-`AI_ASSISTANT_OPENAI_MODEL` defaults to `gpt-4.1-mini`.
+With a configured key, the assistant is available to every signed-in
+account by default. A legacy `AI_ASSISTANT_USERNAMES` value can be removed.
+The function needs outbound HTTPS to `api.openai.com:443` from its VPC
+subnets. `AI_ASSISTANT_OPENAI_MODEL` defaults to `gpt-4.1-mini` and must
+support Structured Outputs.
 
 The assistant sends the question and up to six recent turns with the built-in
 workflow guide to the OpenAI Responses API using `store: false`. HMM Connect
@@ -140,7 +141,7 @@ events contain no question or reply text. The assistant accesses no ERP
 transaction records. It uses the existing audit table and requires no migration
 or EC2 worker update.
 
-For a smoke test, use an allowlisted account to ask a Receiving question and then
-a follow-up. Check that another account does not see the header button and that
-the API denies its chat requests. Set `AI_ASSISTANT_ENABLED=false` to disable
-access immediately.
+For a smoke test, sign in as a regular user, ask how to use Receiving, and
+ask a follow-up. Ask an unrelated question and verify that the assistant
+redirects to HMM Connect guidance. Set `AI_ASSISTANT_ENABLED=false` to
+disable access for all accounts.
