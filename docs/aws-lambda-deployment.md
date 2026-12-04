@@ -123,28 +123,13 @@ with a system administrator using the standard BUY item form.
 
 ### HMM Connect AI assistant
 
-The API Lambda uses `AI_ASSISTANT_OPENAI_API_KEY` when set. If that variable
-is empty, it can use the existing `RECEIVING_PHOTO_OPENAI_API_KEY` on the same
-Lambda. An EC2-only key does not carry over to Lambda.
+Asisten AI matches questions to built-in HMM Connect help topics. It is
+available to signed-in accounts by default, and the API answers without
+an external service or a live ERP data lookup. Receiving Photo Upload
+uses its existing separate OpenAI configuration.
 
-With a configured key, the assistant is available to every signed-in
-account by default. A legacy `AI_ASSISTANT_USERNAMES` value can be removed.
-The function needs outbound HTTPS to `api.openai.com:443` from its VPC
-subnets. `AI_ASSISTANT_OPENAI_MODEL` defaults to `gpt-4.1-mini` and must
-support Structured Outputs.
-
-The assistant sends the question and up to six recent turns with the built-in
-workflow guide to the OpenAI Responses API using `store: false`. HMM Connect
-records one audit event for each accepted request to enforce the per-account
-limit of 30 requests per rolling hour, spaced at least 12 seconds apart. Audit
-events contain no question or reply text. The assistant accesses no ERP
-transaction records. It uses the existing audit table and requires no migration
-or EC2 worker update.
-
-For a smoke test, sign in as a regular user, ask how to use Receiving, and
-ask a follow-up. Ask an unrelated question and verify that the assistant
-redirects to HMM Connect guidance. The backend deploy workflow syncs
-`AI_ASSISTANT_ENABLED` from the GitHub `production` environment variable,
-defaulting to `true`. Set that variable to `false` and run the deployment
-to disable access for all accounts. The deploy logs confirm whether a
-supported key is configured on Lambda without printing its value.
+For a smoke test, sign in as a regular user and ask how to use Receiving.
+Ask an unrelated question and check that the assistant offers HMM Connect
+topics. The backend deployment syncs `AI_ASSISTANT_ENABLED` from the
+GitHub `production` environment variable, defaulting to `true`. Set it
+to `false` and run the deployment to disable access.
