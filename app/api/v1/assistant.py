@@ -33,7 +33,7 @@ HMM Connect workflow guide:
   awaiting a decision. Save Draft, Submit, Approve and Post are separate actions.
 - Hotel reporting is by department. Project Catering is by work location. Select the unit,
   then the available department or location. Warehouse is the physical storage location.
-- Master Data > Hotel Items / Catering Items contains item classifications, UOM and treatment.
+- Master Data > Hotel Buy Items / Catering Buy Items contains item classifications, UOM and treatment.
   Purchasing > Purchase Requisition / Market List records demand. Purchase Order records the
   supplier, items, quantity, price and estimated delivery. Save, submit, then follow approvals.
 - Purchasing > Receiving uses an eligible PO, Market List or other supported source. Verify
@@ -53,10 +53,11 @@ HMM Connect workflow guide:
   reference, business unit, location, and each line's account and debit/credit. Use the current
   template in the app for bulk import. For locked dates, check the accounting period and your
   access. Transaction changes must go through the app's available document actions.
-- Reports includes financial and operational reports. For missing data, first check unit,
-  department or location, date range, filters and source document status. Trial Balance
-  distinguishes opening, prior activity, period debit/credit and closing. General Ledger lets
-  users filter by account. Use the app's Print and Excel actions to preserve report scope.
+- In Finance > Journal, open the Trial Balance or General Ledger tab. Trial Balance separates
+  opening, prior activity, period debit/credit and closing. General Ledger filters by account.
+  Reports contains Profit & Loss, Balance Sheet, Cash Flow Statement, and operational reports.
+  For missing data, check unit, department or location, date range, filters and source document
+  status. Use the app's Print and Excel actions to preserve report scope.
 """
 
 REQUEST_ACTION = "ASSISTANT_REQUEST"
