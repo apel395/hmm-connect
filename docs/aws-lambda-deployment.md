@@ -143,5 +143,8 @@ or EC2 worker update.
 
 For a smoke test, sign in as a regular user, ask how to use Receiving, and
 ask a follow-up. Ask an unrelated question and verify that the assistant
-redirects to HMM Connect guidance. Set `AI_ASSISTANT_ENABLED=false` to
-disable access for all accounts.
+redirects to HMM Connect guidance. The backend deploy workflow syncs
+`AI_ASSISTANT_ENABLED` from the GitHub `production` environment variable,
+defaulting to `true`. Set that variable to `false` and run the deployment
+to disable access for all accounts. The deploy logs confirm whether a
+supported key is configured on Lambda without printing its value.
