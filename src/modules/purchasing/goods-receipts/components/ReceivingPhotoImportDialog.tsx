@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import PageHeader from "@/components/common/PageHeader";
 import api from "@/api/client";
 import type { ProductComboboxOption } from "@/components/form/ProductCombobox";
 import SearchableSelect from "@/components/form/SearchableSelect";
@@ -130,12 +131,13 @@ function PhotoPreview({ file, jobId, page }: { file?: File; jobId?: string; page
   </a> : null;
 }
 
-function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved }: {
+function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, onDirtyChange }: {
   job: Job;
   files: File[];
   onSaved: (job: Job) => void;
   onSaving: (pending: boolean) => void;
   onProgressSaved: (job: Job) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const extracted = job.extraction!;
   const progress = job.review_progress;
@@ -236,6 +238,18 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved }
     },
   });
 
+  const reviewValues = {
+    catalog, receivingDate, reference, notes, supplierSearch, supplierChoice,
+    unit, location, department, warehouse, lines: sourceLines,
+  };
+  const [initialReview] = useState(() => JSON.stringify(reviewValues));
+  const dirty = Boolean(onDirtyChange) && initialReview !== JSON.stringify(reviewValues);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
   const saveProgress = useMutation({
     mutationFn: async (snapshot: ReviewProgress) => (await api.put<Job>(`${path}/${job.id}/review`, snapshot)).data,
     onMutate: () => onSaving(true),
@@ -253,8 +267,8 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved }
     if (save.isPending || saveProgress.isPending) return;
     if (((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.name === "save-review-progress") {
       saveProgress.mutate({
-        revision: reviewRevision, catalog, receivingDate, reference, notes, supplierSearch,
-        supplierChoice, unit, location, department, warehouse, currentPhoto,
+        ...reviewValues,
+        revision: reviewRevision, currentPhoto,
         lines: sourceLines.map(line => {
           const product = line.product;
           return {
@@ -611,8 +625,19 @@ async function uploadDocumentPhotos(files: File[], onProgress: (message: string)
 }
 
 export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { onClose: () => void; itemCatalog?: PurchaseCatalog }) {
+  return <ReceivingPhotoImportWorkspace onClose={onClose} itemCatalog={itemCatalog} />;
+}
+
+export function ReceivingPhotoImportWorkspace({ onClose, itemCatalog, page }: {
+  onClose: () => void;
+  itemCatalog?: PurchaseCatalog;
+  page?: { jobId?: string; onJobChange: (id?: string) => void; onDirtyChange: (dirty: boolean) => void; onBack: () => void };
+}) {
   const [files, setFiles] = useState<File[]>([]);
-  const [jobId, setJobId] = useState<string>();
+  const [dialogJobId, setDialogJobId] = useState<string>();
+  const [uploadedJobId, setUploadedJobId] = useState<string>();
+  const jobId = page ? page.jobId : dialogJobId;
+  const setJobId = page?.onJobChange ?? setDialogJobId;
   const [uploadProgress, setUploadProgress] = useState("");
   const [error, setError] = useState("");
   const queryClient = useQueryClient();
@@ -637,6 +662,7 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
     mutationFn: () => uploadDocumentPhotos(files, setUploadProgress),
     onSuccess: data => {
       queryClient.setQueryData(["receiving-photo-import", data.id], data);
+      setUploadedJobId(data.id);
       setJobId(data.id);
       void queryClient.invalidateQueries({ queryKey: ["receiving-photo-drafts"] });
     },
@@ -654,6 +680,11 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
   });
   const busy = upload.isPending || reread.isPending || retry.isPending || job?.status === "QUEUED" || job?.status === "PROCESSING";
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const onDirtyChange = page?.onDirtyChange;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   function readPhotos() {
     if (!files.length || files.length > maxDocumentPages || files.some(file => !file.size || file.size > maxPageBytes)
@@ -678,11 +709,8 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
     changeFiles(next);
   }
 
-  return (
-    <Dialog open onOpenChange={value => { if (!value && !saving && !upload.isPending) onClose(); }}>
-      <DialogContent className="max-w-[1450px]">
-        <DialogHeader><DialogTitle>{itemCatalog ? "Add Item Master from Photos" : "Upload Historical Receiving Photos"}</DialogTitle></DialogHeader>
-        <DialogBody className="space-y-4">
+  const title = itemCatalog ? "Add Item Master from Photos" : "Upload Historical Receiving Photos";
+  const content = <>
           {!itemCatalog && !jobId && drafts.data && drafts.data.length > 0 && <div>
             <h3 className="mb-2 text-sm font-semibold">Recent photo drafts</h3>
             <ul className="space-y-1">
@@ -701,7 +729,8 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
             onClick={() => void drafts.refetch()}>Retry loading photo drafts</Button>}
           {!itemCatalog && jobId && !upload.isPending && <Button type="button" variant="outline" disabled={saving || reread.isPending}
             onClick={() => changeFiles([])}>Back to photo drafts</Button>}
-          {(!job || job.status === "FAILED" || busy) && <>
+          {jobId && status.isLoading && <p role="status">Loading photo draft…</p>}
+          {(!jobId || job?.status === "FAILED" || busy) && <>
             <label className="block text-sm">Add JPEG or PNG pages of one purchasing document, such as a receipt, purchase order, or Receiving Report. Up to 12 pages, 4 MB per page and 24 MB total.
               <input type="file" accept="image/jpeg,image/png" multiple disabled={busy} className="mt-1 block max-w-full"
                 onChange={event => {
@@ -727,11 +756,11 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           {(error || job?.error_message) && <p role="alert" className="text-sm text-red-800">{error || job?.error_message}</p>}
           {busy && <p role="status" className="text-sm">{upload.isPending ? uploadProgress : job?.status === "QUEUED" ? "Waiting for the extraction worker…" : "Reading document photos…"}</p>}
           {!itemCatalog && (job?.status === "QUEUED" || job?.status === "PROCESSING") &&
-            <p className="text-sm text-slate-600">You can close this window and reopen the result from Recent photo drafts.</p>}
+            <p className="text-sm text-slate-600">You can leave this page while the photos are being read. Reopen the result from Recent photo drafts.</p>}
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
             && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}
-          {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={files} onSaving={setSaving} onProgressSaved={saved => {
+          {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={page && uploadedJobId !== job.id ? [] : files} onDirtyChange={page ? setDirty : undefined} onSaving={setSaving} onProgressSaved={saved => {
             queryClient.setQueryData(["receiving-photo-import", saved.id], saved);
             void queryClient.invalidateQueries({ queryKey: ["receiving-photo-drafts"] });
             onClose();
@@ -743,12 +772,12 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           {!itemCatalog && job?.status === "SAVED" && <div role="status" className="space-y-2">
             <p>{job.receipt_ids.length} Receiving draft{job.receipt_ids.length === 1 ? "" : "s"} saved.</p>
             <ul className="space-y-1">{job.receipt_ids.map(id => <li key={id}>
-              <Link className="text-blue-700 underline" to={`/receiving/${id}`} onClick={onClose}>Open Receiving draft #{id}</Link>
+              <Link className="text-blue-700 underline" to={`/receiving/${id}`} onClick={page ? undefined : onClose}>Open Receiving draft #{id}</Link>
             </li>)}</ul>
           </div>}
-        </DialogBody>
-        <DialogFooter>
-          <Button variant="outline" disabled={saving || upload.isPending} onClick={onClose}>Close</Button>
+  </>;
+  const actions = <>
+          {!page && <Button variant="outline" disabled={saving || upload.isPending} onClick={onClose}>Close</Button>}
           {job?.status === "FAILED" && !files.length && <Button loading={retry.isPending}
             onClick={() => { setError(""); retry.mutate(job.id); }}>Retry saved photos</Button>}
           {(!job || job.status === "FAILED" || busy) && files.length > 0 &&
@@ -756,7 +785,7 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
           {!itemCatalog && job?.status === "READY" && <Button type="button" variant="outline"
             disabled={saving} loading={reread.isPending} onClick={() => {
               const revision = job.review_progress?.revision;
-              if (revision && !window.confirm("Re-reading replaces the saved review edits. Continue?")) return;
+              if ((revision || dirty) && !window.confirm("Re-reading replaces your review edits. Continue?")) return;
               setError("");
               reread.mutate({ id: job.id, revision });
             }}>Re-read and check totals</Button>}
@@ -765,7 +794,26 @@ export default function ReceivingPhotoImportDialog({ onClose, itemCatalog }: { o
             <Button variant="outline" type="submit" form="receiving-photo-review" formNoValidate
               name="save-review-progress" disabled={reread.isPending || saving}>Save progress &amp; close</Button>
           </>}
-        </DialogFooter>
+  </>;
+
+  if (page) return (
+    <section className="space-y-4">
+      <PageHeader title={title} actions={
+        <Button type="button" variant="outline" onClick={page.onBack}>Back to Receiving</Button>
+      } />
+      <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-3 sm:p-4">{content}</div>
+      <div className="sticky bottom-0 z-20 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-white px-3 py-2">
+        {actions}
+      </div>
+    </section>
+  );
+
+  return (
+    <Dialog open onOpenChange={value => { if (!value && !saving && !upload.isPending) onClose(); }}>
+      <DialogContent className="max-w-[1450px]">
+        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+        <DialogBody className="space-y-4">{content}</DialogBody>
+        <DialogFooter>{actions}</DialogFooter>
       </DialogContent>
     </Dialog>
   );

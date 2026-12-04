@@ -8,6 +8,7 @@ const exactTitles: Record<string, string> = {
   "/market-lists": "Market List",
   "/purchase-orders": "Purchase Orders",
   "/receiving": "Receiving",
+  "/receiving/photo-import": "Receiving Photo Import",
   "/purchasing-documents": "Purchasing Documents",
   "/inventory": "Inventory",
   "/inventory/movements": "Stock Movement",

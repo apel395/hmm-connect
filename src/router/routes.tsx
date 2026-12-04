@@ -20,6 +20,7 @@ import MarketListDetailPage from "@/modules/purchasing/market-list/MarketListDet
 import PurchaseOrderListPage from "@/modules/purchasing/purchase-order/pages/PurchaseOrderListPage";
 import PurchaseOrderDetailPage from "@/modules/purchasing/purchase-order/pages/PurchaseOrderDetailPage";
 import ReceivingPage from "@/modules/purchasing/goods-receipts/pages/ReceivingPage";
+import ReceivingPhotoImportPage from "@/modules/purchasing/goods-receipts/pages/ReceivingPhotoImportPage";
 import ReceivingDetailPage from "@/modules/purchasing/goods-receipts/pages/ReceivingDetailPage";
 import PurchasingDocumentsPage from "@/modules/purchasing-documents/PurchasingDocumentsPage";
 import PrintDocumentPage from "@/modules/purchasing/print/PrintDocumentPage";
@@ -174,6 +175,7 @@ const router = createBrowserRouter([
       { path: "purchase-orders/:id", element: <PurchaseOrderDetailPage /> },
       { path: "purchasing-documents", element: <PurchasingDocumentsPage /> },
       { path: "receiving", element: <ReceivingPage /> },
+      { path: "receiving/photo-import", element: <ReceivingPhotoImportPage /> },
       { path: "receiving/:id", element: <ReceivingDetailPage /> },
       { path: "purchase-requisitions/:id/print", element: <PrintDocumentPage kind="purchase-requisitions" /> },
       { path: "market-lists/:id/print", element: <PrintDocumentPage kind="market-lists" /> },
