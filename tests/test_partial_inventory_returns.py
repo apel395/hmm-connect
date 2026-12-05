@@ -181,6 +181,29 @@ def test_period_report_returns_replacements_and_full_filtered_totals(setup_retur
     assert final['items'][0]['closing_quantity'] == 10
 
 
+def test_period_report_coa_filters_items_pagination_and_totals(setup_return):
+    db, receipt, accounts, user, _, today = setup_return
+    first_product, second_product = [item.product for item in receipt.items]
+    first_product.inventory_account_id = accounts[0].id
+    second_product.inventory_account_id = accounts[1].id
+    db.commit()
+
+    args = dict(date_from=today, date_to=today, warehouse_id=receipt.warehouse_id,
+                page=1, page_size=1, db=db, user=user)
+    assert period_report(**args)["total_items"] == 2
+    for product, account in zip((first_product, second_product), accounts[:2]):
+        report = period_report(**args, account_id=account.id)
+        assert report["total_items"] == report["total_pages"] == 1
+        assert report["items"][0]["product_id"] == product.id
+        assert report["items"][0]["inventory_account_code"] == account.account_number
+        assert report["summary"]["closing_value"] == Decimal("123.4560")
+        assert [row["account_id"] for row in report["totals_by_account"]] == [account.id]
+
+    empty = period_report(**args, account_id=accounts[2].id)
+    assert empty["items"] == []
+    assert empty["summary"]["closing_value"] == 0
+
+
 def test_split_replacements_allocate_original_currency_value_without_gain_loss(setup_return):
     db, source, accounts, user, _, today = setup_return
     row = new_return(setup_return)
