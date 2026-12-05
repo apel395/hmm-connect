@@ -75,7 +75,7 @@ export default function InventoryReportsPage() {
 
   const warehouseNames = useQuery({
     queryKey: ["inventory-report-warehouses"],
-    queryFn: async () => (await warehouseApi.list()).data,
+    queryFn: async (): Promise<{ id: number; code: string }[]> => (await warehouseApi.list()).data,
     enabled: section === "by-warehouse",
   });
   const warehouseCodes = new Map((warehouseNames.data ?? []).map((warehouse) => [warehouse.id, warehouse.code]));
