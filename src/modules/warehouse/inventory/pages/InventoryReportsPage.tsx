@@ -1,5 +1,4 @@
 import DataWorkspace from "@/components/workspace/DataWorkspace";
-import { listLocations } from "@/modules/admin/organization/api";
 import ReportUnitButtons from "@/components/reports/ReportUnitButtons";
 import InventoryPrintButton from "@/components/print/InventoryPrintButton";
 import { inventoryPeriodValuationReport, lowStockReport, warehouseMovementReport } from "@/modules/warehouse/inventory/print/reports";
@@ -10,7 +9,10 @@ import api from "@/api/client";
 import PageHeader from "@/components/common/PageHeader";
 import Card from "@/components/ui/Card";
 import Loading from "@/components/ui/Loading";
-import Badge from "@/components/ui/Badge";
+import Pagination from "@/components/datatable/Pagination";
+import Empty from "@/components/ui/Empty";
+import Button from "@/components/ui/Button";
+import { warehouseErrorMessage } from "@/modules/warehouse/errors";
 import { inventoryApi } from "../api";
 import { warehouseApi } from "@/modules/master/warehouses/api/warehouseApi";
 import { collectReportPages } from "@/utils/inventoryPrint";
@@ -29,22 +31,18 @@ type PeriodRow = Record<string, any> & {
   closing_value?: number | string;
 };
 
-const input = "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm";
+const LOW_STOCK_PAGE_SIZE = 100;
+const input = "h-8 w-full rounded-md border border-slate-300 bg-white px-3 text-sm";
 
 export default function InventoryReportsPage() {
   const [unit,setUnit]=useState("");
   const [section, setSection] = useState<Section>("valuation");
   const [from,setFrom]=useState(()=>todayLocal().slice(0,8)+'01');
   const [to,setTo]=useState(todayLocal);
-
-  const warehousesQuery = useQuery({
-    queryKey: ["inventory-report-warehouses"],
-    queryFn: async () => (await warehouseApi.list()).data,
-  });
-  const availableLocations = useQuery({queryKey:["inventory-report-locations",unit],queryFn:()=>listLocations({business_unit_id:Number(unit)||undefined,is_active:true})});
-  const warehouses: any[] = (warehousesQuery.data ?? []).filter((w:any)=>!unit||(availableLocations.data??[]).some(loc=>loc.id===w.location_id));
+  const [lowStockPage, setLowStockPage] = useState(1);
 
   const valid = !!from && !!to && from <= to;
+  const lowStockScope = { as_of: to || undefined, business_unit_id: Number(unit) || undefined };
   const periodParams = { date_from: from, date_to: to, business_unit_id: Number(unit)||undefined };
   const periodQuery = useQuery({
     queryKey: ["inventory-report-period", periodParams],
@@ -61,33 +59,37 @@ export default function InventoryReportsPage() {
   const valuationGroups = groupInventoryRowsByAccount(valuationItems);
   const overall = useQuery({
     queryKey: ["inventory-report-overall",unit,to],
-    queryFn: async () => (await inventoryApi.list({ page: 1, page_size: 100, as_of: to || undefined, business_unit_id:Number(unit)||undefined })).data,
+    queryFn: async () => (await inventoryApi.list({ ...lowStockScope, page: 1, page_size: 1 })).data,
     enabled: section === "low-stock",
   });
   const overallData: any = overall.data ?? {};
   const overallSummary = overallData.summary ?? {};
 
   const lowStock = useQuery({
-    queryKey: ["inventory-report-low-stock",unit,to],
-    queryFn: async () => (await inventoryApi.list({ page: 1, page_size: 100, as_of: to || undefined, business_unit_id:Number(unit)||undefined, health: "LOW_STOCK" })).data,
+    queryKey: ["inventory-report-low-stock", lowStockScope, lowStockPage],
+    queryFn: async () => (await inventoryApi.list({ ...lowStockScope, page: lowStockPage, page_size: LOW_STOCK_PAGE_SIZE, health: "LOW_STOCK" })).data,
     enabled: section === "low-stock",
   });
   const lowStockData: any = lowStock.data ?? {};
   const lowStockItems: any[] = lowStockData.items ?? [];
 
+  const warehouseNames = useQuery({
+    queryKey: ["inventory-report-warehouses"],
+    queryFn: async () => (await warehouseApi.list()).data,
+    enabled: section === "by-warehouse",
+  });
+  const warehouseCodes = new Map((warehouseNames.data ?? []).map((warehouse) => [warehouse.id, warehouse.code]));
+
   const byWarehouse = useQuery({
-    queryKey: ["inventory-report-by-warehouse-period", warehouses.map(w=>w.id).join(","), periodParams],
+    queryKey: ["inventory-report-by-warehouse-period", periodParams],
     queryFn: async () => {
       const data = await collectReportPages<PeriodRow>(async (page) => (await api.get('/inventory/period-report', { params: { ...periodParams, page, page_size: 100 } })).data);
-      const warehouseById = new Map(warehouses.map((w:any) => [Number(w.id), w]));
       const groupedWarehouses = new Map<number, any>();
       for (const row of data.items) {
         const id = Number(row.warehouse_id);
-        const warehouse = warehouseById.get(id);
         const current = groupedWarehouses.get(id) ?? {
           id,
-          code: warehouse?.code ?? "",
-          name: warehouse?.name ?? row.warehouse,
+          name: row.warehouse,
           opening_value: 0,
           in_value: 0,
           out_value: 0,
@@ -106,7 +108,7 @@ export default function InventoryReportsPage() {
       }
       return [...groupedWarehouses.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)));
     },
-    enabled: valid && section === "by-warehouse" && warehouses.length > 0,
+    enabled: valid && section === "by-warehouse",
   });
   const byWarehouseData = byWarehouse.data ?? [];
   const accountColumns = (() => {
@@ -115,20 +117,31 @@ export default function InventoryReportsPage() {
     return [...accounts].sort(([a], [b]) => (a === "unmapped" ? "\uffff" : a).localeCompare(b === "unmapped" ? "\uffff" : b));
   })();
 
-  const show = section === "valuation" ? periodQuery.isLoading || valuationRows.isLoading : section === "by-warehouse" ? warehousesQuery.isLoading || byWarehouse.isLoading : (overall.isLoading || lowStock.isLoading);
-  const context = section === "low-stock" ? `Report: low-stock · As of: ${to || "Current"}` : `Report: ${section} · ${from} to ${to}`;
-  const printDisabled = section !== "low-stock" && !valid;
+  const activeQueries = section === "valuation" ? [periodQuery, valuationRows]
+    : section === "by-warehouse" ? [periodQuery, byWarehouse]
+    : [overall, lowStock];
+  const show = activeQueries.some((query) => query.isLoading);
+  const failed = activeQueries.find((query) => query.isError);
+  const printDisabled = show || Boolean(failed) || (section !== "low-stock" && !valid);
+  const context = section === "low-stock" ? `As of: ${to || "Current"}` : `${from} to ${to}`;
+  const lowStockTotal = lowStockData.total_items ?? 0;
+  const lowStockPages = Math.max(lowStockData.total_pages ?? 1, 1);
 
   return (
     <DataWorkspace area="Inventory" className="inventory-print-report ">
-    <InventoryReportHeading title={"Inventory Reports"} context={context} rows={section === "low-stock" ? lowStockItems.length : undefined} total={section === "low-stock" ? lowStockData.total_items : undefined}/>
-      <PageHeader  actions={<InventoryPrintButton disabled={printDisabled} loadReport={() => (section === "low-stock" ? lowStockReport : section === "by-warehouse" ? warehouseMovementReport : inventoryPeriodValuationReport)({date_from:from,date_to:to,business_unit_id:Number(unit)||undefined}, section === "low-stock" ? `As of: ${to || "Current"}` : `${from} to ${to}`)}/>} title="Inventory Reports" description="Stock valuation and movement by inventory account (COA) with a date range." />
-      <ReportUnitButtons value={unit} onChange={setUnit}/>
-      <Card className="p-4 print:hidden">
-        <div className="flex flex-wrap items-end gap-3">
+    <InventoryReportHeading title="Inventory Reports" context={context} />
+      <PageHeader
+        title="Inventory Reports"
+        actions={<InventoryPrintButton disabled={printDisabled} loadReport={() => {
+          if (section === "low-stock") return lowStockReport(lowStockScope, context);
+          return (section === "by-warehouse" ? warehouseMovementReport : inventoryPeriodValuationReport)(periodParams, context);
+        }} />}
+      />
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-2 rounded-md border border-slate-200 bg-white p-2 print:hidden">
+        <ReportUnitButtons value={unit} onChange={(value) => { setUnit(value); setLowStockPage(1); }} />
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-slate-500">Report</span>
-            <select className={input} value={section} onChange={(e) => setSection(e.target.value as Section)}>
+            <select className={input} value={section} onChange={(e) => { setSection(e.target.value as Section); setLowStockPage(1); }}>
               <option value="valuation">Valuation Summary</option>
               <option value="by-warehouse">Valuation by Warehouse</option>
               <option value="low-stock">Low Stock / Reorder</option>
@@ -137,23 +150,21 @@ export default function InventoryReportsPage() {
           {section !== "low-stock" && (
             <label className="block"><span className="mb-1 block text-xs font-medium text-slate-500">From</span><input type="date" className={input} value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
           )}
-          <label className="block"><span className="mb-1 block text-xs font-medium text-slate-500">{section === "low-stock" ? "Stock as of" : "To"}</span><input type="date" className={input} value={to} min={section === "low-stock" ? undefined : from} onChange={(e) => setTo(e.target.value)} /></label>
-          {section !== "low-stock" ? (
-            <div className="flex items-center gap-2 text-sm text-slate-500">
-              <Badge variant="success">{num(periodData.total_items ?? 0)} lines</Badge>
-              <Badge variant="secondary">Closing {money(periodData.summary?.closing_value)}</Badge>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 text-sm text-slate-500">
-              <Badge variant="success">{num(overallSummary.stock_lines ?? 0)} stock lines</Badge>
-              <Badge variant="secondary">{money(overallSummary.stock_value)}</Badge>
-              <Badge variant="danger">{num(overallSummary.low_stock ?? 0)} low stock</Badge>
-            </div>
-          )}
-        </div>
-      </Card>
+          <label className="block"><span className="mb-1 block text-xs font-medium text-slate-500">{section === "low-stock" ? "Stock as of" : "To"}</span><input type="date" className={input} value={to} min={section === "low-stock" ? undefined : from} onChange={(e) => { setTo(e.target.value); setLowStockPage(1); }} /></label>
+      </div>
 
-      {show ? <Loading /> : section === "valuation" ? (
+      {section !== "low-stock" && !valid ? (
+        <p role="alert" className="text-sm text-red-700">Choose a valid date range.</p>
+      ) : failed ? (
+        <Card className="flex flex-wrap items-center gap-2 p-3 text-sm text-red-700" role="alert">
+          {warehouseErrorMessage(failed.error, "Inventory report could not be loaded.")}
+          <Button size="sm" variant="outline" onClick={() => void failed.refetch()}>Retry</Button>
+        </Card>
+      ) : show ? <Loading /> : section === "valuation" && !valuationItems.length ? (
+        <Empty title="No stock lines found" description="Adjust the date range or business unit." />
+      ) : section === "by-warehouse" && !byWarehouseData.length ? (
+        <Empty title="No warehouse stock lines found" description="Adjust the date range or business unit." />
+      ) : section === "valuation" ? (
         <div className="workspace-body">
           <div className="workspace-summary">
             <Card className="p-4"><div className="text-xs uppercase tracking-wide text-slate-500">Opening Value</div><div className="mt-2 text-2xl font-bold">{money(periodData.summary?.opening_value)}</div></Card>
@@ -163,7 +174,7 @@ export default function InventoryReportsPage() {
           </div>
           <Card className="workspace-data workspace-table-scroll p-0">
             <div className="border-b px-4 py-3 font-semibold">Items by inventory COA ({from} to {to})</div>
-            <table className="w-full text-sm">
+            <table className="inventory-report-grid w-full text-sm">
               <thead><tr className="border-b text-slate-500">
                 <th className="px-4 py-2 text-left">Item</th>
                 <th className="px-4 py-2 text-left">Warehouse</th>
@@ -187,7 +198,7 @@ export default function InventoryReportsPage() {
                     </tr>
                     {rows.map((row) => (
                       <tr key={row.id} className="border-t">
-                        <td className="whitespace-nowrap px-4 py-2"><span className="font-medium">{row.product_code}</span><span className="text-slate-500"> — {row.product_name}</span></td>
+                        <td className="inventory-report-item px-4 py-2" title={row.product_name}><span className="font-medium">{row.product_code}</span><span className="inventory-report-item-name text-slate-500"> — {row.product_name}</span></td>
                         <td className="whitespace-nowrap px-4 py-2">{row.warehouse}</td>
                         <td className="px-4 py-2">{row.uom}</td>
                         <td className="whitespace-nowrap px-4 py-2 text-right">{money(row.opening_value)}</td>
@@ -220,12 +231,12 @@ export default function InventoryReportsPage() {
         </div>
       ) : section === "by-warehouse" ? (
         <Card className="workspace-data workspace-table-scroll p-0">
-          <table className="w-full text-left text-sm">
+          <table className="inventory-report-grid w-full text-left text-sm">
             <thead><tr className="border-b text-slate-500"><th className="px-4 py-3">Warehouse</th><th className="px-4 py-3 text-right">Opening</th><th className="px-4 py-3 text-right">In</th><th className="px-4 py-3 text-right">Out</th><th className="px-4 py-3 text-right">Closing</th>{accountColumns.map(([code, label]) => <th key={code} className="px-4 py-3 text-right font-mono text-[11px]" title={label}>{code || "Unmapped"}</th>)}</tr></thead>
             <tbody>
               {byWarehouseData.map((row:any) => (
                 <tr key={row.id} className="border-t">
-                  <td className="px-4 py-3"><span className="font-semibold">{row.name}</span> <span className="text-slate-400">({row.code})</span></td>
+                  <td className="px-4 py-3"><span className="font-semibold">{row.name}</span>{warehouseCodes.get(row.id) && <span className="text-slate-500"> ({warehouseCodes.get(row.id)})</span>}</td>
                   <td className="px-4 py-3 text-right">{money(row.opening_value)}</td>
                   <td className="px-4 py-3 text-right text-emerald-700">{money(row.in_value)}</td>
                   <td className="px-4 py-3 text-right text-amber-700">{money(row.out_value)}</td>
@@ -247,16 +258,22 @@ export default function InventoryReportsPage() {
           </table>
         </Card>
       ) : (
+        <div className="workspace-body">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+          <span><strong>{num(lowStockTotal)}</strong> low stock</span>
+          <span>{num(overallSummary.stock_lines)} stock lines</span>
+          <span>Stock value <strong>{money(overallSummary.stock_value)}</strong></span>
+        </div>
         <Card className="workspace-data workspace-table-scroll p-0">
           {lowStockItems.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">No warehouse stock is at or below its minimum threshold.</div>
           ) : (
-            <table className="w-full text-left text-sm">
+            <table className="inventory-report-grid w-full text-left text-sm">
               <thead><tr className="border-b text-slate-500"><th className="px-4 py-3">Product</th><th className="px-4 py-3">Warehouse</th><th className="px-4 py-3 text-right">On Hand</th><th className="px-4 py-3 text-right">Minimum</th><th className="px-4 py-3 text-right">Shortage</th></tr></thead>
               <tbody>
                 {lowStockItems.map((row:any) => (
                   <tr key={row.id} className="border-t">
-                    <td className="px-4 py-3"><span className="font-semibold">{row.product_name}</span> <span className="text-slate-400">({row.product_code})</span></td>
+                    <td className="inventory-report-item px-4 py-3" title={row.product_name}><span className="font-medium">{row.product_code}</span><span className="inventory-report-item-name text-slate-500"> — {row.product_name}</span></td>
                     <td className="px-4 py-3">{row.warehouse_name}</td>
                     <td className="px-4 py-3 text-right">{num(row.quantity)} {row.uom}</td>
                     <td className="px-4 py-3 text-right">{num(row.minimum_stock)}</td>
@@ -267,6 +284,10 @@ export default function InventoryReportsPage() {
             </table>
           )}
         </Card>
+        {lowStockTotal > 0 && (
+          <Pagination page={lowStockPage} pages={lowStockPages} total={lowStockTotal} pageSize={LOW_STOCK_PAGE_SIZE} noun="stock lines" onChange={setLowStockPage} />
+        )}
+        </div>
       )}
     </DataWorkspace>
   );

@@ -47,13 +47,6 @@ type Page = {
   total_items: number;
   total_pages: number;
   summary: Record<string, number>;
-  quantity_totals_by_uom: Array<{
-    uom: string;
-    opening: number;
-    in_quantity: number;
-    out_quantity: number;
-    closing: number;
-  }>;
 };
 const input = `${FORM_UI.controlBase} ${FORM_UI.density.compact.control}`;
 const columns = [
@@ -70,87 +63,68 @@ const columns = [
 const sum = (rows: Row[], key: string) =>
   rows.reduce((value, row) => value + Number(row[key] ?? 0), 0);
 
-/** One purpose-built report shared by print preview and filtered Excel export. */
-function buildPeriodReport(
-  data: Page,
-  context: string,
-  measure: string,
-): InventoryPrintReport {
-  const isValue = measure === "value";
-  const format = isValue ? printMoney : printNumber;
-  const measureFormat = isValue ? "#,##0.00" : "#,##0.####";
-  const keyFor = (key: string) =>
-    isValue ? key.replace("_quantity", "_value") : key;
-  const measureCell = (value: unknown): PrintCell =>
-    printCell(format(value), Number(value ?? 0), measureFormat);
-  const closingValue = Number(data.summary?.closing_value ?? 0);
-  const closingCell = (value: unknown): PrintCell =>
-    printCell(printMoney(value), Number(value ?? 0), "#,##0.00");
-  const groups = groupInventoryRowsByAccount(data.items).map(
-    ({ label, rows }) => {
-      const sorted = [...rows].sort(
-        (a, b) =>
-          String(a.product_code).localeCompare(String(b.product_code)) ||
-          String(a.warehouse).localeCompare(String(b.warehouse)),
-      );
-      return {
-        title: label,
-        detail: `${rows.length} lines${
-          isValue
-            ? ` · Opening ${printMoney(sum(rows, "opening_value"))} · In ${printMoney(sum(rows, "in_value"))} · Out ${printMoney(sum(rows, "out_value"))}`
-            : ""
-        } · Closing ${printMoney(sum(rows, "closing_value"))}`,
-        rows: sorted.map((row) => [
-          row.product_code,
-          row.product_name,
-          row.warehouse,
-          row.uom,
-          ...columns.map(([key]) => measureCell(row[keyFor(key)])),
-          closingCell(row.closing_value),
-        ]),
-        footer: [
-          "Subtotal",
-          null,
-          null,
-          null,
-          ...columns.map(() => null),
-          printCell(
-            printMoney(sum(rows, "closing_value")),
-            sum(rows, "closing_value"),
-            "#,##0.00",
-          ),
-        ],
-      };
-    },
-  );
+type Measure = "quantity" | "value";
 
+function totalsByUnit(rows: Row[], measure: Measure): [string, Row[]][] {
+  if (measure === "value") return [["", rows]];
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) {
+    const unit = row.uom?.trim() || "Unknown UOM";
+    const group = groups.get(unit) ?? [];
+    group.push(row);
+    groups.set(unit, group);
+  }
+  return [...groups].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function measureColumns(measure: Measure) {
+  return [
+    ...columns.map(([key, label]) => ({
+      key: measure === "value" ? key.replace("_quantity", "_value") : key,
+      label: measure === "value" && key === "closing_quantity" ? "Closing value" : label,
+      money: measure === "value",
+    })),
+    ...(measure === "quantity" ? [{ key: "closing_value", label: "Closing value", money: true }] : []),
+  ];
+}
+
+/** The same measure and subtotals are used on screen, in print and in Excel. */
+function buildPeriodReport(data: Page, context: string, measure: Measure): InventoryPrintReport {
+  const reportColumns = measureColumns(measure);
+  const cell = (value: unknown, money: boolean): PrintCell =>
+    printCell(money ? printMoney(value) : printNumber(value), Number(value ?? 0), money ? "#,##0.00" : "#,##0.####");
+  const groups = groupInventoryRowsByAccount(data.items).flatMap(({ label, rows }) =>
+    totalsByUnit(rows, measure).map(([unit, groupRows]) => ({
+      title: unit ? `${label} · ${unit}` : label,
+      detail: `${groupRows.length} lines · Closing ${printMoney(sum(groupRows, "closing_value"))}`,
+      rows: groupRows.map((row) => [
+        row.product_code, row.product_name, row.warehouse, row.uom,
+        ...reportColumns.map(({ key, money }) => cell(row[key], money)),
+      ]),
+      footer: [
+        "Subtotal", null, null, unit || null,
+        ...reportColumns.map(({ key, money }) => cell(sum(groupRows, key), money)),
+      ],
+    })),
+  );
   return {
     title: "Stock Movement Summary",
     context: `${context} · ${measure}`,
     excelSheetName: "Stock Movement Summary",
-    excelWidths: [16, 34, 20, 8, ...columns.map(() => 14), 18],
+    excelWidths: [16, 34, 20, 8, ...reportColumns.map(({ money }) => money ? 18 : 14)],
     summary: `Opening ${printMoney(data.summary?.opening_value)} · In ${printMoney(data.summary?.in_value)} · Out ${printMoney(data.summary?.out_value)} · Closing ${printMoney(data.summary?.closing_value)}`,
     columns: [
       { label: "Code", code: true },
       { label: "Description" },
       { label: "Warehouse" },
       { label: "UOM" },
-      ...columns.map(([, title]) => ({
-        label: title,
-        numeric: true,
-        format: measureFormat,
-      })),
-      { label: "Closing value", numeric: true, format: "#,##0.00" },
+      ...reportColumns.map(({ label, money }) => ({ label, numeric: true, format: money ? "#,##0.00" : "#,##0.####" })),
     ],
     groups,
     rowCount: data.items.length,
     footer: [
-      "Grand total",
-      null,
-      null,
-      null,
-      ...columns.map(() => null),
-      printCell(printMoney(closingValue), closingValue, "#,##0.00"),
+      "Grand total", null, null, null,
+      ...reportColumns.map(({ key, money }) => money ? cell(sum(data.items, key), money) : null),
     ],
   };
 }
@@ -162,11 +136,8 @@ export default function InventoryPeriodReportPage() {
   const [to, setTo] = useState(todayLocal);
   const [warehouse, setWarehouse] = useState("");
   const [search, setSearch] = useState("");
-  const [measure, setMeasure] = useState("quantity");
-  const keyFor = (key: string) =>
-    measure === "value" ? key.replace("_quantity", "_value") : key;
-  const format = (value: unknown) =>
-    measure === "value" ? printMoney(value) : printNumber(value);
+  const [measure, setMeasure] = useState<Measure>("quantity");
+  const reportColumns = measureColumns(measure);
   const [exporting, setExporting] = useState(false);
   const warehouses = useQuery({
     queryKey: ["inventory-period-warehouses"],
@@ -219,7 +190,6 @@ export default function InventoryPeriodReportPage() {
   const items = query.data?.items ?? [];
   return (
     <DataWorkspace area="Inventory">
-    <div className="space-y-3">
       <PageHeader
         title="Stock Movement Summary"
         actions={
@@ -227,12 +197,12 @@ export default function InventoryPeriodReportPage() {
             <ExportButton
               scope="filtered"
               format="excel"
-              disabled={!valid}
+              disabled={!valid || query.isError || query.isLoading}
               loading={exporting}
               onClick={exportExcel}
             />
             <InventoryPrintButton
-              disabled={!valid}
+              disabled={!valid || query.isError || query.isLoading}
               reportLabel="Stock Movement Summary"
               loadReport={async () =>
                 buildPeriodReport(await fetchAll(), context, measure)
@@ -241,7 +211,7 @@ export default function InventoryPeriodReportPage() {
           </>
         }
       />
-      <WorkspaceFilters context={context}>
+      <WorkspaceFilters context={`${context} · ${measure === "value" ? "Value (IDR)" : "Quantity"}`}>
       <ReportUnitButtons
         value={unit}
         onChange={(value) => {
@@ -299,7 +269,7 @@ export default function InventoryPeriodReportPage() {
           <select
             className={input}
             value={measure}
-            onChange={(e) => setMeasure(e.target.value)}
+            onChange={(e) => setMeasure(e.target.value as Measure)}
           >
             <option value="quantity">Quantity</option>
             <option value="value">Value (IDR)</option>
@@ -321,9 +291,10 @@ export default function InventoryPeriodReportPage() {
       )}
       {query.isError && (
         <p role="alert" className="text-sm text-red-700">
-          Unable to load the stock report. {warehouseErrorMessage(query.error, "Retry the report.")}
+          Unable to load the stock report. {warehouseErrorMessage(query.error, "Retry the report.")} <button type="button" className="font-medium underline" onClick={() => void query.refetch()}>Retry</button>
         </p>
       )}
+      {valid && !query.isError && query.data && <>
       <ModuleSummary metrics={[
         { label: "Opening value", value: printMoney(query.data?.summary.opening_value) },
         { label: "Incoming", value: printMoney(query.data?.summary.in_value) },
@@ -331,31 +302,28 @@ export default function InventoryPeriodReportPage() {
         { label: "Closing value", value: printMoney(query.data?.summary.closing_value) },
       ]} />
       <Card className="workspace-data overflow-hidden">
-        <div className="overflow-x-auto">
-          {query.isLoading ? (
-            <Loading message="Loading stock movement summary…" />
-          ) : items.length === 0 ? (
+        <div className="workspace-table-scroll overflow-x-auto">
+          {items.length === 0 ? (
             <Empty title="No stock movements found" description="Adjust the date range, unit, warehouse or item filter." />
           ) : (
-          <table className="w-full whitespace-nowrap text-xs">
+          <table className="inventory-report-grid w-full text-xs">
             <thead className="bg-slate-50">
               <tr>
                 <th className="p-2 text-left">Item</th>
                 <th>Warehouse</th>
                 <th>UOM</th>
-                {columns.map(([key, title]) => (
+                {reportColumns.map(({ key, label }) => (
                   <th className="p-2 text-right" key={key}>
-                    {title}
+                    {label}
                   </th>
                 ))}
-                <th className="p-2 text-right">Closing value</th>
               </tr>
             </thead>
             <tbody>
               {groups.map((group) => (
                 <Fragment key={group.key || "unmapped"}>
                   <tr className="border-t bg-slate-100/80">
-                    <td colSpan={4 + columns.length} className="p-2">
+                    <td colSpan={3 + reportColumns.length} className="p-2">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <span className="font-semibold">{group.label}</span>
                         <span className="text-[11px] font-normal text-slate-500">
@@ -366,56 +334,59 @@ export default function InventoryPeriodReportPage() {
                   </tr>
                   {group.rows.map((row) => (
                     <tr key={row.id} className="border-t">
-                      <td className="p-2">
+                      <td className="inventory-report-item p-2" title={row.product_name}>
                         <Link
                           className="font-medium text-emerald-700 underline"
                           to={`/inventory/movements?product_id=${row.product_id}&warehouse_id=${row.warehouse_id}&date_from=${from}&date_to=${to}`}
                         >
                           {row.product_code}
                         </Link>
-                        <span className="text-slate-500"> — {row.product_name}</span>
+                        <span className="inventory-report-item-name text-slate-500"> — {row.product_name}</span>
                         {row.missing_inventory_snapshot && (
                           <span className="ml-1 text-amber-700" title="Inventory snapshot missing — review">⚠</span>
                         )}
                       </td>
                       <td>{row.warehouse}</td>
                       <td>{row.uom}</td>
-                      {columns.map(([key]) => (
+                      {reportColumns.map(({ key, money }) => (
                         <td key={key} className="p-2 text-right tabular-nums">
-                          {format(row[keyFor(key)])}
+                          {money ? printMoney(row[key]) : printNumber(row[key])}
                         </td>
                       ))}
-                      <td className="p-2 text-right tabular-nums">
-                        {printMoney(row.closing_value)}
-                      </td>
                     </tr>
                   ))}
-                  <tr className="border-t bg-slate-50 font-medium">
-                    <td colSpan={3} className="p-2 text-right text-slate-500">Subtotal</td>
-                    {columns.map(([key]) => (
-                      <td key={key} className="p-2 text-right tabular-nums">
-                        {format(sum(group.rows, keyFor(key)))}
-                      </td>
-                    ))}
-                    <td className="p-2 text-right tabular-nums">
-                      {printMoney(sum(group.rows, "closing_value"))}
-                    </td>
-                  </tr>
+                  {totalsByUnit(group.rows, measure).map(([unit, rows]) => (
+                    <tr key={unit} className="border-t bg-slate-50 font-medium">
+                      <td colSpan={2} className="p-2 text-right text-slate-500">Subtotal</td>
+                      <td>{unit}</td>
+                      {reportColumns.map(({ key, money }) => (
+                        <td key={key} className="p-2 text-right tabular-nums">
+                          {money ? printMoney(sum(rows, key)) : printNumber(sum(rows, key))}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
                 </Fragment>
               ))}
             </tbody>
             <tfoot>
-              <tr className="border-t-2 border-slate-300 bg-slate-100 font-semibold">
-                <td colSpan={3} className="p-2 text-right">Grand total</td>
-                {columns.map(([key]) => (
-                  <td key={key} className="p-2 text-right tabular-nums">
-                    {format(sum(items, keyFor(key)))}
-                  </td>
-                ))}
-                <td className="p-2 text-right tabular-nums">
-                  {printMoney(sum(items, "closing_value"))}
-                </td>
-              </tr>
+              {totalsByUnit(items, measure).map(([unit, rows]) => (
+                <tr key={unit} className="border-t-2 border-slate-300 bg-slate-100 font-semibold">
+                  <td colSpan={2} className="p-2 text-right">{unit ? "Total by UOM" : "Grand total"}</td>
+                  <td>{unit}</td>
+                  {reportColumns.map(({ key, money }) => (
+                    <td key={key} className="p-2 text-right tabular-nums">
+                      {money ? printMoney(sum(rows, key)) : printNumber(sum(rows, key))}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              {measure === "quantity" && (
+                <tr className="border-t bg-slate-100 font-semibold">
+                  <td colSpan={reportColumns.length + 2} className="p-2 text-right">Total closing value</td>
+                  <td className="p-2 text-right tabular-nums">{printMoney(sum(items, "closing_value"))}</td>
+                </tr>
+              )}
             </tfoot>
           </table>
           )}
@@ -424,7 +395,8 @@ export default function InventoryPeriodReportPage() {
           <span>{query.data?.total_items ?? 0} stock lines · grouped by inventory COA</span>
         </div>
       </Card>
-    </div>
+      </>}
+      {valid && query.isLoading && <Loading message="Loading stock movement summary…" />}
     </DataWorkspace>
   );
 }
