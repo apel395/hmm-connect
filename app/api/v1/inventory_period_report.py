@@ -37,7 +37,8 @@ CATEGORY_ORDER = ["Makanan", "Minuman", "Lainnya"]
 def period_report(date_from: date, date_to: date, warehouse_id: int | None = None,
                   business_unit_id: int | None = None, location_id: int | None = None,
                   search: str | None = None, page: int = Query(1, ge=1),
-                  page_size: int = Query(50, ge=1, le=100), db=Depends(get_db), user=Depends(get_current_user)):
+                  page_size: int = Query(50, ge=1, le=100), db=Depends(get_db), user=Depends(get_current_user),
+                  account_id: int | None = None):
     if date_from > date_to:
         raise HTTPException(422, 'From date must not exceed To date')
     scope = resolve_organization_access(db, user, location_id=location_id, business_unit_id=business_unit_id)
@@ -89,6 +90,8 @@ def period_report(date_from: date, date_to: date, warehouse_id: int | None = Non
         q = q.filter(Warehouse.location_id == scope['location_id'])
     if warehouse_id:
         q = q.filter(Warehouse.id == warehouse_id)
+    if account_id is not None:
+        q = q.filter(Product.inventory_account_id == account_id)
     if search and search.strip():
         q = q.filter(or_(Product.code.ilike(f'%{search.strip()}%'), Product.name.ilike(f'%{search.strip()}%')))
     closing_qty = func.coalesce(Inventory.quantity, 0) - func.coalesce(movements.c.later_quantity, 0)
