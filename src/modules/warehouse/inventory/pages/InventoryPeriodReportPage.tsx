@@ -29,6 +29,8 @@ import {
 } from "@/utils/inventoryPrint";
 import { todayLocal } from "@/utils/dateConstraints";
 import { groupInventoryRowsByAccount } from "../accountGroups";
+import { inventoryApi } from "../api";
+import InventoryAccountFilter from "../components/InventoryAccountFilter";
 
 type Row = {
   id: number;
@@ -132,6 +134,10 @@ function buildPeriodReport(data: Page, context: string, measure: Measure): Inven
 export default function InventoryPeriodReportPage() {
   const user = useAuth((state) => state.user);
   const [unit, setUnit] = useState("");
+  const [account, setAccount] = useState("");
+  const accounts = useQuery({ queryKey: ["inventory-coa-filter"], queryFn: inventoryApi.accounts });
+  const selectedAccount = accounts.data?.find((row) => String(row.id) === account);
+  const accountLabel = selectedAccount ? `${selectedAccount.account_number} · ${selectedAccount.account_name}` : "All inventory accounts";
   const [from, setFrom] = useState(() => todayLocal().slice(0, 8) + "01");
   const [to, setTo] = useState(todayLocal);
   const [warehouse, setWarehouse] = useState("");
@@ -148,6 +154,7 @@ export default function InventoryPeriodReportPage() {
     date_to: to,
     business_unit_id: Number(unit) || undefined,
     warehouse_id: Number(warehouse) || undefined,
+    account_id: Number(account) || undefined,
     search: search.trim() || undefined,
   };
   const valid = !!from && !!to && from <= to;
@@ -165,7 +172,7 @@ export default function InventoryPeriodReportPage() {
     queryFn: fetchAll,
     enabled: valid,
   });
-  const context = `${from} to ${to} · Unit ${unit || "All"} · Warehouse ${warehouse || "All"} · ${search || "All items"}`;
+  const context = `${from} to ${to} · Unit ${unit || "All"} · Warehouse ${warehouse || "All"} · ${search || "All items"} · COA: ${accountLabel}`;
   const exportExcel = async () => {
     setExporting(true);
     try {
@@ -255,6 +262,7 @@ export default function InventoryPeriodReportPage() {
             )}
           </select>
         </label>
+        <InventoryAccountFilter accounts={accounts} value={account} onChange={setAccount} inputClassName={`${input} max-w-64`} />
         <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs">
           Item
           <input

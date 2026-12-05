@@ -14,6 +14,7 @@ import Empty from "@/components/ui/Empty";
 import Button from "@/components/ui/Button";
 import { warehouseErrorMessage } from "@/modules/warehouse/errors";
 import { inventoryApi } from "../api";
+import InventoryAccountFilter from "../components/InventoryAccountFilter";
 import { warehouseApi } from "@/modules/master/warehouses/api/warehouseApi";
 import { collectReportPages } from "@/utils/inventoryPrint";
 import { groupInventoryRowsByAccount } from "../accountGroups";
@@ -36,14 +37,18 @@ const input = "h-8 w-full rounded-md border border-slate-300 bg-white px-3 text-
 
 export default function InventoryReportsPage() {
   const [unit,setUnit]=useState("");
+  const [account, setAccount] = useState("");
+  const accounts = useQuery({ queryKey: ["inventory-coa-filter"], queryFn: inventoryApi.accounts });
+  const selectedAccount = accounts.data?.find((row) => String(row.id) === account);
+  const accountLabel = selectedAccount ? `${selectedAccount.account_number} · ${selectedAccount.account_name}` : "All inventory accounts";
   const [section, setSection] = useState<Section>("valuation");
   const [from,setFrom]=useState(()=>todayLocal().slice(0,8)+'01');
   const [to,setTo]=useState(todayLocal);
   const [lowStockPage, setLowStockPage] = useState(1);
 
   const valid = !!from && !!to && from <= to;
-  const lowStockScope = { as_of: to || undefined, business_unit_id: Number(unit) || undefined };
-  const periodParams = { date_from: from, date_to: to, business_unit_id: Number(unit)||undefined };
+  const lowStockScope = { as_of: to || undefined, business_unit_id: Number(unit) || undefined, account_id: Number(account) || undefined };
+  const periodParams = { date_from: from, date_to: to, business_unit_id: Number(unit)||undefined, account_id: Number(account) || undefined };
   const periodQuery = useQuery({
     queryKey: ["inventory-report-period", periodParams],
     queryFn: async () => (await api.get('/inventory/period-report', { params: { ...periodParams, page:1, page_size:1 } })).data,
@@ -58,7 +63,7 @@ export default function InventoryReportsPage() {
   const valuationItems = valuationRows.data?.items ?? [];
   const valuationGroups = groupInventoryRowsByAccount(valuationItems);
   const overall = useQuery({
-    queryKey: ["inventory-report-overall",unit,to],
+    queryKey: ["inventory-report-overall",lowStockScope],
     queryFn: async () => (await inventoryApi.list({ ...lowStockScope, page: 1, page_size: 1 })).data,
     enabled: section === "low-stock",
   });
@@ -123,7 +128,7 @@ export default function InventoryReportsPage() {
   const show = activeQueries.some((query) => query.isLoading);
   const failed = activeQueries.find((query) => query.isError);
   const printDisabled = show || Boolean(failed) || (section !== "low-stock" && !valid);
-  const context = section === "low-stock" ? `As of: ${to || "Current"}` : `${from} to ${to}`;
+  const context = `${section === "low-stock" ? `As of: ${to || "Current"}` : `${from} to ${to}`} · COA: ${accountLabel}`;
   const lowStockTotal = lowStockData.total_items ?? 0;
   const lowStockPages = Math.max(lowStockData.total_pages ?? 1, 1);
 
@@ -151,6 +156,7 @@ export default function InventoryReportsPage() {
             <label className="block"><span className="mb-1 block text-xs font-medium text-slate-500">From</span><input type="date" className={input} value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
           )}
           <label className="block"><span className="mb-1 block text-xs font-medium text-slate-500">{section === "low-stock" ? "Stock as of" : "To"}</span><input type="date" className={input} value={to} min={section === "low-stock" ? undefined : from} onChange={(e) => { setTo(e.target.value); setLowStockPage(1); }} /></label>
+        <InventoryAccountFilter accounts={accounts} value={account} onChange={(value) => { setAccount(value); setLowStockPage(1); }} inputClassName={`${input} max-w-64`} />
       </div>
 
       {section !== "low-stock" && !valid ? (

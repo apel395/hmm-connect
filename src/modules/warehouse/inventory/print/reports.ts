@@ -237,7 +237,7 @@ export async function warehouseMovementReport(
 }
 
 export async function lowStockReport(
-  params: Pick<InventoryListParams, "as_of" | "business_unit_id">,
+  params: Pick<InventoryListParams, "as_of" | "business_unit_id" | "account_id">,
   context: string,
 ): Promise<InventoryPrintReport> {
   const data = await allInventoryRows("/inventory", {
