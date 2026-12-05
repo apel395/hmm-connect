@@ -11,6 +11,7 @@ import {
   type ReportPage,
 } from "@/utils/inventoryPrint";
 import { groupInventoryRowsByAccount } from "../accountGroups";
+import type { InventoryListParams } from "../api";
 
 type Row = Record<string, any> & {
   id: number;
@@ -236,7 +237,7 @@ export async function warehouseMovementReport(
 }
 
 export async function lowStockReport(
-  params: Params,
+  params: Pick<InventoryListParams, "as_of" | "business_unit_id" | "account_id">,
   context: string,
 ): Promise<InventoryPrintReport> {
   const data = await allInventoryRows("/inventory", {
