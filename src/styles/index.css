@@ -748,3 +748,31 @@ h6 {
     padding: 8px 10px;
   }
 }
+
+/* Keep wide inventory reports readable while their measure columns scroll. */
+.data-workspace .workspace-data .inventory-report-grid td[colspan] {
+  position: static;
+  box-shadow: none;
+  background: transparent;
+}
+
+.data-workspace .workspace-data .inventory-report-grid .inventory-report-item {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media screen and (max-width: 639px) {
+  .data-workspace .workspace-data .inventory-report-grid :is(th, td):first-child:not([colspan]) {
+    width: 7.5rem;
+    min-width: 7.5rem;
+    max-width: 7.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .data-workspace .workspace-data .inventory-report-grid .inventory-report-item-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

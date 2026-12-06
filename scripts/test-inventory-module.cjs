@@ -43,7 +43,7 @@ const fixture = {
 
 const componentStub = "import React from 'react';export default p=>React.createElement('div',null,p.children,p.title,p.message,p.label,p.value);";
 const stubs = {
-  "@tanstack/react-query": `export const useQuery=({queryKey})=>{const warehouses=queryKey[0]==='inventory-period-warehouses';const base={isLoading:false,isError:false,isFetching:false,error:null,refetch:async()=>{}};return warehouses?{...base,data:[{id:1,code:'WH',name:'Warehouse'}]}:{...base,data:${JSON.stringify(fixture)}};};`,
+  "@tanstack/react-query": `export const useQuery=({queryKey})=>{const warehouses=queryKey[0]==='inventory-period-warehouses';const accounts=queryKey[0]==='inventory-coa-filter';const base={isLoading:false,isError:false,isFetching:false,error:null,refetch:async()=>{}};return warehouses?{...base,data:[{id:1,code:'WH',name:'Warehouse'}]}:{...base,data:accounts?[{id:10,account_number:'100-300-100',account_name:'Food Inventory'}]:${JSON.stringify(fixture)}};};`,
   "react-router-dom": "export const Link=({children})=>(children);",
   sonner: "export const toast={error:()=>{}};",
   "@/api/client": "export default {get:async()=>({data:[]})};",
@@ -99,6 +99,7 @@ async function render() {
   assert.ok(!text.includes("BALL:"), "UOM arithmetic totals do not render in the page");
   assert.ok(!text.includes("= 22"), "UOM closing arithmetic does not render in the page");
   assert.ok(text.includes("Stock Movement Summary"), "report heading still renders");
+  assert.ok(text.includes("Food Inventory"), "the Inventory COA picker shows account names");
   await renderer.act(async () => tree.unmount());
 }
 
