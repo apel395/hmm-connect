@@ -141,6 +141,11 @@ def _login_database_key(username: str) -> str:
     return DEMO_DB_KEY
 
 
+def _demo_multi_session_enabled(now: datetime, database_key: str) -> bool:
+    # Demo accounts may share concurrent logins until the demo API is shut down.
+    return database_key == DEMO_DB_KEY and now <= datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+
+
 def _login(
     form: OAuth2PasswordRequestForm,
     db: Session,
@@ -162,6 +167,7 @@ def _login(
         )
 
     now = datetime.now(timezone.utc)
+    demo_multi = _demo_multi_session_enabled(now, database_key)
     last_activity = _utc(user.session_last_activity_at)
     session_is_active = (
         bool(user.active_session_id)
@@ -169,7 +175,12 @@ def _login(
         and now - last_activity < SESSION_IDLE_TIMEOUT
     )
     # Administrator sign-in always takes over after credentials are verified.
-    if session_is_active and not (replace_session or is_superuser(user)):
+    # Demo accounts allow concurrent shared logins until end of 2026.
+    if (
+        not demo_multi
+        and session_is_active
+        and not (replace_session or is_superuser(user))
+    ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This account has an active session. You can sign in and end the previous session if you were disconnected.",
@@ -185,7 +196,10 @@ def _login(
         ),
         user=_user_summary(db, user),
     )
-    user.active_session_id = session_id
+    if not demo_multi:
+        user.active_session_id = session_id
+    elif not user.active_session_id:
+        user.active_session_id = session_id
     user.session_last_activity_at = now
     db.commit()
     return response
@@ -216,12 +230,18 @@ def activity(_: User = Depends(get_current_user)):
 def logout(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
-    _: str = Depends(get_database_key),
+    current_db_key: str = Depends(get_database_key),
 ):
     claims = decode_access_token_claims(token) or {}
     username = claims.get("sub")
     session_id = claims.get("sid")
     if not username or not session_id:
+        return None
+
+    now = datetime.now(timezone.utc)
+    if _demo_multi_session_enabled(now, current_db_key):
+        # Shared demo sessions are concurrent; one client logging out must not
+        # invalidate other active demo sessions.
         return None
 
     user = (

@@ -56,9 +56,18 @@ jobs:
           from pathlib import Path
           raw = Path("config/demo_usernames.txt").read_text(encoding="utf-8")
           names = [item.strip() for item in raw.replace("\n", ",").split(",") if item.strip()]
-          assert len(names) == 20, f"expected 20 demo usernames, got {len(names)}"
-          assert len(set(names)) == 20, "demo usernames must be unique"
+          # Includes shared role accounts plus site-specific demo accounts.
+          assert len(names) >= 20, f"expected at least 20 demo usernames, got {len(names)}"
+          assert len(set(names)) == len(names), "demo usernames must be unique"
           assert all(name == name.lower() for name in names), "demo usernames must be lower-case"
+          required = {
+              "demo","demo.admin","demo.finance","demo.ap","demo.purchasing","demo.ho-purchasing",
+              "demo.warehouse","demo.store","demo.chef","demo.gm","demo.pmboss","demo.department",
+              "demo.auditor","demo.viewer","demo.batam","demo.pekanbaru","demo.duri","demo.zamped",
+              "demo.rumin","demo.hotel",
+          }
+          missing = required - set(names)
+          assert not missing, f"missing required demo usernames: {sorted(missing)}"
           print(f"demo_usernames={len(names)}")
           PY
 
@@ -119,27 +128,19 @@ jobs:
       - name: Upload ZIP to Lambda
         run: |
           set -euo pipefail
-          aws lambda update-function-code --function-name "${{ vars.AWS_LAMBDA_FUNCTION_NAME }}" --zip-file fileb://hmm-connect-lambda.zip >/dev/null
+          aws lambda update-function-code --function-name "${{ vars.AWS_LAMBDA_FUNCTION_NAME }}" --zip-file fileb://hmm-connect-lambda.zip
           aws lambda wait function-updated-v2 --function-name "${{ vars.AWS_LAMBDA_FUNCTION_NAME }}"
 
-      - name: Sync Lambda demo accounts and assistant setting
-        env:
-          ASSISTANT_ENABLED: ${{ vars.AI_ASSISTANT_ENABLED || 'true' }}
+      - name: Sync Lambda demo username allowlist
+        # Source of truth: config/demo_usernames.txt, validated and synced on every deploy.
         run: |
           set -euo pipefail
           FUNCTION="${{ vars.AWS_LAMBDA_FUNCTION_NAME }}"
           DEMO_USERNAMES="$(tr -d '\r\n' < config/demo_usernames.txt)"
-          case "$ASSISTANT_ENABLED" in
-            true|false) ;;
-            *) echo "::error::Set the production AI_ASSISTANT_ENABLED variable to true or false"; exit 1 ;;
-          esac
           CURRENT_ENV="$(aws lambda get-function-configuration --function-name "$FUNCTION" --query Environment.Variables --output json)"
           if [ "$CURRENT_ENV" = "null" ]; then CURRENT_ENV='{}'; fi
-          umask 077
-          trap 'rm -f lambda-env.json lambda-env-update.err' EXIT
-          jq -c --arg demo "$DEMO_USERNAMES" --arg assistant "$ASSISTANT_ENABLED" \
-            '{Variables: (. + {DEMO_USERNAMES: $demo, AI_ASSISTANT_ENABLED: $assistant})}' \
-            <<<"$CURRENT_ENV" > lambda-env.json
+          MERGED_ENV="$(jq -c --arg demo "$DEMO_USERNAMES" '. + {DEMO_USERNAMES: $demo}' <<<"$CURRENT_ENV")"
+          jq -n --argjson vars "$MERGED_ENV" '{Variables: $vars}' > lambda-env.json
           set +e
           aws lambda update-function-configuration \
             --function-name "$FUNCTION" \
@@ -147,14 +148,12 @@ jobs:
           UPDATE_STATUS=$?
           set -e
           if [ "$UPDATE_STATUS" -ne 0 ]; then
-            echo "::error::Lambda environment update failed"
+            echo "::error::Lambda allowlist update failed: $(tr '\n' ' ' < lambda-env-update.err)"
             exit "$UPDATE_STATUS"
           fi
           rm -f lambda-env.json lambda-env-update.err
           aws lambda wait function-updated-v2 --function-name "$FUNCTION"
-          APPLIED_ENV="$(aws lambda get-function-configuration --function-name "$FUNCTION" --query Environment.Variables --output json)"
-          test "$(jq -r '.AI_ASSISTANT_ENABLED' <<<"$APPLIED_ENV")" = "$ASSISTANT_ENABLED"
-          echo "Lambda AI_ASSISTANT_ENABLED=$ASSISTANT_ENABLED"
+          echo "Lambda DEMO_USERNAMES synced from config/demo_usernames.txt"
 
       - name: Verify deployed function
         run: |

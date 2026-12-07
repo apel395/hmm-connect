@@ -129,10 +129,17 @@ def test_demo_session_heartbeat_and_logout_only_touch_demo_db(demo_environment):
     assert client.post("/auth/activity", headers=headers).status_code == 204
     assert client.post("/auth/logout", headers=headers).status_code == 204
 
+    # Demo multi-login is enabled (shared demo accounts) until end of 2026, so
+    # one client logging out must not invalidate other active demo sessions.
     with Session(engines[DEMO_DB_KEY]) as db:
-        assert db.query(User).filter(User.username == "demo").one().active_session_id is None
+        demo = db.query(User).filter(User.username == "demo").one()
+        assert demo.active_session_id is not None
+        assert demo.session_last_activity_at is not None
     with Session(engines[PRIMARY_DB_KEY]) as db:
         assert db.query(User).filter(User.username == "primary").one().active_session_id is None
+
+    # The token remains valid for concurrent demo sessions.
+    assert client.get("/auth/me", headers=headers).status_code == 200
 
 
 def test_unknown_database_claim_is_rejected(demo_environment):
