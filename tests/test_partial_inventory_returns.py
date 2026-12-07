@@ -288,3 +288,36 @@ def test_create_retry_and_duplicate_partial_replacement_are_not_second_events(se
     assert db.query(InventoryReplacement).count()==1
     data.reason='Different payload'
     with pytest.raises(HTTPException):service.create_return(db,data,user)
+
+
+def test_period_report_summary_and_account_pages(setup_return):
+    db, receipt, accounts, user, _, today = setup_return
+    first_product, second_product = [item.product for item in receipt.items]
+    first_product.inventory_account_id = accounts[0].id
+    second_product.inventory_account_id = accounts[0].id
+    db.commit()
+    args = dict(date_from=today, date_to=today, warehouse_id=receipt.warehouse_id,
+                page_size=1, db=db, user=user)
+
+    summary = period_report(page=1, view='summary', **args)
+    assert 'items' not in summary
+    assert summary['total_items'] == 2
+    account, = summary['accounts']
+    assert account['stock_lines'] == 2
+    assert account['totals']['opening_value'] == summary['totals']['opening_value']
+    first = period_report(page=1, view='account', account_id=account['account_id'], **args)
+    second = period_report(page=2, view='account', account_id=account['account_id'], **args)
+    assert first['total_pages'] == second['total_pages'] == 2
+    assert len(first['items']) == len(second['items']) == 1
+    assert first['items'][0]['product_id'] != second['items'][0]['product_id']
+    assert 'summary' not in first
+    assert sum(result['items'][0]['closing_value'] for result in (first, second)) == account['totals']['closing_value']
+    assert sum(line['totals']['closing_value'] for line in account['by_uom']) == account['totals']['closing_value']
+
+    second_product.inventory_account_id = None
+    db.commit()
+    unmapped = period_report(page=1, view='account', **args)
+    assert unmapped['total_items'] == 1
+    assert unmapped['items'][0]['product_id'] == second_product.id
+    filtered = period_report(page=1, view='summary', account_id=accounts[0].id, search=second_product.code, **args)
+    assert filtered['total_items'] == 0
