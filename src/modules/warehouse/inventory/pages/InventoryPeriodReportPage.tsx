@@ -1,4 +1,5 @@
-import { Fragment, useState } from "react";
+import { useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -6,6 +7,7 @@ import api from "@/api/client";
 import { ExportButton } from "@/components/common/ReportActions";
 import ModuleSummary from "@/components/common/ModuleSummary";
 import PageHeader from "@/components/common/PageHeader";
+import Pagination from "@/components/datatable/Pagination";
 import DataWorkspace, { WorkspaceFilters } from "@/components/workspace/DataWorkspace";
 import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
@@ -131,6 +133,94 @@ function buildPeriodReport(data: Page, context: string, measure: Measure): Inven
   };
 }
 
+const accountPageSize = 25;
+
+function InventoryAccountRows({ group, measure, from, to }: {
+  group: ReturnType<typeof groupInventoryRowsByAccount<Row>>[number];
+  measure: Measure;
+  from: string;
+  to: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [requestedPage, setPage] = useState(1);
+  const total = group.rows.length;
+  const pages = Math.ceil(total / accountPageSize);
+  const page = Math.min(requestedPage, pages);
+  const offset = (page - 1) * accountPageSize;
+  const visibleRows = expanded ? group.rows.slice(offset, offset + accountPageSize) : [];
+  const reportColumns = measureColumns(measure);
+  const colSpan = 3 + reportColumns.length;
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+
+  return (
+    <tbody>
+      <tr className="border-t bg-slate-100/80">
+        <td colSpan={colSpan} className="p-2">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(value => !value)}
+            className="sticky left-2 flex max-w-[calc(100vw-4rem)] flex-wrap items-center gap-x-2 gap-y-1 rounded text-left hover:text-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"
+          >
+            <span className="flex items-center gap-1 font-semibold">
+              <Chevron aria-hidden="true" className="size-4 shrink-0" />
+              {group.label}
+            </span>
+            <span className="text-[11px] text-slate-600">
+              {total} lines · Closing {printMoney(sum(group.rows, "closing_value"))}
+            </span>
+          </button>
+        </td>
+      </tr>
+      {expanded && <>
+        {pages > 1 && (
+          <tr className="border-t">
+            <td colSpan={colSpan} className="px-2 pb-2">
+              <nav aria-label={`Stock lines for ${group.label}`} className="sticky left-2 w-72 max-w-[calc(100vw-4rem)]">
+                <Pagination page={page} pages={pages} onChange={setPage} total={total} pageSize={accountPageSize} noun="stock lines" />
+              </nav>
+            </td>
+          </tr>
+        )}
+        {visibleRows.map((row) => (
+          <tr key={row.id} className="border-t">
+            <td className="inventory-report-item p-2" title={row.product_name}>
+              <Link
+                className="font-medium text-emerald-700 underline"
+                to={`/inventory/movements?product_id=${row.product_id}&warehouse_id=${row.warehouse_id}&date_from=${from}&date_to=${to}`}
+              >
+                {row.product_code}
+              </Link>
+              <span className="inventory-report-item-name text-slate-500"> — {row.product_name}</span>
+              {row.missing_inventory_snapshot && (
+                <span className="ml-1 text-amber-700" title="Inventory snapshot missing — review">⚠</span>
+              )}
+            </td>
+            <td>{row.warehouse}</td>
+            <td>{row.uom}</td>
+            {reportColumns.map(({ key, money }) => (
+              <td key={key} className="p-2 text-right tabular-nums">
+                {money ? printMoney(row[key]) : printNumber(row[key])}
+              </td>
+            ))}
+          </tr>
+        ))}
+        {totalsByUnit(group.rows, measure).map(([unit, rows]) => (
+          <tr key={unit} className="border-t bg-slate-50 font-medium">
+            <td colSpan={2} className="p-2 text-right text-slate-500">Subtotal</td>
+            <td>{unit}</td>
+            {reportColumns.map(({ key, money }) => (
+              <td key={key} className="p-2 text-right tabular-nums">
+                {money ? printMoney(sum(rows, key)) : printNumber(sum(rows, key))}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </>}
+    </tbody>
+  );
+}
+
 export default function InventoryPeriodReportPage() {
   const user = useAuth((state) => state.user);
   const [unit, setUnit] = useState("");
@@ -195,6 +285,7 @@ export default function InventoryPeriodReportPage() {
   };
   const groups = groupInventoryRowsByAccount(query.data?.items ?? []);
   const items = query.data?.items ?? [];
+  const filterKey = JSON.stringify(params);
   return (
     <DataWorkspace area="Inventory">
       <PageHeader
@@ -327,56 +418,9 @@ export default function InventoryPeriodReportPage() {
                 ))}
               </tr>
             </thead>
-            <tbody>
-              {groups.map((group) => (
-                <Fragment key={group.key || "unmapped"}>
-                  <tr className="border-t bg-slate-100/80">
-                    <td colSpan={3 + reportColumns.length} className="p-2">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <span className="font-semibold">{group.label}</span>
-                        <span className="text-[11px] font-normal text-slate-500">
-                          {group.rows.length} lines · Closing {printMoney(sum(group.rows, "closing_value"))}
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                  {group.rows.map((row) => (
-                    <tr key={row.id} className="border-t">
-                      <td className="inventory-report-item p-2" title={row.product_name}>
-                        <Link
-                          className="font-medium text-emerald-700 underline"
-                          to={`/inventory/movements?product_id=${row.product_id}&warehouse_id=${row.warehouse_id}&date_from=${from}&date_to=${to}`}
-                        >
-                          {row.product_code}
-                        </Link>
-                        <span className="inventory-report-item-name text-slate-500"> — {row.product_name}</span>
-                        {row.missing_inventory_snapshot && (
-                          <span className="ml-1 text-amber-700" title="Inventory snapshot missing — review">⚠</span>
-                        )}
-                      </td>
-                      <td>{row.warehouse}</td>
-                      <td>{row.uom}</td>
-                      {reportColumns.map(({ key, money }) => (
-                        <td key={key} className="p-2 text-right tabular-nums">
-                          {money ? printMoney(row[key]) : printNumber(row[key])}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                  {totalsByUnit(group.rows, measure).map(([unit, rows]) => (
-                    <tr key={unit} className="border-t bg-slate-50 font-medium">
-                      <td colSpan={2} className="p-2 text-right text-slate-500">Subtotal</td>
-                      <td>{unit}</td>
-                      {reportColumns.map(({ key, money }) => (
-                        <td key={key} className="p-2 text-right tabular-nums">
-                          {money ? printMoney(sum(rows, key)) : printNumber(sum(rows, key))}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </Fragment>
-              ))}
-            </tbody>
+            {groups.map(group => (
+              <InventoryAccountRows key={`${filterKey}:${group.key}`} group={group} measure={measure} from={from} to={to} />
+            ))}
             <tfoot>
               {totalsByUnit(items, measure).map(([unit, rows]) => (
                 <tr key={unit} className="border-t-2 border-slate-300 bg-slate-100 font-semibold">
