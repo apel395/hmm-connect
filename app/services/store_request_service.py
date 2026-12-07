@@ -17,7 +17,7 @@ from app.models.warehouse import Warehouse
 from app.schemas.approval import ApprovalDecisionRequest
 from app.schemas.store_request import StoreRequestCreate, StoreRequestIssueCreate
 from app.services.activity_service import AuditService
-from app.services.approval import approve_current_step, get_request, reject_current_step, start_approval
+from app.services.approval import approve_current_step, get_request, reject_current_step, reset_approval, start_approval
 from app.services.document_number import next_document_number
 from app.services.direct_coa_service import DirectCoaService
 from app.services.organization_dimensions import validate_dimensions
@@ -170,10 +170,12 @@ class StoreRequestService:
         if not request:
             raise HTTPException(status_code=404, detail="Store Request not found")
         enforce_location_access(current_user, request.location_id)
-        if request.status != "DRAFT":
-            raise HTTPException(status_code=409, detail="Only draft Store Requests can be submitted")
+        if request.status not in ("DRAFT", "REJECTED"):
+            raise HTTPException(status_code=409, detail="Only draft or rejected Store Requests can be submitted")
         StoreRequestService._assert_request_integrity(db, request, current_user)
         StoreRequestService._validate_available_stock(db, request)
+        if request.status == "REJECTED":
+            reset_approval(db, entity_type="STORE_REQUEST", entity_id=request.id)
         start_approval(db, entity_type="STORE_REQUEST", entity_id=request.id, workflow_code="SR_APPROVAL", user=current_user)
         request.status = "PENDING_APPROVAL"
         AuditService.log(
