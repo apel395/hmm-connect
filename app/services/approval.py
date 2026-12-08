@@ -173,11 +173,12 @@ def _ensure_default_workflow(db: Session, *, workflow_code: str, user=None) -> A
 
     if workflow_code in ("SR_APPROVAL", "RR_APPROVAL"):
         target_name = "Store Request Approval" if workflow_code == "SR_APPROVAL" else "Receiving Report Approval"
+        chain = ((1, "Store Approval", "STORE"),)
         role = _role_by_name(db, "STORE")
         if not role:
             missing = "Store Requests" if workflow_code == "SR_APPROVAL" else "Receiving Reports"
             raise HTTPException(status_code=409, detail=f"Configure the STORE role before submitting {missing}")
-        if not workflow.steps or not _workflow_matches_chain(workflow, WORKFLOW_CHAINS[workflow_code]):
+        if not workflow.steps or not _workflow_matches_chain(workflow, chain):
             workflow.name = target_name
             workflow.steps.clear()
             workflow.steps.append(ApprovalWorkflowStep(step_order=1, name="Store Approval", approver_role_id=role.id))
