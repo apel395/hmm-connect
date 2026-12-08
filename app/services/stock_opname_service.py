@@ -307,9 +307,11 @@ class StockOpnameService:
         req = normalize_stock_opname_approval(db, get_request(db, "STOCK_OPNAME", op.id, for_update=True))
         if not req:
             raise HTTPException(500, "Approval workflow not found")
-        approve_current_step(
-            db, request=req, user=current_user, comment=data.comment if data else None
-        )
+        # Legacy in-flight chain may already satisfy the new single-level rule.
+        if req.status != "APPROVED":
+            approve_current_step(
+                db, request=req, user=current_user, comment=data.comment if data else None
+            )
         db.flush()
         db.refresh(req)
         if req.status == "APPROVED":
