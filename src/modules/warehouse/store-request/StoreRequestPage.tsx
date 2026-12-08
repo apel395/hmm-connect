@@ -2,7 +2,7 @@ import DataWorkspace, { WorkspaceFilters } from "@/components/workspace/DataWork
 import InventoryPrintButton from "@/components/print/InventoryPrintButton";
 import { inventoryDocumentReport } from "@/modules/warehouse/inventory/print/reports";
 import InventoryReportHeading from "@/components/print/InventoryReportHeading";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import PageHeader from "@/components/common/PageHeader";
@@ -16,6 +16,7 @@ import Loading from "@/components/ui/Loading";
 import SearchableSelect from "@/components/form/SearchableSelect";
 import { FORM_UI } from "@/config/formUi";
 import useAuthorization from "@/hooks/useAuthorization";
+import useAuthStore from "@/store/auth";
 import ProductCombobox, { type ProductComboboxOption } from "@/components/form/ProductCombobox";
 import { listBusinessUnits, listDepartments, listLocations } from "@/modules/admin/organization/api";
 import { useWarehouses } from "@/modules/master/warehouses/hooks/useWarehouses";
@@ -41,6 +42,7 @@ export default function StoreRequestPage() {
   const canCreate = isSuperuser() || hasPermission("store_request.manage");
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const user = useAuthStore((state) => state.user);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [requestDate, setRequestDate] = useState(() => new Date().toLocaleDateString("en-CA", {timeZone:"Asia/Jakarta"}));
@@ -65,6 +67,37 @@ export default function StoreRequestPage() {
   const locations = useQuery({ queryKey: ["locations", businessUnitId], queryFn: () => listLocations(businessUnitId ?? {}), enabled: !!businessUnitId });
   const warehouses = useWarehouses();
   const locationWarehouses = useMemo(() => (warehouses.data ?? []).filter((row) => row.is_active && row.location_id === locationId), [warehouses.data, locationId]);
+  useEffect(() => {
+    if (!showCreate) return;
+    if (!businessUnitId) {
+      const preferred = user?.default_business_unit_id ?? user?.business_unit_id;
+      const rows = (businessUnits.data ?? []).filter((r:any)=>r.is_active);
+      const match = rows.find((r:any)=>r.id === preferred);
+      if (match) setBusinessUnitId(match.id);
+      else if (rows.length === 1) setBusinessUnitId(rows[0].id);
+    }
+  }, [showCreate, businessUnitId, businessUnits.data, user?.default_business_unit_id, user?.business_unit_id]);
+  useEffect(() => {
+    if (!showCreate || !businessUnitId || locationId) return;
+    const preferred = user?.default_location_id ?? user?.location_id;
+    const rows = (locations.data ?? []).filter((r:any)=>r.is_active);
+    const match = rows.find((r:any)=>r.id === preferred);
+    if (match) setLocationId(match.id);
+    else if (rows.length === 1) setLocationId(rows[0].id);
+  }, [showCreate, businessUnitId, locationId, locations.data, user?.default_location_id, user?.location_id]);
+  useEffect(() => {
+    if (!showCreate || !locationId || departmentId) return;
+    const preferred = user?.default_department_id ?? user?.department_id;
+    const rows = (departments.data ?? []).filter((r:any)=>r.is_active);
+    const match = rows.find((r:any)=>r.id === preferred);
+    if (match) setDepartmentId(match.id);
+    else if (rows.length === 1) setDepartmentId(rows[0].id);
+  }, [showCreate, locationId, departmentId, departments.data, user?.default_department_id, user?.department_id]);
+  useEffect(() => {
+    if (!showCreate || !locationId) return;
+    if (warehouseId && !locationWarehouses.some((row) => row.id === warehouseId)) chooseWarehouse(undefined);
+    if (!warehouseId && locationWarehouses.length === 1) chooseWarehouse(locationWarehouses[0].id);
+  }, [showCreate, locationId, warehouseId, locationWarehouses]);
   const productIds = useMemo(() => [...new Set(items.flatMap((row) => row.product_id ? [row.product_id] : []))].sort((a, b) => a - b), [items]);
   const availability = useQuery({ queryKey: ["store-request-availability", warehouseId, productIds], queryFn: async () => (await storeRequestApi.availability(warehouseId!, productIds)).data, enabled: showCreate && !!warehouseId && productIds.length > 0 });
   const stockByProduct = useMemo(() => new Map((availability.data ?? []).map((row) => [row.product_id, Number(row.available_stock)])), [availability.data]);

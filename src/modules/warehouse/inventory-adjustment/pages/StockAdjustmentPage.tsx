@@ -116,7 +116,10 @@ export default function StockAdjustmentPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setWarehouseId(undefined);
+    const preferredLocation = (user as any)?.default_location_id ?? (user as any)?.location_id;
+    const preferredWarehouse = (warehouses ?? []).find((w:any)=>w.is_active && preferredLocation && w.location_id === preferredLocation);
+    const onlyWarehouse = (warehouses ?? []).filter((w:any)=>w.is_active);
+    setWarehouseId(preferredWarehouse?.id ?? (onlyWarehouse.length === 1 ? onlyWarehouse[0].id : undefined));
     setAdjustmentDate(new Date().toISOString().slice(0, 10));
     setReason("");
     setNotes("");
