@@ -74,13 +74,14 @@ def _copy_tax(target, source, base_amount):
 
 @event.listens_for(OrmSession, "before_flush")
 def _sync_purchasing_tax_snapshots(session, _flush_context, _instances):
-    from app.models.goods_receipt import GoodsReceipt, GoodsReceiptItem
+    from app.models.goods_receipt import GoodsReceipt, GoodsReceiptItem, receipt_line_subtotal
     from app.models.market_list import MarketList, MarketListItem
     from app.models.purchase_order import PurchaseOrder
     from app.models.purchase_order_item import PurchaseOrderItem
     from app.models.purchase_requisition import PurchaseRequisition
     from app.models.purchase_requisition_item import PurchaseRequisitionItem
     from app.models.supplier_invoice import SupplierInvoice, SupplierInvoiceLine
+    from app.schemas.supplier_invoice import money
 
     candidates = set(session.new).union(session.dirty)
 
@@ -116,7 +117,9 @@ def _sync_purchasing_tax_snapshots(session, _flush_context, _instances):
             # AP owns the invoice VAT decision. Preserve its explicit transaction snapshot.
             _copy_tax(row, row, Decimal(row.quantity or 0) * Decimal(row.unit_price or 0))
             row.tax_amount = row.tax_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            row.line_amount = Decimal(row.quantity or 0) * Decimal(row.unit_price or 0)
+            amount = Decimal(row.quantity or 0) * Decimal(row.unit_price or 0)
+            invoice = row.invoice
+            row.line_amount = money(amount) if invoice and invoice.goods_receipt_id and invoice.source_type != "HISTORICAL_IMPORT" else amount
 
     headers = set()
     for row in candidates:
@@ -145,9 +148,9 @@ def _sync_purchasing_tax_snapshots(session, _flush_context, _instances):
             header.tax_amount = sum((Decimal(i.tax_amount or 0) for i in header.items), ZERO)
             header.total_amount = header.subtotal - Decimal(header.discount_amount or 0) + header.tax_amount
         elif isinstance(header, GoodsReceipt):
-            header.subtotal = sum((Decimal(i.quantity or 0) * Decimal(i.unit_cost or 0) for i in header.items), ZERO)
+            header.subtotal = sum((receipt_line_subtotal(i) for i in header.items), ZERO)
             if header.source_type == "SUPPLIER_REPLACEMENT":
-                header.subtotal = sum((Decimal(i.replacement_line_value) if i.replacement_line_value is not None else (Decimal(i.quantity or 0) * Decimal(i.unit_cost or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) for i in header.items), ZERO)
+                header.subtotal = sum((Decimal(i.replacement_line_value) if i.replacement_line_value is not None else receipt_line_subtotal(i) for i in header.items), ZERO)
             header.tax_amount = sum((Decimal(i.tax_amount or 0) for i in header.items), ZERO)
             # Keep the model's flush-time tax snapshot authoritative without
             # discarding supplier document charges captured at receiving. The
@@ -156,7 +159,10 @@ def _sync_purchasing_tax_snapshots(session, _flush_context, _instances):
                         for kind in ("shipping", "admin", "other")), ZERO)
             header.total_amount = header.subtotal + header.tax_amount + fees
         elif isinstance(header, SupplierInvoice):
-            header.subtotal = sum((Decimal(i.quantity or 0) * Decimal(i.unit_price or 0) for i in header.lines), ZERO)
+            amounts = (Decimal(i.quantity or 0) * Decimal(i.unit_price or 0) for i in header.lines)
+            if header.goods_receipt_id and header.source_type != "HISTORICAL_IMPORT":
+                amounts = map(money, amounts)
+            header.subtotal = sum(amounts, ZERO)
             # Historical imports can carry authoritative invoice-level PPN from
             # the source workbook even when receiving-linked lines themselves
             # have no tax snapshot. Do not erase that source-backed PPN on flush.

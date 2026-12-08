@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.dependencies.authorization import has_permission
-from app.models.goods_receipt import GoodsReceipt, GoodsReceiptItem
+from app.models.goods_receipt import GoodsReceipt, GoodsReceiptItem, receipt_line_subtotal
 from app.models.chart_of_account import ChartOfAccount
 from app.models.inventory import Inventory
 from app.models.journal_entry import JournalEntry
@@ -26,6 +26,7 @@ from app.models.supplier import Supplier
 from app.models.supplier_invoice import SupplierInvoice, SupplierInvoiceLine
 from app.models.warehouse import Warehouse
 from app.schemas.goods_receipt import GoodsReceiptCostCorrection, GoodsReceiptCreate, GoodsReceiptUpdate
+from app.schemas.supplier_invoice import money
 from app.services.activity_service import ActivityService
 from app.services.document_number import next_document_number
 from app.services.direct_coa_service import DirectCoaService
@@ -223,13 +224,12 @@ class GoodsReceiptService:
         subtotal = ZERO
         tax = ZERO
         for item in receipt.items:
-            line_subtotal = Decimal(item.quantity or 0) * Decimal(item.unit_cost or 0)
             item.tax_amount = cls._tax_amount(
                 Decimal(item.quantity or 0), Decimal(item.unit_cost or 0), bool(item.is_taxable), Decimal(item.tax_rate or 0)
             )
-            subtotal += line_subtotal
+            subtotal += receipt_line_subtotal(item)
             tax += Decimal(item.tax_amount or 0)
-        receipt.subtotal = subtotal.quantize(MONEY, rounding=ROUND_HALF_UP)
+        receipt.subtotal = subtotal
         receipt.tax_amount = tax.quantize(MONEY, rounding=ROUND_HALF_UP)
         discount = Decimal(getattr(receipt, "discount_amount", 0) or 0)
         if discount < 0 or discount > receipt.subtotal:
@@ -289,21 +289,17 @@ class GoodsReceiptService:
                     resolver, receipt, item.product, getattr(item, "expense_account_id", None), destination
                 )
 
-            amount = (
-                Decimal(item.quantity or 0) * Decimal(item.unit_cost or 0)
-            ).quantize(MONEY, rounding=ROUND_HALF_UP)
+            amount = receipt_line_subtotal(item)
             grouped[debit_account.id] = grouped.get(debit_account.id, ZERO) + amount
 
-        subtotal = sum(grouped.values(), ZERO).quantize(
-            MONEY,
-            rounding=ROUND_HALF_UP,
-        )
-        if subtotal != Decimal(receipt.subtotal or 0):
+        subtotal = sum(grouped.values(), ZERO)
+        receipt_subtotal = money(receipt.subtotal)
+        if subtotal != receipt_subtotal:
             raise HTTPException(
                 status_code=409,
                 detail=(
                     "Goods receipt accounting value does not match its subtotal: "
-                    f"{subtotal} != {receipt.subtotal}"
+                    f"{subtotal} != {receipt_subtotal} (difference: {subtotal - receipt_subtotal:+.2f})"
                 ),
             )
 

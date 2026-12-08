@@ -600,7 +600,7 @@ class SupplierInvoiceService:
                 quantity=item.quantity,
                 uom=item.product.uom if item.product else None,
                 unit_price=item.unit_cost,
-                line_amount=(Decimal(item.quantity) * Decimal(item.unit_cost)).quantize(Decimal("0.01")),
+                line_amount=money(Decimal(item.quantity) * Decimal(item.unit_cost)),
                 is_taxable=bool(item.is_taxable),
                 tax_rate=Decimal(item.tax_rate or 0),
                 tax_amount=Decimal(item.tax_amount or 0),
@@ -624,7 +624,7 @@ class SupplierInvoiceService:
             item = items[line.goods_receipt_item_id]
             line.quantity = item.quantity
             line.unit_price = item.unit_cost
-            line.line_amount = (Decimal(item.quantity) * Decimal(item.unit_cost)).quantize(Decimal("0.01"))
+            line.line_amount = money(Decimal(item.quantity) * Decimal(item.unit_cost))
             line.tax_amount = item.tax_amount
         invoice.subtotal = receipt.subtotal
         invoice.tax_amount = receipt.tax_amount

@@ -4,10 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import update
 
 from app.models.accounting_setting import AccountingSetting
 from app.models.chart_of_account import ChartOfAccount
 from app.models.general_ledger import GeneralLedger
+from app.models.goods_receipt import GoodsReceipt
 from app.models.journal_entry import JournalEntry
 from app.models.role import Role
 from app.models.stock_movement import StockMovement
@@ -261,3 +263,27 @@ def test_invoice_snapshots_respect_each_mixed_receipt_line(stock_db):
         db.add(line);db.flush()
         account = DirectCoaService(db).snapshot_invoice_line(invoice, line)
         assert account.id == (products[0].inventory_account_id if item.product_id == products[0].id else expense.id)
+
+
+def test_post_existing_mixed_receipt_with_fractional_line_amounts(stock_db):
+    data = setup_receiving(stock_db)
+    db, _, user, products, _, _, _ = data
+    receipt = create(data, items=[
+        dict(product_id=product.id, quantity=1, unit_cost=Decimal("10.0050"))
+        for product in products
+    ])
+    assert receipt.subtotal == Decimal("20.02")
+
+    # Older drafts rounded the combined raw subtotal once.
+    db.execute(update(GoodsReceipt).where(GoodsReceipt.id == receipt.id).values(subtotal=Decimal("20.01"), total_amount=Decimal("20.01")))
+    db.commit()
+
+    posted = Service.post(db, receipt_id=receipt.id, user=user)
+    journal = db.query(JournalEntry).filter_by(reference_type="GOODS_RECEIPT", reference_id=receipt.id).one()
+    invoice = db.query(SupplierInvoice).filter_by(goods_receipt_id=receipt.id).one()
+    assert posted.status == "POSTED"
+    assert posted.subtotal == posted.total_amount == Decimal("20.02")
+    assert sum(line.debit for line in journal.lines) == sum(line.credit for line in journal.lines) == posted.subtotal
+    assert sum(line.line_amount for line in invoice.lines) == invoice.subtotal == posted.subtotal
+    assert [line.line_amount for line in invoice.lines] == [Decimal("10.01"), Decimal("10.01")]
+    assert db.query(StockMovement).count() == 1

@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Numeric, String, Tex
 from sqlalchemy.orm import Mapped, Session as OrmSession, mapped_column, relationship
 
 from app.models.base import Base
+from app.schemas.supplier_invoice import money
 
 
 class GoodsReceipt(Base):
@@ -84,6 +85,10 @@ class GoodsReceiptItem(Base):
     goods_receipt = relationship("GoodsReceipt", back_populates="items")
     purchase_order_item = relationship("PurchaseOrderItem", back_populates="goods_receipt_items")
     product = relationship("Product")
+
+
+def receipt_line_subtotal(item: GoodsReceiptItem) -> Decimal:
+    return money(Decimal(item.quantity or 0) * Decimal(item.unit_cost or 0))
 
 
 @event.listens_for(OrmSession, "before_flush")
