@@ -112,6 +112,9 @@ export default function StockOpnameDetailPage() {
     mutationFn: () => stockOpnameApi.unpost(id),
     onSuccess: refresh,
   });
+  const approve = useMutation({ mutationFn: () => stockOpnameApi.approve(id), onSuccess: refresh });
+  const [rejectReason, setRejectReason] = useState("");
+  const reject = useMutation({ mutationFn: () => stockOpnameApi.reject(id, rejectReason), onSuccess: async () => { setRejectReason(""); await refresh(); } });
   const voidIt = useMutation({
     mutationFn: (reason: string) => stockOpnameApi.void(id, reason),
     onSuccess: () => {
@@ -119,7 +122,7 @@ export default function StockOpnameDetailPage() {
       navigate("/stock-opnames");
     },
   });
-  const actionError = save.error || saveItem.error || setAllUncountedSystem.error || submit.error || post.error || unpost.error || voidIt.error;
+  const actionError = save.error || saveItem.error || setAllUncountedSystem.error || submit.error || approve.error || reject.error || post.error || unpost.error || voidIt.error;
   const askVoid = () => {
     const reason = window.prompt(
       "Void this Stock Opname? This cancels the count and lets you create a new one. Reason (required):",
@@ -222,6 +225,9 @@ export default function StockOpnameDetailPage() {
                   Resubmit
                 </Button>
               )}
+              {d.status === "PENDING_APPROVAL" && d.allowed_actions?.can_approve === true && (
+                <Button disabled={approve.isPending} onClick={() => approve.mutate()}>Approve</Button>
+              )}
               {d.status === "APPROVED" && d.items.length > 0 && d.allowed_actions?.can_post === true && (
                 <Button disabled={post.isPending} onClick={() => post.mutate()}>
                   Post Adjustment
@@ -259,6 +265,7 @@ export default function StockOpnameDetailPage() {
           </p>
         )}
         <ModuleSummary metrics={summaryMetrics} />
+        {d.status === "PENDING_APPROVAL" && d.allowed_actions?.can_reject === true && <Card className="p-4"><div className="flex flex-col gap-3 md:flex-row"><input className={`${input} flex-1`} placeholder="Rejection reason" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} /><Button variant="secondary" disabled={!rejectReason.trim() || reject.isPending} onClick={() => reject.mutate()}>Reject</Button></div></Card>}
         <Card className="p-4">
           <div className="grid gap-3 text-xs md:grid-cols-4">
             <div>
