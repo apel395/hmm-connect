@@ -403,7 +403,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
         onReviewError(label ? `${label} — ${field.validationMessage}` : field.validationMessage);
       }
     }} className="grid gap-4 xl:grid-cols-[minmax(18rem,21rem)_minmax(0,1fr)]">
-      <div className="min-w-0 space-y-3 self-start">
+      <div className="min-w-0 space-y-3 self-start xl:sticky xl:top-2 xl:max-h-[calc(100dvh-12rem)] xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
         <div className="flex flex-wrap gap-1" aria-label="Source photos">
           {photoPages.map(page => <Button key={page} type="button" size="sm"
             variant={currentPhoto === page - 1 ? "primary" : "outline"} onClick={() => setCurrentPhoto(page - 1)}>
