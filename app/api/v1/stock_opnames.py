@@ -55,15 +55,6 @@ def _row(opname: StockOpname, user=None):
 
 
 def _detail(db: Session, opname: StockOpname, user):
-    req = get_request(db, "STOCK_OPNAME", opname.id)
-    if req and req.status == "PENDING":
-        before = (req.status, req.current_step_order, [(s.step_order, s.name, s.approver_role_name, s.status) for s in req.steps])
-        normalize_stock_opname_approval(db, req)
-        after = (req.status, req.current_step_order, [(s.step_order, s.name, s.approver_role_name, s.status) for s in req.steps])
-        if before != after:
-            db.commit()
-            db.refresh(req)
-            db.refresh(opname)
     payload = {
         **_row(opname, user),
         "notes": opname.notes,
