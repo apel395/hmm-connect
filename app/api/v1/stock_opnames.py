@@ -55,8 +55,6 @@ def _row(opname: StockOpname, user=None):
 
 
 def _detail(db: Session, opname: StockOpname, user):
-    normalize_stock_opname_approval(db, get_request(db, "STOCK_OPNAME", opname.id))
-    db.flush()
     payload = {
         **_row(opname, user),
         "notes": opname.notes,
