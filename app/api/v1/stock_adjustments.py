@@ -88,6 +88,7 @@ def list_adjustments(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    StockAdjustmentService._require(user, "inventory.view")
     query = apply_warehouse_scope(db.query(StockAdjustment), user)
     if status and status.upper() != "ALL":
         query = query.filter(StockAdjustment.status == status.upper())
@@ -135,6 +136,7 @@ def create_adjustment(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    StockAdjustmentService._require(user, "inventory.adjust")
     return serialize_adjustment(
         StockAdjustmentService.create(db, data=data, user=user)
     )
@@ -146,6 +148,7 @@ def get_adjustment(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    StockAdjustmentService._require(user, "inventory.view")
     adjustment = (
         apply_warehouse_scope(db.query(StockAdjustment), user)
         .filter(StockAdjustment.id == adjustment_id)
@@ -163,12 +166,12 @@ def update_adjustment(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    StockAdjustmentService._require(user, "inventory.adjust")
     adjustment = (
         apply_warehouse_scope(db.query(StockAdjustment), user)
         .filter(StockAdjustment.id == adjustment_id)
         .first()
     )
-    StockAdjustmentService._require(user, "inventory.adjust")
     if not adjustment:
         raise HTTPException(status_code=404, detail="Stock Adjustment not found")
     return serialize_adjustment(
@@ -182,6 +185,7 @@ def post_adjustment(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    StockAdjustmentService._require(user, "inventory.adjust")
     adjustment = (
         apply_warehouse_scope(db.query(StockAdjustment), user)
         .filter(StockAdjustment.id == adjustment_id)
@@ -200,6 +204,7 @@ def void_adjustment(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    StockAdjustmentService._require(user, "inventory.adjust")
     return serialize_adjustment(
         StockAdjustmentService.void(db, adjustment_id=adjustment_id, user=user)
     )

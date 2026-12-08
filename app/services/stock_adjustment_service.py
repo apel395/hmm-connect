@@ -19,7 +19,8 @@ from app.schemas.stock_adjustment import (
 )
 from app.services.activity_service import ActivityService
 from app.services.document_number import next_document_number
-from app.services.location_access import apply_warehouse_scope
+from app.services.fiscal_period_service import FiscalPeriodService
+from app.services.location_access import apply_warehouse_scope, enforce_warehouse_access
 from app.services.organization_dimensions import validate_dimensions
 
 ZERO = Decimal("0")
@@ -33,12 +34,16 @@ class StockAdjustmentService:
             raise HTTPException(403, f"{permission_code} permission required")
 
     @staticmethod
-    def _get(db: Session, adjustment_id: int, *, lock: bool = False) -> StockAdjustment:
+    def _get(db: Session, adjustment_id: int, *, lock: bool = False, user: User | None = None) -> StockAdjustment:
         query = db.query(StockAdjustment).filter(StockAdjustment.id == adjustment_id)
+        if user is not None:
+            query = apply_warehouse_scope(query.join(Warehouse, Warehouse.id == StockAdjustment.warehouse_id), user)
         query = query.with_for_update() if lock else query
         row = query.first()
         if not row:
             raise HTTPException(404, "Stock Adjustment not found")
+        if user is not None and row.warehouse:
+            enforce_warehouse_access(user, row.warehouse)
         return row
 
     @staticmethod
@@ -127,6 +132,7 @@ class StockAdjustmentService:
     def create(cls, db: Session, *, data: StockAdjustmentCreate, user: User) -> StockAdjustment:
         cls._require(user, "inventory.adjust")
         warehouse = cls._scoped_warehouse(db, data.warehouse_id, user)
+        enforce_warehouse_access(user, warehouse)
         business_unit_id, location_id, department_id = cls._dimensions(db, warehouse, data)
         adjustment = StockAdjustment(
             adjustment_number=next_document_number(db, "ADJ", digits=5, day=True),
@@ -172,6 +178,7 @@ class StockAdjustmentService:
         user: User,
     ) -> StockAdjustment:
         cls._require(user, "inventory.adjust")
+        adjustment = cls._get(db, adjustment.id, lock=True, user=user)
         if adjustment.status != "DRAFT":
             raise HTTPException(409, "Only draft Stock Adjustments can be edited")
         if data.reason is not None:
@@ -273,7 +280,7 @@ class StockAdjustmentService:
     @classmethod
     def void(cls, db: Session, *, adjustment_id: int, user: User) -> StockAdjustment:
         cls._require(user, "inventory.adjust")
-        adjustment = cls._get(db, adjustment_id, lock=True)
+        adjustment = cls._get(db, adjustment_id, lock=True, user=user)
         if adjustment.status == "POSTED":
             raise HTTPException(409, "Posted Stock Adjustments cannot be voided; create a reversing adjustment")
         if adjustment.status == "VOID":
