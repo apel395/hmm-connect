@@ -93,13 +93,6 @@ def normalize_stock_opname_approval(db: Session, request: ApprovalRequest | None
         return request
     steps = sorted(request.steps, key=lambda s: (s.step_order, s.id or 0))
     if len(steps) <= 1:
-        if steps:
-            steps[0].name = "Store / PM Approval"
-            steps[0].approver_role_name = "STORE"
-            db.flush()
-        return request
-    allowed = {_normalized_role_name("STORE"), _normalized_role_name("CHEF"), _normalized_role_name("PM/CAMP BOSS")}
-    if not all(_normalized_role_name(s.approver_role_name) in allowed for s in steps):
         return request
     store_steps = [s for s in steps if _normalized_role_name(s.approver_role_name) == _normalized_role_name("STORE")]
     primary = store_steps[0] if store_steps else steps[0]
@@ -115,7 +108,8 @@ def normalize_stock_opname_approval(db: Session, request: ApprovalRequest | None
         primary.approver_role_name = "STORE"
         primary.step_order = 1
         for step in extra_steps:
-            db.delete(step)
+            if step.status in {"PENDING", "WAITING"}:
+                db.delete(step)
         request.status = "APPROVED"
         request.current_step_order = None
         request.completed_at = primary.decided_at or datetime.now(timezone.utc)
@@ -131,7 +125,8 @@ def normalize_stock_opname_approval(db: Session, request: ApprovalRequest | None
     primary.decided_at = None
     primary.decision_comment = None
     for step in extra_steps:
-        db.delete(step)
+        if step.status in {"PENDING", "WAITING"}:
+            db.delete(step)
     request.current_step_order = 1
     db.flush()
     return request
@@ -373,8 +368,11 @@ def can_user_decide_step(step: ApprovalRequestStep, user) -> bool:
     required = _normalized_role_name(step.approver_role_name)
     role_ok = required in normalized_user_roles
     # Stock Opname: single-level approval, either STORE or PM/CAMP BOSS may decide.
-    if not role_ok and required == _normalized_role_name("STORE") and getattr(step, "request", None) and step.request.entity_type == "STOCK_OPNAME":
-        role_ok = _normalized_role_name("PM/CAMP BOSS") in normalized_user_roles
+    req = getattr(step, "request", None)
+    if not role_ok and req is not None and getattr(req, "entity_type", None) == "STOCK_OPNAME":
+        so_roles = {_normalized_role_name("STORE"), _normalized_role_name("PM/CAMP BOSS")}
+        if required in {_normalized_role_name("STORE"), _normalized_role_name("CHEF"), _normalized_role_name("PM/CAMP BOSS")}:
+            role_ok = bool(normalized_user_roles.intersection(so_roles))
     if not role_ok:
         return False
     effective_department = user.default_department or user.department
