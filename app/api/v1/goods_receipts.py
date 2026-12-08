@@ -35,6 +35,7 @@ from app.services.approval import (
     has_receiving_approval,
     current_steps,
     get_request,
+    normalize_receiving_approval,
     reject_current_step,
     start_approval,
 )
@@ -96,7 +97,7 @@ def _invoice_context(db: Session, receipt_id: int) -> dict:
 
 
 def receipt_actions(receipt: GoodsReceipt, user, db: Session):
-    approval = get_request(db, "GOODS_RECEIPT", receipt.id)
+    approval = normalize_receiving_approval(db, get_request(db, "GOODS_RECEIPT", receipt.id))
     approval_status = approval.status if approval else None
     can_decide = bool(
         approval
@@ -113,8 +114,8 @@ def receipt_actions(receipt: GoodsReceipt, user, db: Session):
                                    and not receipt.purchase_order_id and not receipt.market_list_id),
         "edit_block_reason": edit_block_reason(receipt, approval, user),
         "can_submit": receipt.status == "DRAFT" and receipt.source_type != "HISTORICAL_ENTRY" and approval is None and has_permission(user, "receiving.submit"),
-        "can_approve": can_decide and not has_receiving_approval(approval, user) and has_permission(user, "receiving.approve"),
-        "can_reject": can_decide and has_permission(user, "receiving.approve"),
+        "can_approve": can_decide and has_permission(user, "receiving.approve") and (is_superuser(user) or receipt.received_by_id != user.id),
+        "can_reject": can_decide and has_permission(user, "receiving.approve") and (is_superuser(user) or receipt.received_by_id != user.id),
         "can_post": receipt.status == "DRAFT" and (approval_status == "APPROVED" or (receipt.source_type == "HISTORICAL_ENTRY" and approval is None)) and has_permission(user, "receiving.post"),
         "can_return": receipt.status == "POSTED" and has_permission(user, "receiving.return"),
         "can_correct_cost": receipt.status == "POSTED" and GoodsReceiptService.can_correct_cost(user),
@@ -127,7 +128,7 @@ def receipt_actions(receipt: GoodsReceipt, user, db: Session):
 def serialize_receipt(receipt: GoodsReceipt, db: Session | None = None):
     purchase_order = receipt.purchase_order
     supplier = purchase_order.supplier if purchase_order else receipt.supplier
-    approval = get_request(db, "GOODS_RECEIPT", receipt.id) if db else None
+    approval = normalize_receiving_approval(db, get_request(db, "GOODS_RECEIPT", receipt.id)) if db else None
     physical_source_warehouse = None
     if (db is not None and receipt.status == "POSTED"
             and receipt.source_type == "HISTORICAL_ENTRY"):
@@ -597,7 +598,7 @@ def update_receipt(
     user=Depends(receiving_edit_user),
 ):
     receipt = _scoped_receipt_for_update(db, receipt_id, user)
-    approval = get_request(db, "GOODS_RECEIPT", receipt.id)
+    approval = normalize_receiving_approval(db, get_request(db, "GOODS_RECEIPT", receipt.id))
     if receipt.status != "DRAFT":
         raise HTTPException(409, "Only unposted Receiving Reports can be edited")
     if not can_edit_receiving(receipt, approval, user):
@@ -644,9 +645,11 @@ def submit_receipt(receipt_id: int, db: Session = Depends(get_db), user=Depends(
 @router.post("/{receipt_id}/approve")
 def approve_receipt(receipt_id: int, data: ApprovalDecisionRequest | None = None, db: Session = Depends(get_db), user=Depends(receiving_approve_user)):
     receipt = _scoped_receipt_for_update(db, receipt_id, user)
-    approval = get_request(db, "GOODS_RECEIPT", receipt.id)
+    approval = normalize_receiving_approval(db, get_request(db, "GOODS_RECEIPT", receipt.id))
     if not approval or approval.status != "PENDING":
         raise HTTPException(409, "Receiving report does not have pending approval")
+    if receipt.received_by_id == user.id and not is_superuser(user):
+        raise HTTPException(403, "The creator cannot approve their own receiving report")
     approve_current_step(db, request=approval, user=user, comment=data.comment if data else None)
     db.commit()
     db.refresh(receipt)
@@ -656,7 +659,7 @@ def approve_receipt(receipt_id: int, data: ApprovalDecisionRequest | None = None
 @router.post("/{receipt_id}/reject")
 def reject_receipt(receipt_id: int, data: ApprovalDecisionRequest, db: Session = Depends(get_db), user=Depends(receiving_approve_user)):
     receipt = _scoped_receipt_for_update(db, receipt_id, user)
-    approval = get_request(db, "GOODS_RECEIPT", receipt.id)
+    approval = normalize_receiving_approval(db, get_request(db, "GOODS_RECEIPT", receipt.id))
     if not approval or approval.status != "PENDING":
         raise HTTPException(409, "Receiving report does not have pending approval")
     reject_current_step(db, request=approval, user=user, comment=data.comment)
@@ -668,7 +671,7 @@ def reject_receipt(receipt_id: int, data: ApprovalDecisionRequest, db: Session =
 @router.post("/{receipt_id}/post")
 def post_receipt(receipt_id: int, db: Session = Depends(get_db), user=Depends(receiving_post_user)):
     receipt = _scoped_receipt_for_update(db, receipt_id, user)
-    approval = get_request(db, "GOODS_RECEIPT", receipt.id)
+    approval = normalize_receiving_approval(db, get_request(db, "GOODS_RECEIPT", receipt.id))
     historical = receipt.source_type == "HISTORICAL_ENTRY" and approval is None
     if not historical and (not approval or approval.status != "APPROVED"):
         raise HTTPException(409, "Receiving report must complete approval before posting")

@@ -31,7 +31,7 @@ MANAGER_APPROVAL_CHAIN = (
 WORKFLOW_CHAINS = {
     "PR_APPROVAL": LOCAL_APPROVAL_CHAIN,
     "ML_APPROVAL": MARKET_LIST_APPROVAL_CHAIN,
-    "RR_APPROVAL": ((1, "Store Approval", "STORE"), (2, "PM / Camp Boss Approval", "PM/CAMP BOSS")),
+    "RR_APPROVAL": ((1, "Store Approval", "STORE"),),
     "SO_APPROVAL": LOCAL_APPROVAL_CHAIN,
     "PO_APPROVAL": MANAGER_APPROVAL_CHAIN,
 }
@@ -49,6 +49,42 @@ def get_request(db: Session, entity_type: str, entity_id: int, *, for_update: bo
     if for_update:
         query = query.with_for_update()
     return query.first()
+
+
+def normalize_receiving_approval(db: Session, request: ApprovalRequest | None) -> ApprovalRequest | None:
+    """Collapse legacy 2-step RR approvals to the current single-store-step rule.
+
+    This keeps live/in-flight receiving docs workable after the workflow change:
+    - if STORE already approved and only legacy extra steps remain, complete approval;
+    - if STORE is still the pending step, drop legacy extra steps.
+    """
+    if not request or request.entity_type != "GOODS_RECEIPT" or request.status != "PENDING":
+        return request
+    steps = sorted(request.steps, key=lambda s: (s.step_order, s.id or 0))
+    if len(steps) <= 1:
+        return request
+    store_steps = [s for s in steps if _normalized_role_name(s.approver_role_name) == _normalized_role_name("STORE")]
+    extra_steps = [s for s in steps if _normalized_role_name(s.approver_role_name) != _normalized_role_name("STORE")]
+    # Only normalize the known legacy shape (STORE + PM/CAMP BOSS etc.)
+    if len(store_steps) != 1 or not extra_steps:
+        return request
+    store = store_steps[0]
+    if store.status == "APPROVED":
+        for step in extra_steps:
+            if step.status in {"PENDING", "WAITING"}:
+                db.delete(step)
+        request.status = "APPROVED"
+        request.current_step_order = None
+        request.completed_at = store.decided_at or datetime.now(timezone.utc)
+        _sync_document_status(db, request)
+        db.flush()
+        return request
+    if store.status == "PENDING" and request.current_step_order == store.step_order:
+        for step in extra_steps:
+            db.delete(step)
+        db.flush()
+        return request
+    return request
 
 
 def reset_approval(db: Session, entity_type: str, entity_id: int) -> None:
@@ -135,14 +171,17 @@ def _ensure_default_workflow(db: Session, *, workflow_code: str, user=None) -> A
         db.add(workflow)
         db.flush()
 
-    if workflow_code == "SR_APPROVAL":
-        if workflow.steps:
-            return workflow
+    if workflow_code in ("SR_APPROVAL", "RR_APPROVAL"):
+        target_name = "Store Request Approval" if workflow_code == "SR_APPROVAL" else "Receiving Report Approval"
         role = _role_by_name(db, "STORE")
         if not role:
-            raise HTTPException(status_code=409, detail="Configure the STORE role before submitting Store Requests")
-        workflow.steps.append(ApprovalWorkflowStep(step_order=1, name="Store Approval", approver_role_id=role.id))
-        db.flush()
+            missing = "Store Requests" if workflow_code == "SR_APPROVAL" else "Receiving Reports"
+            raise HTTPException(status_code=409, detail=f"Configure the STORE role before submitting {missing}")
+        if not workflow.steps or not _workflow_matches_chain(workflow, WORKFLOW_CHAINS[workflow_code]):
+            workflow.name = target_name
+            workflow.steps.clear()
+            workflow.steps.append(ApprovalWorkflowStep(step_order=1, name="Store Approval", approver_role_id=role.id))
+            db.flush()
         return workflow
 
     chain = WORKFLOW_CHAINS[workflow_code]
