@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
+import useAuthStore from "@/store/auth";
 import { stockOpnameApi } from "./api";
 import type { StockOpnameListParams, StockOpnameStatus } from "./types";
 
@@ -42,6 +43,7 @@ type CreateErrorPayload = { message?: string; opname_id?: number; opname_number?
 export default function StockOpnamePage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const user = useAuthStore((state) => state.user);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StockOpnameStatus | "ALL">("ALL");
@@ -58,11 +60,27 @@ export default function StockOpnamePage() {
   );
   const locations = useQuery({ queryKey: ["organization-locations", "active"], queryFn: () => listLocations({ is_active: true }) });
   useEffect(() => {
-    if (show && locations.data?.length === 1 && !locationId) setLocationId(locations.data[0].id);
-  }, [show, locations.data, locationId]);
+    if (!show) return;
+    if (!locationId) {
+      const preferred = user?.default_location_id ?? user?.location_id;
+      const match = (locations.data ?? []).find((l) => l.id === preferred);
+      if (match) setLocationId(match.id);
+      else if (locations.data?.length === 1) setLocationId(locations.data[0].id);
+    }
+  }, [show, locations.data, locationId, user?.default_location_id, user?.location_id]);
   useEffect(() => {
+    if (!show || !locationId || departmentId) return;
+    const preferred = user?.default_department_id ?? user?.department_id;
+    const rows = departments.data ?? [];
+    const match = rows.find((d) => d.id === preferred);
+    if (match) setDepartmentId(match.id);
+    else if (rows.length === 1) setDepartmentId(rows[0].id);
+  }, [show, locationId, departmentId, departments.data, user?.default_department_id, user?.department_id]);
+  useEffect(() => {
+    if (!show || !locationId) return;
     if (warehouseId && !locationWarehouses.some((warehouse) => warehouse.id === warehouseId)) setWarehouseId(undefined);
-  }, [warehouseId, locationWarehouses]);
+    if (!warehouseId && locationWarehouses.length === 1) setWarehouseId(locationWarehouses[0].id);
+  }, [show, locationId, warehouseId, locationWarehouses]);
   const listParams: StockOpnameListParams = {
     page,
     page_size: PAGE_SIZE,
