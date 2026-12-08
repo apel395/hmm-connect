@@ -146,7 +146,7 @@ def _decidable_step_predicate(user):
             ApprovalRequestStep.step_order == ApprovalRequest.current_step_order,
         )
 
-    names = role_names(user)
+    names = role_names(user) | {role.name for role in user.roles}
     if not names:
         return and_(ApprovalRequestStep.id == -1)
 

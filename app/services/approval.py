@@ -24,7 +24,7 @@ MARKET_LIST_APPROVAL_CHAIN = (
 
 MANAGER_APPROVAL_CHAIN = (
     (1, "Head Office Purchasing Approval", "HO PURCHASING"),
-    (2, "Finance Approval", "FINANCE"),
+    (2, "Cost Control Approval", "COST CONTROL"),
     (3, "General Manager Approval", "GENERAL MANAGER"),
 )
 
