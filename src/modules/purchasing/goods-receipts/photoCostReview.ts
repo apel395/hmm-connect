@@ -57,7 +57,7 @@ export function findPhotoCostDifferences<T extends CostLine>(lines: readonly T[]
     const amounts = rows.map(row => photoLineDpp(row.quantity, row.cost));
     const calculated = amounts.every(amount => amount !== null)
       ? amounts.reduce<bigint>((sum, amount) => sum + (amount ?? 0n), 0n) : null;
-    if (printed !== null && printed === calculated) return [];
+    if (calculated !== null && (printed === null || printed === calculated)) return [];
     const singleLine = source.quantities.length <= 1 && rows.length === 1;
     const suggested = singleLine && printed && printed > 0n ? suggestedUnitCost(rows[0].quantity, printed) : null;
     return [{ sourceIndex, source, rows, printed, calculated, singleLine, suggested }];

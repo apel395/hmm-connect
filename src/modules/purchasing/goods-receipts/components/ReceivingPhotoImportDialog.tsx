@@ -109,7 +109,7 @@ const options = (rows: { id: number; name: string; code?: string }[]) =>
 const money = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 });
 const unitCostFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 });
 
-function PhotoPreview({ file, jobId, page }: { file?: File; jobId?: string; page?: number }) {
+function PhotoPreview({ file, jobId, page, compact }: { file?: File; jobId?: string; page?: number; compact?: boolean }) {
   const [url, setUrl] = useState("");
   const storedPhoto = useQuery({
     queryKey: ["receiving-photo-source", jobId, page],
@@ -130,17 +130,18 @@ function PhotoPreview({ file, jobId, page }: { file?: File; jobId?: string; page
     return <Button variant="outline" type="button" onClick={() => void storedPhoto.refetch()}>Retry source photo</Button>;
   }
   return photo && url ? <a href={url} target="_blank" rel="noreferrer">
-    <img className="mx-auto max-h-[65vh] w-full rounded border bg-white object-contain" src={url} alt={file?.name ?? `Source photo ${page}`} />
+    <img className={`mx-auto w-full rounded border bg-white object-contain ${compact ? "max-h-40" : "max-h-[65vh]"}`} src={url} alt={file?.name ?? `Source photo ${page}`} />
   </a> : null;
 }
 
-function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, onDirtyChange, onReviewError }: {
+function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, onDirtyChange, reviewError, onReviewError }: {
   job: Job;
   files: File[];
   onSaved: (job: Job) => void;
   onSaving: (pending: boolean) => void;
   onProgressSaved: (job: Job) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  reviewError: string;
   onReviewError: (message: string) => void;
 }) {
   const extracted = job.extraction!;
@@ -174,7 +175,11 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
   const [warehouse, setWarehouse] = useState<number | undefined>(progress?.warehouse);
   const [currentPhoto, setCurrentPhoto] = useState(progress?.currentPhoto ?? 0);
   const [taxReviewOnly, setTaxReviewOnly] = useState(false);
-  const costInputs = useRef(new Map<string, HTMLInputElement>());
+  const reviewInputs = useRef(new Map<string, HTMLInputElement>());
+  const reviewAlert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (reviewError) reviewAlert.current?.scrollIntoView({ block: "nearest" });
+  }, [reviewError]);
   const [sourceLines, setLines] = useState<ReviewLine[]>(() => progress?.lines ?? extracted.lines.flatMap((line, index) =>
     (line.quantities.length ? line.quantities : [{ delivery_date: null, quantity: null }]).map((entry, column) => ({
       id: `${index}-${column}`,
@@ -375,19 +380,16 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
     { label: "Grand Total", calculated: reviewedTotal + reviewedTax, printed: extracted.printed_totals?.grand_total },
   ];
 
-  const printedSubtotal = extracted.printed_totals?.subtotal;
-  const documentDppDifference = printedSubtotal == null ? null
-    : Math.round((reviewedTotal - Number(printedSubtotal)) * 100) / 100;
   const costDifferences = findPhotoCostDifferences(lines, extracted.lines);
   const differenceCount = costDifferences.reduce((count, entry) => count + (entry.swapWith ? 2 : 1), 0);
   const sourceLabel = (entry: Pick<typeof costDifferences[number], "source" | "sourceIndex" | "rows">) =>
     `#${entry.source.row_number ?? entry.sourceIndex + 1} ${entry.rows[0].printedName || "Unreadable item"}`;
   const formatDpp = (value: bigint | null) => value === null ? "—" : money.format(Number(value) / 100);
 
-  function focusCost(id: string) {
+  function focusReviewField(id: string, field: "quantity" | "cost") {
     setTaxReviewOnly(false);
     requestAnimationFrame(() => {
-      const input = costInputs.current.get(id);
+      const input = reviewInputs.current.get(`${id}:${field}`);
       input?.scrollIntoView({ block: "center", inline: "nearest" });
       input?.focus({ preventScroll: true });
     });
@@ -400,8 +402,8 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
         const label = field.getAttribute("aria-label");
         onReviewError(label ? `${label} — ${field.validationMessage}` : field.validationMessage);
       }
-    }} className="grid gap-4 xl:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
-      <div className="space-y-2 xl:sticky xl:top-0 xl:self-start">
+    }} className="grid gap-4 xl:grid-cols-[minmax(18rem,21rem)_minmax(0,1fr)]">
+      <div className="min-w-0 space-y-3 self-start">
         <div className="flex flex-wrap gap-1" aria-label="Source photos">
           {photoPages.map(page => <Button key={page} type="button" size="sm"
             variant={currentPhoto === page - 1 ? "primary" : "outline"} onClick={() => setCurrentPhoto(page - 1)}>
@@ -410,21 +412,81 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
         </div>
         {extracted.printed_page_numbers?.[currentPhoto] != null &&
           <p className="text-sm text-slate-600">Printed page {extracted.printed_page_numbers[currentPhoto]}</p>}
-        <PhotoPreview file={files[currentPhoto]} jobId={job.id} page={currentPhoto + 1} />
-      </div>
-      <div className="min-w-0 space-y-3">
-        {extracted.warnings.length > 0 && (
-          <div className="space-y-1 rounded bg-amber-50 p-2 text-sm text-amber-900">
-            {extracted.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
-          </div>
+        <PhotoPreview file={files[currentPhoto]} jobId={job.id} page={currentPhoto + 1} compact />
+        {reviewError && <p ref={reviewAlert} role="alert" className="scroll-mt-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          {reviewError}
+        </p>}
+        {differenceCount > 0 && (
+          <fieldset disabled={save.isPending || saveProgress.isPending} className="min-w-0">
+            <details className="rounded-lg border border-amber-200 bg-amber-50">
+              <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">Item review issues ({differenceCount} {differenceCount === 1 ? "row" : "rows"})</summary>
+              <p className="px-3 pb-2 text-sm text-slate-700">Check these rows against the original paper. Amounts exclude PPN.</p>
+              <ul className="max-h-64 divide-y divide-amber-100 overflow-y-auto border-t border-amber-100 bg-white">
+                {costDifferences.map(entry => {
+                  const entries = entry.swapWith ? [entry, entry.swapWith] : [entry];
+                  return (
+                    <li key={entry.sourceIndex} className="space-y-2 px-3 py-2 text-sm">
+                      {entries.map((difference, i) => {
+                        const row = difference.rows[0];
+                        const shiftedCost = entry.swapWith ? entries[1 - i].rows[0].cost : null;
+                        const suggested = shiftedCost ?? difference.suggested;
+                        const editRow = difference.rows.find(line => !(Number(line.quantity) > 0) || !(Number(line.cost) > 0)) ?? row;
+                        const field = Number(editRow.quantity) > 0 ? "cost" : "quantity";
+                        return (
+                          <div key={difference.sourceIndex}>
+                            <div className="font-semibold">{sourceLabel(difference)} · Photo {difference.source.page}</div>
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+                              {difference.singleLine && <span>Qty {row.quantity ? money.format(Number(row.quantity)) : "—"}</span>}
+                              {difference.singleLine && <span>Unit cost Rp {row.cost ? unitCostFormat.format(Number(row.cost)) : "—"}</span>}
+                              {suggested && <strong>Suggested Rp {unitCostFormat.format(Number(suggested))}</strong>}
+                              <span>Printed {formatDpp(difference.printed)}</span>
+                              <span>Calculated {formatDpp(difference.calculated)}</span>
+                              {difference.printed !== null && difference.calculated !== null &&
+                                <span className="font-medium text-amber-800">Difference {formatDpp(difference.calculated - difference.printed)}</span>}
+                            </div>
+                            {!suggested && <p className="text-slate-600">Check {difference.singleLine ? "quantity and unit cost" : "the split quantities and costs"} on the paper.</p>}
+                            <Button size="sm" variant="ghost" type="button" onClick={() => focusReviewField(editRow.id, field)}>{field === "cost" ? "Edit unit cost" : "Edit quantity"}</Button>
+                            {!entry.swapWith && suggested && (
+                              <Button size="sm" variant="outline" type="button" onClick={() => {
+                                if (window.confirm(`Use Rp ${unitCostFormat.format(Number(suggested))} for ${sourceLabel(entry)}?`)) {
+                                  patch(row.id, { cost: suggested });
+                                }
+                              }}>Use suggested cost</Button>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {entry.swapWith && (
+                        <Button size="sm" variant="outline" type="button" onClick={() => {
+                          const [first, second] = entries.map(difference => difference.rows[0]);
+                          if (!window.confirm(`Swap the unit costs for ${sourceLabel(entry)} and ${sourceLabel(entries[1])}?`)) return;
+                          setLines(current => current.map(row => {
+                            if (row.id === first.id) return { ...row, cost: second.cost };
+                            if (row.id === second.id) return { ...row, cost: first.cost };
+                            return row;
+                          }));
+                        }}>Swap unit costs</Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
+          </fieldset>
         )}
-        <fieldset disabled={save.isPending || saveProgress.isPending} className="grid gap-3 sm:grid-cols-2">
-          <label className="text-xs">Search supplier master
+        {extracted.warnings.length > 0 && (
+          <details className="rounded bg-amber-50 p-2 text-sm text-amber-900">
+            <summary className="cursor-pointer font-medium">Photo reading warnings ({extracted.warnings.length})</summary>
+            {extracted.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
+          </details>
+        )}
+        <fieldset disabled={save.isPending || saveProgress.isPending} className="grid min-w-0 grid-cols-1 gap-2 min-[480px]:grid-cols-2">
+          <label className="col-span-full text-xs">Search supplier master
             <input value={supplierSearch} className={PURCHASING_FIELD}
               onChange={event => { setSupplierSearch(event.target.value); setSupplierChoice(undefined); }} />
           </label>
-          <SearchableSelect label="Supplier" value={supplier} options={options(suppliers.data ?? [])} onChange={value => setSupplierChoice(value ?? null)}
-            placeholder={suppliers.isLoading ? "Searching suppliers…" : "Choose supplier"} />
+          <div className="col-span-full"><SearchableSelect label="Supplier" value={supplier} options={options(suppliers.data ?? [])} onChange={value => setSupplierChoice(value ?? null)}
+            placeholder={suppliers.isLoading ? "Searching suppliers…" : "Choose supplier"} /></div>
           <SearchableSelect label="Business Unit" value={unit} options={options(units.data ?? [])}
             onChange={value => {
               setUnit(value);
@@ -453,74 +515,22 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
             <input aria-label="Receipt Date" type="date" min="2026-01-01" className={PURCHASING_FIELD} value={receivingDate}
               onChange={event => setReceivingDate(event.target.value)} />
           </label>
-          <label className="text-xs">Delivery Note / Reference
+          <label className="col-span-full text-xs">Delivery Note / Reference
             <input className={PURCHASING_FIELD} maxLength={100} value={reference}
               onChange={event => setReference(event.target.value)} />
           </label>
-          {extracted.document_type === "PURCHASE_ORDER" && <p className="self-end pb-2 text-xs text-slate-600">
+          {extracted.document_type === "PURCHASE_ORDER" && <p className="col-span-full text-xs text-slate-600">
             Confirm the actual receipt date and quantities against the purchase order.
           </p>}
+          <label className="col-span-full text-xs">Notes
+            <textarea className={PURCHASING_TEXTAREA} value={notes} onChange={event => setNotes(event.target.value)} />
+          </label>
         </fieldset>
+      </div>
+      <div className="min-w-0 space-y-3">
         {itemMatches.isLoading && <p role="status" className="text-xs text-slate-600">Checking Item Master…</p>}
         {itemMatches.isError && <Button type="button" variant="outline" onClick={() => void itemMatches.refetch()}>Retry Item Master check</Button>}
         <fieldset disabled={save.isPending || saveProgress.isPending} className="min-w-0">
-          {documentDppDifference !== null && <p className="mb-2 text-sm" role="status">
-            Document DPP difference <strong className="tabular-nums">Rp {money.format(documentDppDifference)}</strong>
-          </p>}
-          {differenceCount > 0 && (
-            <details className="mb-3 rounded-lg border border-amber-200 bg-amber-50" open>
-              <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">Cost Differences ({differenceCount} rows)</summary>
-              <p className="px-3 pb-2 text-sm text-slate-700">Compare these values with the original paper. Differences use the subtotal before PPN.</p>
-              <ul className="max-h-80 divide-y divide-amber-100 overflow-y-auto border-t border-amber-100 bg-white">
-                {costDifferences.map(entry => {
-                  const entries = entry.swapWith ? [entry, entry.swapWith] : [entry];
-                  return (
-                    <li key={entry.sourceIndex} className="space-y-2 px-3 py-2 text-sm">
-                      {entries.map((difference, i) => {
-                        const row = difference.rows[0];
-                        const shiftedCost = entry.swapWith ? entries[1 - i].rows[0].cost : null;
-                        const suggested = shiftedCost ?? difference.suggested;
-                        return (
-                          <div key={difference.sourceIndex}>
-                            <div className="font-semibold">{sourceLabel(difference)} · Photo {difference.source.page}</div>
-                            <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
-                              {difference.singleLine && <span>Qty {row.quantity ? money.format(Number(row.quantity)) : "—"}</span>}
-                              {difference.singleLine && <span>Unit cost Rp {row.cost ? unitCostFormat.format(Number(row.cost)) : "—"}</span>}
-                              {suggested && <strong>Suggested Rp {unitCostFormat.format(Number(suggested))}</strong>}
-                              <span>Printed {formatDpp(difference.printed)}</span>
-                              <span>Calculated {formatDpp(difference.calculated)}</span>
-                              {difference.printed !== null && difference.calculated !== null &&
-                                <span className="font-medium text-amber-800">Difference {formatDpp(difference.calculated - difference.printed)}</span>}
-                            </div>
-                            {!suggested && <p className="text-slate-600">Check {difference.singleLine ? "quantity and unit cost" : "the split quantities and costs"} on the paper.</p>}
-                            <Button size="sm" variant="ghost" type="button" onClick={() => focusCost(row.id)}>Edit unit cost</Button>
-                            {!entry.swapWith && suggested && (
-                              <Button size="sm" variant="outline" type="button" onClick={() => {
-                                if (window.confirm(`Use Rp ${unitCostFormat.format(Number(suggested))} for ${sourceLabel(entry)}?`)) {
-                                  patch(row.id, { cost: suggested });
-                                }
-                              }}>Use suggested cost</Button>
-                            )}
-                          </div>
-                        );
-                      })}
-                      {entry.swapWith && (
-                        <Button size="sm" variant="outline" type="button" onClick={() => {
-                          const [first, second] = entries.map(difference => difference.rows[0]);
-                          if (!window.confirm(`Swap the unit costs for ${sourceLabel(entry)} and ${sourceLabel(entries[1])}?`)) return;
-                          setLines(current => current.map(row => {
-                            if (row.id === first.id) return { ...row, cost: second.cost };
-                            if (row.id === second.id) return { ...row, cost: first.cost };
-                            return row;
-                          }));
-                        }}>Swap unit costs</Button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </details>
-          )}
           {taxReviewCount > 0 && <label className="mb-2 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={taxReviewOnly} onChange={event => setTaxReviewOnly(event.target.checked)} />
             Show rows needing PPN review ({taxReviewCount})
@@ -583,11 +593,14 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
                         )}
                       </>}
                     </td>
-                    <td className="p-2"><input aria-label={`Quantity for row ${index + 1}`} type="number" min="0.01" step="0.01"
+                    <td className="p-2"><input ref={input => {
+                      if (input) reviewInputs.current.set(`${line.id}:quantity`, input);
+                      else reviewInputs.current.delete(`${line.id}:quantity`);
+                    }} aria-label={`Quantity for row ${index + 1}`} type="number" min="0.01" step="0.01"
                       className={PURCHASING_FIELD} value={line.quantity} onChange={event => patch(line.id, { quantity: event.target.value })} /></td>
                     <td className="p-2"><input ref={input => {
-                      if (input) costInputs.current.set(line.id, input);
-                      else costInputs.current.delete(line.id);
+                      if (input) reviewInputs.current.set(`${line.id}:cost`, input);
+                      else reviewInputs.current.delete(`${line.id}:cost`);
                     }} aria-label={`Unit cost for row ${index + 1}`} type="number" min="0.0001" step="0.0001"
                       className={PURCHASING_FIELD} value={line.cost} onChange={event => patch(line.id, { cost: event.target.value })} /></td>
                     <td className="p-2">
@@ -631,9 +644,6 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
             </tr>;
           })}</tbody>
         </table>}
-        <label className="block text-xs">Notes
-          <textarea className={PURCHASING_TEXTAREA} value={notes} onChange={event => setNotes(event.target.value)} />
-        </label>
       </div>
       {newItem && catalog && <InvoiceProductForm name={newItem.printedName} uom={newItem.unit} catalog={catalog}
         onClose={() => setNewItem(undefined)}
@@ -793,7 +803,7 @@ export function ReceivingPhotoImportWorkspace({ onClose, itemCatalog, page }: {
       queryClient.setQueryData(["receiving-photo-import", data.id], data);
       queryClient.removeQueries({ queryKey: ["photo-item-matches", data.id] });
     },
-    onError: failure => setError(readPurchasingError(failure).message),
+    onError: failure => setReviewError(readPurchasingError(failure).message),
   });
   const busy = upload.isPending || reread.isPending || retry.isPending || job?.status === "QUEUED" || job?.status === "PROCESSING";
   const [saving, setSaving] = useState(false);
@@ -879,7 +889,7 @@ export function ReceivingPhotoImportWorkspace({ onClose, itemCatalog, page }: {
           {status.isError && <Button variant="outline" onClick={() => void status.refetch()}>Retry status check</Button>}
           {itemCatalog && job?.extraction && (job.status === "READY" || job.status === "SAVED")
             && <ItemMasterReview job={job} files={files} catalog={itemCatalog} />}
-          {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={page && uploadedJobId !== job.id ? [] : files} onDirtyChange={page ? setDirty : undefined} onReviewError={setReviewError} onSaving={setSaving} onProgressSaved={saved => {
+          {!itemCatalog && job?.status === "READY" && job.extraction && <ReceivingPhotoReview key={job.id} job={job} files={page && uploadedJobId !== job.id ? [] : files} onDirtyChange={page ? setDirty : undefined} reviewError={reviewError} onReviewError={setReviewError} onSaving={setSaving} onProgressSaved={saved => {
             queryClient.setQueryData(["receiving-photo-import", saved.id], saved);
             void queryClient.invalidateQueries({ queryKey: ["receiving-photo-drafts"] });
             toast.success("Photo review progress saved.");
@@ -897,11 +907,6 @@ export function ReceivingPhotoImportWorkspace({ onClose, itemCatalog, page }: {
           </div>}
   </>;
   const actions = <>
-          {job?.status === "READY" && reviewError && (
-            <p role="alert" className="w-full rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-              {reviewError}
-            </p>
-          )}
           {!page && <Button variant="outline" disabled={saving || upload.isPending} onClick={onClose}>Close</Button>}
           {job?.status === "FAILED" && !files.length && <Button loading={retry.isPending}
             onClick={() => { setError(""); retry.mutate(job.id); }}>Retry saved photos</Button>}
