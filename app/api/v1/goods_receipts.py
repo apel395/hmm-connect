@@ -19,7 +19,7 @@ from app.dependencies.authorization import has_permission, is_superuser, require
 from app.models.approval_request import ApprovalRequest
 from app.services.receiving_destination import line_destination
 from app.models.department import Department
-from app.models.goods_receipt import GoodsReceipt, GoodsReceiptItem
+from app.models.goods_receipt import GoodsReceipt, GoodsReceiptItem, receipt_line_subtotal
 from app.models.location import Location
 from app.models.product import Product
 from app.models.purchase_order import PurchaseOrder
@@ -211,7 +211,7 @@ def serialize_receipt(receipt: GoodsReceipt, db: Session | None = None):
         "other_fee_account_id": getattr(receipt, "other_fee_account_id", None),
         "tax_amount": receipt.tax_amount,
         "total_amount": receipt.total_amount,
-        "total_value": receipt.total_amount or sum(Decimal(item.quantity) * Decimal(item.unit_cost) for item in receipt.items),
+        "total_value": receipt.total_amount or sum(receipt_line_subtotal(item) for item in receipt.items),
         "items": [
             {
                 "id": item.id,
@@ -228,13 +228,13 @@ def serialize_receipt(receipt: GoodsReceipt, db: Session | None = None):
                 "uom": (item.purchase_order_item.uom if item.purchase_order_item else None) or (item.product.uom if item.product else None),
                 "quantity": item.quantity,
                 "unit_cost": item.unit_cost,
-                "line_subtotal": Decimal(item.quantity) * Decimal(item.unit_cost),
+                "line_subtotal": receipt_line_subtotal(item),
                 "master_is_taxable": bool(item.product.is_taxable) if item.product else False,
                 "master_tax_rate": item.product.tax_rate if item.product and item.product.is_taxable else 0,
                 "is_taxable": item.is_taxable,
                 "tax_rate": item.tax_rate,
                 "tax_amount": item.tax_amount,
-                "line_total": Decimal(item.quantity) * Decimal(item.unit_cost) + Decimal(item.tax_amount or 0),
+                "line_total": receipt_line_subtotal(item) + Decimal(item.tax_amount or 0),
             }
             for item in receipt.items
         ],
@@ -374,7 +374,7 @@ def received_item_history(
                 "uom": line.product.uom,
                 "quantity": line.quantity,
                 "unit_cost": line.unit_cost,
-                "line_subtotal": Decimal(line.quantity) * Decimal(line.unit_cost),
+                "line_subtotal": receipt_line_subtotal(line),
             }
             for line in lines
             for receipt in [line.goods_receipt]

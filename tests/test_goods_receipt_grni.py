@@ -117,3 +117,19 @@ def test_receipt_return_guards_accounting_journal_lifecycle():
     source = inspect.getsource(GoodsReceiptService.return_receipt)
     assert 'accounting_journal.status == "POSTED"' in source
     assert 'accounting_journal.status = "VOID"' in source
+
+
+def test_journal_ignores_subcent_precision_but_rejects_currency_mismatch(monkeypatch):
+    import app.services.goods_receipt_service as module
+
+    monkeypatch.setattr(module, "DirectCoaService", Resolver)
+    monkeypatch.setattr(module, "next_document_number", lambda *_args, **_kwargs: "JV-TEST")
+    draft = receipt()
+    draft.subtotal = Decimal("350.000100")
+    journal = GoodsReceiptService._sync_accounting_journal(FakeDb(), receipt=draft, user=SimpleNamespace(id=99))
+    assert sum(line.debit for line in journal.lines) == sum(line.credit for line in journal.lines) == Decimal("350.00")
+
+    draft.subtotal = Decimal("350.01")
+    with pytest.raises(HTTPException, match="difference: -0.01") as error:
+        GoodsReceiptService._sync_accounting_journal(FakeDb(), receipt=draft, user=SimpleNamespace(id=99))
+    assert error.value.status_code == 409
