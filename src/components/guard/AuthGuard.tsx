@@ -37,6 +37,7 @@ const ROUTE_ACCESS: RouteAccess[] = [
   { prefix: "/inventory", permission: "inventory.view", legacyRoles: ["WAREHOUSE", "PURCHASING", "FINANCE", "GENERAL_MANAGER", "AUDITOR"] },
   { prefix: "/store-requests", permission: "store_request.view", legacyRoles: ["WAREHOUSE", "DEPARTMENT", "PURCHASING", "GENERAL_MANAGER", "AUDITOR"] },
   { prefix: "/stock-opnames", permission: "stock_opname.view", legacyRoles: ["WAREHOUSE", "GENERAL_MANAGER", "AUDITOR"] },
+  { prefix: "/stock-adjustments", permission: "inventory.view", legacyRoles: ["WAREHOUSE", "PURCHASING", "FINANCE", "GENERAL_MANAGER", "AUDITOR"] },
   { prefix: "/products", permission: "products.view", legacyRoles: ["PURCHASING", "WAREHOUSE", "FINANCE", "GENERAL_MANAGER", "AUDITOR"] },
   { prefix: "/hotel-items", permission: "products.view", legacyRoles: ["PURCHASING", "WAREHOUSE", "FINANCE", "GENERAL_MANAGER", "AUDITOR"] },
   { prefix: "/suppliers", permission: "suppliers.view", legacyRoles: ["PURCHASING", "FINANCE", "GENERAL_MANAGER", "AUDITOR"] },
