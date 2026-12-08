@@ -32,7 +32,7 @@ WORKFLOW_CHAINS = {
     "PR_APPROVAL": LOCAL_APPROVAL_CHAIN,
     "ML_APPROVAL": MARKET_LIST_APPROVAL_CHAIN,
     "RR_APPROVAL": ((1, "Store Approval", "STORE"),),
-    "SO_APPROVAL": LOCAL_APPROVAL_CHAIN,
+    "SO_APPROVAL": ((1, "Store / PM Approval", "STORE"),),
     "PO_APPROVAL": MANAGER_APPROVAL_CHAIN,
 }
 
@@ -84,6 +84,56 @@ def normalize_receiving_approval(db: Session, request: ApprovalRequest | None) -
             db.delete(step)
         db.flush()
         return request
+    return request
+
+
+def normalize_stock_opname_approval(db: Session, request: ApprovalRequest | None) -> ApprovalRequest | None:
+    """Collapse legacy multi-step SO approvals to a single Store/PM approval."""
+    if not request or request.entity_type != "STOCK_OPNAME" or request.status != "PENDING":
+        return request
+    steps = sorted(request.steps, key=lambda s: (s.step_order, s.id or 0))
+    if len(steps) <= 1:
+        if steps:
+            steps[0].name = "Store / PM Approval"
+            steps[0].approver_role_name = "STORE"
+            db.flush()
+        return request
+    allowed = {_normalized_role_name("STORE"), _normalized_role_name("CHEF"), _normalized_role_name("PM/CAMP BOSS")}
+    if not all(_normalized_role_name(s.approver_role_name) in allowed for s in steps):
+        return request
+    store_steps = [s for s in steps if _normalized_role_name(s.approver_role_name) == _normalized_role_name("STORE")]
+    primary = store_steps[0] if store_steps else steps[0]
+    extra_steps = [s for s in steps if s.id != primary.id]
+    # Any approval already given in the old chain satisfies the new single-level rule.
+    approved = next((s for s in steps if s.status == "APPROVED"), None)
+    if approved:
+        primary.status = "APPROVED"
+        primary.approved_by_id = approved.approved_by_id
+        primary.decided_at = approved.decided_at
+        primary.decision_comment = approved.decision_comment
+        primary.name = "Store / PM Approval"
+        primary.approver_role_name = "STORE"
+        primary.step_order = 1
+        for step in extra_steps:
+            db.delete(step)
+        request.status = "APPROVED"
+        request.current_step_order = None
+        request.completed_at = primary.decided_at or datetime.now(timezone.utc)
+        _sync_document_status(db, request)
+        db.flush()
+        return request
+    # No decision yet: keep one pending step.
+    primary.status = "PENDING"
+    primary.name = "Store / PM Approval"
+    primary.approver_role_name = "STORE"
+    primary.step_order = 1
+    primary.approved_by_id = None
+    primary.decided_at = None
+    primary.decision_comment = None
+    for step in extra_steps:
+        db.delete(step)
+    request.current_step_order = 1
+    db.flush()
     return request
 
 
@@ -171,17 +221,22 @@ def _ensure_default_workflow(db: Session, *, workflow_code: str, user=None) -> A
         db.add(workflow)
         db.flush()
 
-    if workflow_code in ("SR_APPROVAL", "RR_APPROVAL"):
-        target_name = "Store Request Approval" if workflow_code == "SR_APPROVAL" else "Receiving Report Approval"
-        chain = ((1, "Store Approval", "STORE"),)
+    if workflow_code in ("SR_APPROVAL", "RR_APPROVAL", "SO_APPROVAL"):
+        target_name = {
+            "SR_APPROVAL": "Store Request Approval",
+            "RR_APPROVAL": "Receiving Report Approval",
+            "SO_APPROVAL": "Stock Opname Approval",
+        }[workflow_code]
         role = _role_by_name(db, "STORE")
         if not role:
-            missing = "Store Requests" if workflow_code == "SR_APPROVAL" else "Receiving Reports"
+            missing = {"SR_APPROVAL": "Store Requests", "RR_APPROVAL": "Receiving Reports", "SO_APPROVAL": "Stock Opnames"}[workflow_code]
             raise HTTPException(status_code=409, detail=f"Configure the STORE role before submitting {missing}")
+        chain = WORKFLOW_CHAINS[workflow_code]
+        step_name = chain[0][1]
         if not workflow.steps or not _workflow_matches_chain(workflow, chain):
             workflow.name = target_name
             workflow.steps.clear()
-            workflow.steps.append(ApprovalWorkflowStep(step_order=1, name="Store Approval", approver_role_id=role.id))
+            workflow.steps.append(ApprovalWorkflowStep(step_order=1, name=step_name, approver_role_id=role.id))
             db.flush()
         return workflow
 
@@ -315,7 +370,12 @@ def can_user_decide_step(step: ApprovalRequestStep, user) -> bool:
     if is_superuser(user):
         return True
     normalized_user_roles = {_normalized_role_name(name) for name in role_names(user)}
-    if _normalized_role_name(step.approver_role_name) not in normalized_user_roles:
+    required = _normalized_role_name(step.approver_role_name)
+    role_ok = required in normalized_user_roles
+    # Stock Opname: single-level approval, either STORE or PM/CAMP BOSS may decide.
+    if not role_ok and required == _normalized_role_name("STORE") and getattr(step, "request", None) and step.request.entity_type == "STOCK_OPNAME":
+        role_ok = _normalized_role_name("PM/CAMP BOSS") in normalized_user_roles
+    if not role_ok:
         return False
     effective_department = user.default_department or user.department
     effective_location = user.default_location or user.location

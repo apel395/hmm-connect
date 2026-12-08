@@ -25,6 +25,7 @@ from app.services.activity_service import AuditService
 from app.services.approval import (
     approve_current_step,
     get_request,
+    normalize_stock_opname_approval,
     reject_current_step,
     reset_approval,
     start_approval,
@@ -303,7 +304,7 @@ class StockOpnameService:
             raise HTTPException(409, "Stock Opname does not have pending approval")
         if not op.items:
             raise HTTPException(409, "Stock Opname has no inventory snapshot and cannot be approved")
-        req = get_request(db, "STOCK_OPNAME", op.id, for_update=True)
+        req = normalize_stock_opname_approval(db, get_request(db, "STOCK_OPNAME", op.id, for_update=True))
         if not req:
             raise HTTPException(500, "Approval workflow not found")
         approve_current_step(
@@ -339,7 +340,7 @@ class StockOpnameService:
         op = StockOpnameService._get(db, opname_id, lock=True)
         if op.status != "PENDING_APPROVAL":
             raise HTTPException(409, "Stock Opname does not have pending approval")
-        req = get_request(db, "STOCK_OPNAME", op.id, for_update=True)
+        req = normalize_stock_opname_approval(db, get_request(db, "STOCK_OPNAME", op.id, for_update=True))
         if not req:
             raise HTTPException(500, "Approval workflow not found")
         reject_current_step(
@@ -494,7 +495,7 @@ class StockOpnameService:
             raise HTTPException(409, "Stock Opname is already void")
         if reason is None or not reason.strip():
             raise HTTPException(422, "A void reason is required")
-        req = get_request(db, "STOCK_OPNAME", op.id, for_update=True)
+        req = normalize_stock_opname_approval(db, get_request(db, "STOCK_OPNAME", op.id, for_update=True))
         if req and req.status in ("PENDING", "IN_PROGRESS"):
             reset_approval(db, entity_type="STOCK_OPNAME", entity_id=op.id)
         op.status = "VOID"
