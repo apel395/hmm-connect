@@ -9,6 +9,8 @@ from app.models.inventory import Inventory
 from app.models.location import Location
 from app.models.product import Product
 from app.models.stock_adjustment import StockAdjustment, StockAdjustmentItem
+from app.models.journal_entry import JournalEntry
+from app.models.journal_line import JournalLine
 from app.models.stock_movement import StockMovement
 from app.models.user import User
 from app.models.warehouse import Warehouse
@@ -18,8 +20,10 @@ from app.schemas.stock_adjustment import (
     StockAdjustmentUpdate,
 )
 from app.services.activity_service import ActivityService
+from app.services.direct_coa_service import DirectCoaService
 from app.services.document_number import next_document_number
 from app.services.fiscal_period_service import FiscalPeriodService
+from app.services.inventory_posting import post_inventory_journal
 from app.services.location_access import apply_warehouse_scope, enforce_warehouse_access
 from app.services.organization_dimensions import validate_dimensions
 
@@ -208,13 +212,14 @@ class StockAdjustmentService:
     @classmethod
     def post(cls, db: Session, *, adjustment_id: int, user: User) -> StockAdjustment:
         cls._require(user, "inventory.adjust")
-        adjustment = cls._get(db, adjustment_id, lock=True)
+        adjustment = cls._get(db, adjustment_id, lock=True, user=user)
         if adjustment.status != "DRAFT":
             raise HTTPException(409, "Only draft Stock Adjustments can be posted")
         if not adjustment.items:
             raise HTTPException(409, "Stock Adjustment has no items to post")
         if not any(Decimal(item.delta_quantity or 0) != ZERO for item in adjustment.items):
             raise HTTPException(409, "Stock Adjustment must change at least one item quantity")
+        FiscalPeriodService.validate_posting_date(db, adjustment.adjustment_date)
 
         prepared = []
         for item in sorted(adjustment.items, key=lambda row: (row.product_id, row.id)):
@@ -237,11 +242,75 @@ class StockAdjustmentService:
                 )
             prepared.append((item, inventory))
 
+        # Build balanced inventory journal (same posting model as Stock Opname).
+
+        grouped = {}
+        accounts = {}
+        resolver = DirectCoaService(db)
+        for item, _inventory in prepared:
+            delta = Decimal(item.delta_quantity or 0)
+            if delta == ZERO:
+                continue
+            if Decimal(item.unit_cost or 0) <= 0:
+                raise HTTPException(409, f"Item {item.product_id} has no positive stock cost")
+            product = item.product or db.get(Product, item.product_id)
+            inventory_account = resolver.inventory_account(product, adjustment.location_id)
+            expense_account = resolver.cogs_account(product)
+            accounts[item.product_id] = (inventory_account.id, expense_account.id)
+            amount = (abs(delta) * Decimal(item.unit_cost)).quantize(Decimal("0.01"))
+            key = (inventory_account.id, expense_account.id, delta > 0)
+            grouped[key] = grouped.get(key, ZERO) + amount
+
+        journal = None
+        if any(amount != ZERO for amount in grouped.values()):
+            journal = db.query(JournalEntry).filter_by(
+                reference_type="STOCK_ADJUSTMENT", reference_id=adjustment.id
+            ).with_for_update().one_or_none()
+            if journal and journal.status == "POSTED":
+                raise HTTPException(409, "Stock Adjustment journal is already posted")
+            if journal is None:
+                journal = JournalEntry(
+                    journal_number=next_document_number(db, "SAJ"),
+                    reference_type="STOCK_ADJUSTMENT",
+                    reference_id=adjustment.id,
+                    document_type="STOCK_ADJUSTMENT",
+                    document_number=adjustment.adjustment_number,
+                    created_by_id=user.id,
+                )
+                db.add(journal)
+            journal.posting_date = adjustment.adjustment_date
+            journal.business_unit_id = adjustment.business_unit_id
+            journal.location_id = adjustment.location_id
+            journal.department_id = adjustment.department_id
+            journal.description = f"Stock adjustment {adjustment.adjustment_number}"
+            journal.status = "DRAFT"
+            journal.lines.clear()
+            for (inv_id, expense_id, surplus), amount in grouped.items():
+                if amount == ZERO:
+                    continue
+                debit_id, credit_id = (inv_id, expense_id) if surplus else (expense_id, inv_id)
+                for account_id, debit, credit in [(debit_id, amount, ZERO), (credit_id, ZERO, amount)]:
+                    journal.lines.append(JournalLine(
+                        account_id=account_id,
+                        debit=debit,
+                        credit=credit,
+                        line_number=len(journal.lines) + 1,
+                        business_unit_id=adjustment.business_unit_id,
+                        location_id=adjustment.location_id,
+                        department_id=adjustment.department_id,
+                        description=journal.description,
+                    ))
+            db.flush()
+            post_inventory_journal(db, journal, user)
+
         for item, inventory in prepared:
-            delta = Decimal(item.delta_quantity)
+            delta = Decimal(item.delta_quantity or 0)
             inventory.quantity = Decimal(item.adjusted_quantity)
             if Decimal(inventory.quantity) == ZERO:
                 inventory.average_cost = ZERO
+            if delta == ZERO:
+                continue
+            inv_account_id, offset_account_id = accounts.get(item.product_id, (None, None))
             db.add(
                 StockMovement(
                     product_id=item.product_id,
@@ -250,6 +319,10 @@ class StockAdjustmentService:
                     location_id=adjustment.location_id,
                     department_id=adjustment.department_id,
                     movement_type="IN" if delta > ZERO else "OUT",
+                    created_at=datetime.combine(adjustment.adjustment_date, datetime.min.time(), tzinfo=timezone.utc),
+                    inventory_account_id=inv_account_id,
+                    offset_account_id=offset_account_id,
+                    journal_entry_id=journal.id if journal else None,
                     quantity=abs(delta),
                     unit_cost=Decimal(item.unit_cost or 0),
                     reference_type="STOCK_ADJUSTMENT",
@@ -271,7 +344,7 @@ class StockAdjustmentService:
             document_type="ADJ",
             document_number=adjustment.adjustment_number,
             document_status=adjustment.status,
-            details={"value": str(adjustment.total_adjustment_value)},
+            details={"value": str(adjustment.total_adjustment_value), "journal_entry_id": journal.id if journal else None},
         )
         db.commit()
         db.refresh(adjustment)
