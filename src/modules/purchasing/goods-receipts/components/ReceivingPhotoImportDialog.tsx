@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ import { useWarehouses } from "@/modules/master/warehouses/hooks/useWarehouses";
 import { getAllAccountLookup } from "@/modules/master/chart-of-accounts/api";
 import { readPurchasingError } from "../../fieldErrors";
 import { PURCHASING_FIELD, PURCHASING_LINE_INPUT, PURCHASING_TEXTAREA } from "../../components/purchasingFields";
+import { findPhotoCostDifferences, photoLineDpp } from "../photoCostReview";
 import { destinationError, destinationFor, type LineRouting } from "../destination";
 import ReceivingDestinationField from "./ReceivingDestinationField";
 import PhotoItemMatchPicker from "./PhotoItemMatchPicker";
@@ -106,6 +107,7 @@ const emptyLine: Omit<ReviewLine, "id"> = { page: 0, source: "", printedName: ""
 const options = (rows: { id: number; name: string; code?: string }[]) =>
   rows.map(row => ({ id: row.id, label: row.code ? `${row.code} · ${row.name}` : row.name, keywords: [row.name] }));
 const money = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 });
+const unitCostFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 });
 
 function PhotoPreview({ file, jobId, page }: { file?: File; jobId?: string; page?: number }) {
   const [url, setUrl] = useState("");
@@ -172,6 +174,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
   const [warehouse, setWarehouse] = useState<number | undefined>(progress?.warehouse);
   const [currentPhoto, setCurrentPhoto] = useState(progress?.currentPhoto ?? 0);
   const [taxReviewOnly, setTaxReviewOnly] = useState(false);
+  const costInputs = useRef(new Map<string, HTMLInputElement>());
   const [sourceLines, setLines] = useState<ReviewLine[]>(() => progress?.lines ?? extracted.lines.flatMap((line, index) =>
     (line.quantities.length ? line.quantities : [{ delivery_date: null, quantity: null }]).map((entry, column) => ({
       id: `${index}-${column}`,
@@ -356,7 +359,8 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
   const sourceLineTotals = new Map<number, number>();
   const lineAmounts = lines.map(line => {
     const base = Number(line.quantity) * Number(line.cost);
-    const dpp = Math.round(base * 100);
+    const exactDpp = photoLineDpp(line.quantity, line.cost);
+    const dpp = exactDpp === null ? Math.round(base * 100) : Number(exactDpp);
     const ppn = Math.round(base * Number(line.taxRate));
     if (line.sourceLine !== undefined) {
       sourceLineTotals.set(line.sourceLine, (sourceLineTotals.get(line.sourceLine) ?? 0) + dpp);
@@ -370,6 +374,24 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
     { label: "PPN", calculated: reviewedTax, printed: extracted.printed_totals?.ppn },
     { label: "Grand Total", calculated: reviewedTotal + reviewedTax, printed: extracted.printed_totals?.grand_total },
   ];
+
+  const printedSubtotal = extracted.printed_totals?.subtotal;
+  const documentDppDifference = printedSubtotal == null ? null
+    : Math.round((reviewedTotal - Number(printedSubtotal)) * 100) / 100;
+  const costDifferences = findPhotoCostDifferences(lines, extracted.lines);
+  const differenceCount = costDifferences.reduce((count, entry) => count + (entry.swapWith ? 2 : 1), 0);
+  const sourceLabel = (entry: Pick<typeof costDifferences[number], "source" | "sourceIndex" | "rows">) =>
+    `#${entry.source.row_number ?? entry.sourceIndex + 1} ${entry.rows[0].printedName || "Unreadable item"}`;
+  const formatDpp = (value: bigint | null) => value === null ? "—" : money.format(Number(value) / 100);
+
+  function focusCost(id: string) {
+    setTaxReviewOnly(false);
+    requestAnimationFrame(() => {
+      const input = costInputs.current.get(id);
+      input?.scrollIntoView({ block: "center", inline: "nearest" });
+      input?.focus({ preventScroll: true });
+    });
+  }
 
   return (
     <form id="receiving-photo-review" onSubmit={submit} onInvalid={event => {
@@ -442,6 +464,63 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
         {itemMatches.isLoading && <p role="status" className="text-xs text-slate-600">Checking Item Master…</p>}
         {itemMatches.isError && <Button type="button" variant="outline" onClick={() => void itemMatches.refetch()}>Retry Item Master check</Button>}
         <fieldset disabled={save.isPending || saveProgress.isPending} className="min-w-0">
+          {documentDppDifference !== null && <p className="mb-2 text-sm" role="status">
+            Document DPP difference <strong className="tabular-nums">Rp {money.format(documentDppDifference)}</strong>
+          </p>}
+          {differenceCount > 0 && (
+            <details className="mb-3 rounded-lg border border-amber-200 bg-amber-50" open>
+              <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">Cost Differences ({differenceCount} rows)</summary>
+              <p className="px-3 pb-2 text-sm text-slate-700">Compare these values with the original paper. Differences use the subtotal before PPN.</p>
+              <ul className="max-h-80 divide-y divide-amber-100 overflow-y-auto border-t border-amber-100 bg-white">
+                {costDifferences.map(entry => {
+                  const entries = entry.swapWith ? [entry, entry.swapWith] : [entry];
+                  return (
+                    <li key={entry.sourceIndex} className="space-y-2 px-3 py-2 text-sm">
+                      {entries.map((difference, i) => {
+                        const row = difference.rows[0];
+                        const shiftedCost = entry.swapWith ? entries[1 - i].rows[0].cost : null;
+                        const suggested = shiftedCost ?? difference.suggested;
+                        return (
+                          <div key={difference.sourceIndex}>
+                            <div className="font-semibold">{sourceLabel(difference)} · Photo {difference.source.page}</div>
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+                              {difference.singleLine && <span>Qty {row.quantity ? money.format(Number(row.quantity)) : "—"}</span>}
+                              {difference.singleLine && <span>Unit cost Rp {row.cost ? unitCostFormat.format(Number(row.cost)) : "—"}</span>}
+                              {suggested && <strong>Suggested Rp {unitCostFormat.format(Number(suggested))}</strong>}
+                              <span>Printed {formatDpp(difference.printed)}</span>
+                              <span>Calculated {formatDpp(difference.calculated)}</span>
+                              {difference.printed !== null && difference.calculated !== null &&
+                                <span className="font-medium text-amber-800">Difference {formatDpp(difference.calculated - difference.printed)}</span>}
+                            </div>
+                            {!suggested && <p className="text-slate-600">Check {difference.singleLine ? "quantity and unit cost" : "the split quantities and costs"} on the paper.</p>}
+                            <Button size="sm" variant="ghost" type="button" onClick={() => focusCost(row.id)}>Edit unit cost</Button>
+                            {!entry.swapWith && suggested && (
+                              <Button size="sm" variant="outline" type="button" onClick={() => {
+                                if (window.confirm(`Use Rp ${unitCostFormat.format(Number(suggested))} for ${sourceLabel(entry)}?`)) {
+                                  patch(row.id, { cost: suggested });
+                                }
+                              }}>Use suggested cost</Button>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {entry.swapWith && (
+                        <Button size="sm" variant="outline" type="button" onClick={() => {
+                          const [first, second] = entries.map(difference => difference.rows[0]);
+                          if (!window.confirm(`Swap the unit costs for ${sourceLabel(entry)} and ${sourceLabel(entries[1])}?`)) return;
+                          setLines(current => current.map(row => {
+                            if (row.id === first.id) return { ...row, cost: second.cost };
+                            if (row.id === second.id) return { ...row, cost: first.cost };
+                            return row;
+                          }));
+                        }}>Swap unit costs</Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
+          )}
           {taxReviewCount > 0 && <label className="mb-2 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={taxReviewOnly} onChange={event => setTaxReviewOnly(event.target.checked)} />
             Show rows needing PPN review ({taxReviewCount})
@@ -506,7 +585,10 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
                     </td>
                     <td className="p-2"><input aria-label={`Quantity for row ${index + 1}`} type="number" min="0.01" step="0.01"
                       className={PURCHASING_FIELD} value={line.quantity} onChange={event => patch(line.id, { quantity: event.target.value })} /></td>
-                    <td className="p-2"><input aria-label={`Unit cost for row ${index + 1}`} type="number" min="0.0001" step="0.0001"
+                    <td className="p-2"><input ref={input => {
+                      if (input) costInputs.current.set(line.id, input);
+                      else costInputs.current.delete(line.id);
+                    }} aria-label={`Unit cost for row ${index + 1}`} type="number" min="0.0001" step="0.0001"
                       className={PURCHASING_FIELD} value={line.cost} onChange={event => patch(line.id, { cost: event.target.value })} /></td>
                     <td className="p-2">
                       <input aria-label={`PPN rate for row ${index + 1}`} type="number" min="0" max="100" step="0.01"
