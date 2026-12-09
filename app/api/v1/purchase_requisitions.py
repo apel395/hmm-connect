@@ -347,9 +347,12 @@ def copy_requisition(
     )
     # Keep the source dimensions; normal creation validates their relationships.
     # Import identity, approvals, attachments and PO allocations belong to the source.
-    return PurchaseRequisitionService.create(
+    draft = PurchaseRequisitionService.create(
         db=db, data=data, current_user=user, copied_from=source,
     )
+    # Creation commits its audit and expires ORM attributes. Return an explicit
+    # response rather than serializing the expired instance as an empty object.
+    return {"id": draft.id, "pr_number": draft.pr_number, "status": draft.status}
 
 
 @router.put("/{requisition_id}")
