@@ -8,7 +8,12 @@ infra/
 samples/
 scripts/
 tests/
-docs/
+# Asisten AI reads these user guides during the frontend build.
+docs/*
+!docs/user-guide.md
+!docs/purchasing-inventory.md
+!docs/finance-accounting.md
+!docs/reporting.md
 .github/
 alembic.ini
 Dockerfile
