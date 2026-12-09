@@ -28,7 +28,7 @@ Mengubah filter tidak membuat tab modul baru. Dokumen dengan ID berbeda dapat di
 
 Jika akses sudah diaktifkan, buka **Asisten AI** di header. Tanyakan cara menemukan menu atau menjalankan alur kerja seperti Receiving, Accounts Payable, dan General Ledger. Anda dapat melanjutkan pertanyaan atau memilih **Percakapan baru** untuk mengosongkan chat. Percakapan hilang saat halaman dimuat ulang.
 
-Asisten AI mencari jawaban dari panduan bawaan HMM Connect. Tanyakan langkah umum tanpa memasukkan data transaksi, data pribadi, atau kata sandi. Periksa status dokumen dan angka langsung di modul terkait.
+Asisten AI mencari bagian yang relevan dari empat panduan pengguna HMM Connect. Pilih **Jelajahi panduan** untuk membuka bagian panduan secara langsung. Pada halaman yang punya topik terkait, gunakan **Panduan halaman ini**. Tanyakan langkah umum tanpa memasukkan data transaksi, data pribadi, atau kata sandi. Periksa status dokumen dan angka langsung di modul terkait.
 
 ## Memilih unit dan organisasi
 
@@ -94,3 +94,20 @@ Export dapat diproses oleh worker. Tunggu sampai file siap; jika gagal, catat no
 | Item tidak ditemukan | Periksa Hotel/Catering, BUY/SELL, filter aktif, serta kode dan nama |
 
 Saat melaporkan masalah, sertakan nomor dokumen, langkah, tanggal/scope, pesan error, dan screenshot yang relevan.
+
+## Point of Sales (POS) dan Hotel F&B
+
+1. Buka **Point of Sales → Outlet Operations** dan pilih lokasi dan outlet. Gunakan halaman itu untuk shift, status meja, dan order yang sedang berjalan sesuai akses.
+2. Buka **Point of Sales → Register** untuk mencatat item penjualan pada outlet yang dipilih. Periksa order dan metode pembayaran sebelum menyelesaikan checkout.
+3. Pada penjualan Hotel, pilih diskon yang sudah dikonfigurasi atau **No discount**. Pilihan pembayaran mengikuti pengaturan outlet.
+4. Gunakan **Point of Sales → Sales** untuk menelusuri transaksi yang tercatat.
+
+Untuk Project Catering, gunakan lokasi penjualan yang sesuai. Periksa customer, informasi billing, dan kontrak sebelum menyimpan invoice.
+
+## Administration dan POS Settings
+
+Gunakan **Administration → Users** untuk melihat akun dan **Administration → Roles** untuk memeriksa role. Lokasi, department, dan business unit mengikuti penempatan organisasi dan hak akses. Gunakan **System Settings** untuk pengaturan yang tersedia bagi akun administrator.
+
+Untuk mengatur outlet, mode order, meja, atau konfigurasi per lokasi Catering, buka **Administration → POS Settings**. Pilih lokasi terlebih dahulu, lalu pilih outlet jika bekerja dengan Hotel. Opsi pembayaran dan diskon Hotel mengikuti konfigurasi outlet.
+
+**Report Setup** dan **Finance Setup** tersedia sesuai permission. Tinjau scope organisasi dan akun yang terkait sebelum menyimpan perubahan pengaturan.

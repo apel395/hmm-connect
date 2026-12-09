@@ -184,3 +184,11 @@ Menutup period membuat jurnal penutup per unit/location/department pada tanggal 
 Reopen melalui proses period membatalkan jurnal penutup dan efek GL terkait dengan audit tetap tersedia. Jurnal penutup tidak di-unpost manual. P&L mengecualikan closing journals agar aktivitas operasional tidak hilang dari laporan.
 
 Closing tidak mengoreksi opening balance yang tidak seimbang.
+
+## Cash & Bank dan Petty Cash
+
+Buka **Finance → Cash & Bank** untuk melihat pengelolaan rekening, transfer, dan rekonsiliasi yang tersedia. Periksa rekening, lokasi, tanggal, nominal, dan dokumen sumber. Buka **Finance → Petty Cash** untuk dokumen kas kecil sesuai scope akun.
+
+## Fiscal
+
+Gunakan **Fiscal → Fiscal COA** untuk memeriksa akun fiskal dan **Fiscal Reconciliation** untuk meninjau rekonsiliasi yang tersedia. Pilih tahun pajak dan scope organisasi yang sesuai. **Lampiran 1D** dan **SPT Tahunan 1771** menggunakan data dan pengaturan fiskal yang tersedia di aplikasi. Periksa hasil sebelum digunakan dalam proses pelaporan.

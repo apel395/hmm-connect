@@ -102,3 +102,13 @@ Dashboard utama mendukung ringkasan pekerjaan dan operasional sesuai akses. Anal
 - Detail akun menjelaskan subtotal.
 - Data drilldown dan export memakai scope yang sama.
 - Selisih yang ditemukan ditelusuri, bukan dihilangkan lewat display setting.
+
+## Inventory Reports dan Stock Movement Summary
+
+Buka **Reports → Inventory Reports**, pilih business unit dan **Inventory account (COA)** jika diperlukan, lalu pilih **Valuation Summary**, **Valuation by Warehouse**, atau **Low Stock / Reorder**. Valuation memakai tanggal From dan To. Low Stock memakai tanggal **Stock as of** yang sama untuk tabel, print, dan Excel. Gunakan **Next** untuk melihat hasil berikutnya.
+
+Buka **Inventory → Stock Movement Summary** untuk melihat saldo awal, aktivitas, dan saldo akhir berdasarkan periode. Buka **Filters** untuk memilih warehouse, item, COA, dan tampilan **Quantity** atau **Value (IDR)**. Dalam mode Quantity, subtotal kuantitas dipisah menurut UOM. Klik kode item untuk membuka histori pergerakan pada warehouse tersebut.
+
+## Purchasing Reports
+
+Buka **Reports → Purchasing Reports**, pilih unit, periode, dan filter yang tersedia. Periksa scope dan status dokumen sebelum membandingkan angka dengan daftar PR, PO, atau Receiving.
