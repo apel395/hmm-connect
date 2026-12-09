@@ -43,9 +43,9 @@ function errorMessage(error: unknown) {
     response?: { data?: { detail?: string | { message?: string } } };
     message?: string;
   };
-  const detail = candidate.response?.data?.detail;
+  const detail = candidate?.response?.data?.detail;
   if (typeof detail === "string") return detail;
-  return detail?.message ?? candidate.message ?? "Purchase requisition could not be loaded.";
+  return detail?.message ?? candidate?.message ?? "Purchase requisition could not be loaded.";
 }
 
 export default function PurchaseRequisitionDetailPage() {
@@ -135,8 +135,13 @@ export default function PurchaseRequisitionDetailPage() {
   const copyAsDraft = async () => {
     try {
       const draft = await copy.mutateAsync(data.id);
+      const draftId = Number(draft?.id);
+      if (!Number.isSafeInteger(draftId) || draftId <= 0) {
+        toast.error("The copy response is incomplete. Refresh the PR list to find the saved draft before copying again.");
+        return;
+      }
       toast.success("Purchase requisition copied as draft.");
-      navigate(`/purchase-requisitions/${draft.id}`);
+      navigate(`/purchase-requisitions/${draftId}`);
     } catch (error) {
       toast.error(errorMessage(error));
     }
