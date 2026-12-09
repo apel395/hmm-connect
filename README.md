@@ -182,3 +182,14 @@ and immutable invoice print snapshots are described in
 [the Catering invoice guide](docs/catering-location-billing-1104.md).
 Apply `20261104_catering_billing` before the API release; no existing financial
 values or opening balances are migrated.
+
+### Copy Purchase Requisition
+
+`POST /api/v1/purchase-requisitions/{id}/copy` requires `pr.view`, `pr.create`,
+and access to the source location. Creates a fresh DRAFT with a new PR number and
+current requester, retaining request/expiry dates, organization, notes, items,
+quantities, estimates, and tax settings. Uses normal creation validation and totals.
+Import identity/external reference, approval history, attachments, and PO links are
+not copied. The CREATE audit records `copied_from_id` and `copied_from_number`.
+No migration is required. Release this backend endpoint before the companion
+frontend Copy PR action.

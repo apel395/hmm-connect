@@ -319,6 +319,39 @@ def create_requisition(data: PurchaseRequisitionCreate, db: Session = Depends(ge
     return _apply_tax(db, requisition, data)
 
 
+@router.post("/{requisition_id}/copy", status_code=201)
+def copy_requisition(
+    requisition_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(pr_create_user),
+    _viewer=Depends(pr_view_user),
+):
+    source = db.get(PurchaseRequisition, requisition_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Purchase requisition not found")
+    require_location_access(source.location_id, user)
+    data = PurchaseRequisitionCreate(
+        business_unit_id=source.business_unit_id,
+        location_id=source.location_id,
+        department_id=source.department_id,
+        request_date=source.request_date,
+        expiry_date=source.expiry_date,
+        notes=source.notes,
+        items=[{
+            "product_id": item.product_id,
+            "quantity": item.quantity,
+            "estimated_price": item.estimated_price,
+            "is_taxable": item.is_taxable,
+            "tax_rate": item.tax_rate,
+        } for item in source.items],
+    )
+    # Keep the source dimensions; normal creation validates their relationships.
+    # Import identity, approvals, attachments and PO allocations belong to the source.
+    return PurchaseRequisitionService.create(
+        db=db, data=data, current_user=user, copied_from=source,
+    )
+
+
 @router.put("/{requisition_id}")
 @router.patch("/{requisition_id}")
 def update_requisition(requisition_id: int, data: PurchaseRequisitionCreate, db: Session = Depends(get_db), user=Depends(pr_edit_user)):
