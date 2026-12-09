@@ -28,7 +28,7 @@ Mengubah filter tidak membuat tab modul baru. Dokumen dengan ID berbeda dapat di
 
 Jika akses sudah diaktifkan, buka **Asisten AI** di header. Tanyakan cara menemukan menu atau menjalankan alur kerja seperti Receiving, Accounts Payable, dan General Ledger. Anda dapat melanjutkan pertanyaan atau memilih **Percakapan baru** untuk mengosongkan chat. Percakapan hilang saat halaman dimuat ulang.
 
-Asisten AI mencari bagian yang relevan dari empat panduan pengguna HMM Connect. Pilih **Jelajahi panduan** untuk membuka bagian panduan secara langsung. Pada halaman yang punya topik terkait, gunakan **Panduan halaman ini**. Tanyakan langkah umum tanpa memasukkan data transaksi, data pribadi, atau kata sandi. Periksa status dokumen dan angka langsung di modul terkait.
+Asisten AI mencari bagian yang relevan dari empat panduan pengguna HMM Connect. Pilih **Jelajahi panduan** untuk membuka bagian panduan secara langsung. Pada halaman yang punya topik terkait, gunakan **Panduan halaman ini**. Pilih tautan **Buka** pada jawaban untuk menuju halaman terkait yang tersedia bagi akun Anda. Tanyakan langkah umum tanpa memasukkan data transaksi, data pribadi, atau kata sandi. Periksa status dokumen dan angka langsung di modul terkait.
 
 ## Memilih unit dan organisasi
 
