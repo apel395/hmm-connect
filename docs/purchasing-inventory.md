@@ -145,3 +145,30 @@ Periksa **Receipt Date** di bagian atas. Tanggal ini berlaku untuk semua item da
 Sistem mencocokkan item dengan kode, nama, dan satuan di katalog BUY yang dipilih. Cocokkan kandidat yang perlu ditinjau sebelum membuat item. Jika satuan dokumen berbeda dari Item Master, periksa konversi kuantitas dan harga satuan. Administrator dapat memakai **Create Item Master** untuk item yang belum ditemukan. **Add from Photos** di katalog Hotel dan Catering juga memeriksa item yang sudah ada.
 
 **Save Receiving Draft** menyimpan satu draft untuk dokumen tersebut sesuai aturan periode Historical Entry. Foto sumber disimpan di **Supporting Documents**. PPN per item diisi dari persentase yang tercetak atau dihitung dari Total PPN dan nilai DPP item. Periksa baris yang ditandai dan koreksi PPN bila diperlukan. Bandingkan subtotal, PPN, dan grand total hasil perhitungan dengan angka cetak. Jika berbeda, periksa nomor halaman, nomor baris, dan DPP item yang ditandai. Untuk hasil pembacaan lama, gunakan **Re-read and check totals**. Tinjau pajak di AP bersama invoice supplier.
+
+## Create Purchase Requisition (PR)
+
+1. Buka **Purchasing → Purchase Requisition** dan klik **Create**.
+2. Periksa **Business Unit**, **Location**, dan **Department**. Kolom yang sudah ditetapkan melalui akun dapat terisi otomatis dan terkunci.
+3. Periksa **Request Date**. Jika mengisi **Valid Until**, pilih tanggal yang sama atau setelah Request Date. Isi **Purpose / Notes** jika diperlukan.
+4. Tambahkan item dan isi jumlah yang diminta. Periksa satuan pada baris item.
+5. Klik **Create Purchase Requisition** untuk menyimpan draft.
+6. Buka nomor PR yang baru dibuat dan klik **Submit** jika tindakan tersebut tersedia. Buka detail PR untuk melihat status workflow dan approver saat ini.
+
+Jika **Create** atau **Submit** tidak muncul, periksa akses akun dan status PR. PR yang sudah dikirim mengikuti alur approval yang dikonfigurasi.
+
+## Supplier Returns
+
+Buka **Inventory → Supplier Returns**. Cari dokumen Receiving sumber dan periksa sisa kuantitas yang dapat dikembalikan. Isi tanggal, alasan, dan kuantitas retur. Periksa kembali bahwa barang, gudang, dan dokumen sumber sesuai sebelum memproses retur.
+
+Periksa status retur dan penyelesaian terkait pada dokumen. Barang pengganti dan kredit supplier mengikuti tindakan yang tersedia pada retur. Gunakan **Inventory → Stock Movement** untuk menelusuri pergerakan dengan jenis **Retur supplier** atau **Barang pengganti**.
+
+## Stock Adjustment
+
+Buka **Inventory → Stock Adjustment** untuk koreksi saldo gudang seperti kerusakan, kedaluwarsa, barang ditemukan, atau kesalahan pencatatan. Pilih warehouse dan tanggal, masukkan alasan, lalu periksa saldo sistem dan kuantitas setelah koreksi untuk setiap item. Simpan dan tinjau draft sebelum melakukan tindakan posting yang tersedia untuk akun Anda.
+
+Gunakan **Stock Opname** untuk mencatat dan meninjau hasil hitung fisik satu gudang.
+
+## Suppliers, Warehouses, dan Item Master
+
+Gunakan **Master Data → Suppliers** untuk memeriksa master supplier dan **Master Data → Warehouses** untuk memeriksa gudang dan lokasi. Untuk katalog, pilih **Hotel Buy Items**, **Catering Buy Items**, **Hotel Sell Items**, atau **Catering Sell Items** sesuai unit bisnis dan tujuan item.

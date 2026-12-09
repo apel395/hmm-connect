@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useLocation } from "react-router-dom";
 import axios from "axios";
 import { LoaderCircle, Send, Sparkles } from "lucide-react";
 import { get, post } from "@/api/interceptor";
@@ -10,14 +11,18 @@ import Dialog, {
   DialogTrigger,
 } from "@/components/ui/Dialog";
 import useAuthStore from "@/store/auth";
+import { activeNavigation, visibleNavigation } from "@/components/navigation/navigationConfig";
+import { findManualTopic, manualTopics, type ManualTopic } from "./manual";
 
 const EXAMPLES = [
+  "Bagaimana cara membuat PR?",
   "Bagaimana cara menerima barang dari PO?",
   "Di mana saya cek invoice supplier dan pembayaran?",
   "Bagaimana cara mencari transaksi di General Ledger?",
 ];
 
-type Turn = { question: string; answer: string };
+type Turn = { question: string; answer: string; source?: string };
+const chapters = [...new Set(manualTopics.map((topic) => topic.chapter))];
 
 function requestError(error: unknown) {
   const status = axios.isAxiosError(error) ? error.response?.status : undefined;
@@ -41,7 +46,12 @@ export default function AssistantChat() {
 }
 
 function ChatDialog() {
+  const { pathname, search } = useLocation();
+  const user = useAuthStore((state) => state.user);
+  const pageTitle = activeNavigation(visibleNavigation(user), pathname, search)?.child.title;
+  const pageGuide = pageTitle ? findManualTopic(pageTitle) : undefined;
   const [open, setOpen] = useState(false);
+  const [chapter, setChapter] = useState("");
   const [history, setHistory] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [pendingQuestion, setPendingQuestion] = useState("");
@@ -53,13 +63,30 @@ function ChatDialog() {
 
   useEffect(() => {
     const list = conversation.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [open, history, pendingQuestion]);
+    if (list) list.scrollTop = chapter ? 0 : list.scrollHeight;
+  }, [open, history, pendingQuestion, chapter]);
+
+  function showTopic(question: string, topic: ManualTopic) {
+    setHistory((previous) => [...previous, {
+      question,
+      answer: topic.answer,
+      source: `${topic.chapter} · ${topic.title}`,
+    }]);
+    setDraft("");
+    setChapter("");
+    setError("");
+  }
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const question = draft.trim();
     if (!question || request.current) return;
+
+    const topic = findManualTopic(question);
+    if (topic) {
+      showTopic(question, topic);
+      return;
+    }
 
     const controller = new AbortController();
     request.current = controller;
@@ -106,21 +133,59 @@ function ChatDialog() {
           <DialogDescription className="mt-1 text-xs text-slate-600">
             Panduan menu dan alur kerja HMM Connect.
           </DialogDescription>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={Boolean(pendingQuestion)}
+            aria-expanded={Boolean(chapter)}
+            aria-controls="assistant-manual-topics"
+            className="text-xs font-medium text-emerald-800 underline-offset-2 hover:underline"
+            onClick={() => setChapter((current) => current ? "" : (chapters[0] ?? ""))}
+          >
+            Jelajahi panduan
+          </button>
           {history.length > 0 && (
             <button
               type="button"
               disabled={Boolean(pendingQuestion)}
-              className="mt-2 text-xs font-medium text-emerald-800 underline-offset-2 hover:underline disabled:opacity-50"
-              onClick={() => { setHistory([]); setDraft(""); setError(""); }}
+              className="text-xs font-medium text-emerald-800 underline-offset-2 hover:underline disabled:opacity-50"
+              onClick={() => { setHistory([]); setDraft(""); setChapter(""); setError(""); }}
             >
               Percakapan baru
             </button>
           )}
+          </div>
         </div>
 
         <div ref={conversation} className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50 px-4 py-4 sm:px-5">
-          {history.length === 0 && !pendingQuestion && (
+          {chapter && (
+            <div id="assistant-manual-topics" className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+              <label className="block text-xs font-medium text-slate-700">
+                Bagian panduan
+                <select className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm" value={chapter} onChange={(event) => setChapter(event.target.value)}>
+                  {chapters.map((name) => <option key={name}>{name}</option>)}
+                </select>
+              </label>
+              <ul className="space-y-1">
+                {manualTopics.filter((topic) => topic.chapter === chapter).map((topic) => (
+                  <li key={topic.title}>
+                    <button type="button" className="w-full rounded px-2 py-1.5 text-left text-sm text-emerald-900 hover:bg-emerald-50" onClick={() => showTopic(topic.title, topic)}>
+                      {topic.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {history.length === 0 && !pendingQuestion && !chapter && (
             <ul className="space-y-2">
+              {pageGuide && (
+                <li>
+                  <button type="button" className="w-full rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-left text-sm font-medium text-emerald-900 hover:bg-emerald-100" onClick={() => showTopic(pageGuide.title, pageGuide)}>
+                    Panduan halaman ini · {pageGuide.title}
+                  </button>
+                </li>
+              )}
               {EXAMPLES.map((question) => (
                 <li key={question}>
                   <button
@@ -135,11 +200,12 @@ function ChatDialog() {
             </ul>
           )}
           <div role="log" aria-label="Percakapan" className="space-y-4">
-            {history.map(({ question, answer }, index) => (
+            {history.map(({ question, answer, source }, index) => (
               <div key={index} className="space-y-2">
                 <UserMessage question={question} />
                 <div className="max-w-[95%] whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm leading-relaxed text-slate-800">
                   <span className="sr-only">Asisten AI. </span>{answer}
+                  {source && <p className="mt-3 border-t border-slate-100 pt-2 text-xs text-slate-600">{source}</p>}
                 </div>
               </div>
             ))}

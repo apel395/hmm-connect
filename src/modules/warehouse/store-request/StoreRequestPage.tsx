@@ -56,10 +56,10 @@ export default function StoreRequestPage() {
   const [items, setItems] = useState<Array<{ product_id?: number; quantity: number; product?: ProductComboboxOption }>>([{ quantity: 0 }]);
 
   const loadStockedItems = useCallback((search: string) => warehouseId ? storeRequestApi.stockedItems(warehouseId, search) : Promise.resolve([]), [warehouseId]);
-  const chooseWarehouse = (id: number | undefined) => {
+  const chooseWarehouse = useCallback((id: number | undefined) => {
     if (id !== warehouseId) setItems([{ quantity: 0 }]);
     setWarehouseId(id);
-  };
+  }, [warehouseId]);
 
   const listQuery = useQuery({ queryKey: ["store-requests", page, search, status], queryFn: async () => (await storeRequestApi.list({ page, page_size: PAGE_SIZE, search: search.trim() || undefined, status: status === "ALL" ? undefined : status })).data });
   const businessUnits = useQuery({ queryKey: ["business-units"], queryFn: listBusinessUnits });
@@ -97,7 +97,7 @@ export default function StoreRequestPage() {
     if (!showCreate || !locationId) return;
     if (warehouseId && !locationWarehouses.some((row) => row.id === warehouseId)) chooseWarehouse(undefined);
     if (!warehouseId && locationWarehouses.length === 1) chooseWarehouse(locationWarehouses[0].id);
-  }, [showCreate, locationId, warehouseId, locationWarehouses]);
+  }, [showCreate, locationId, warehouseId, locationWarehouses, chooseWarehouse]);
   const productIds = useMemo(() => [...new Set(items.flatMap((row) => row.product_id ? [row.product_id] : []))].sort((a, b) => a - b), [items]);
   const availability = useQuery({ queryKey: ["store-request-availability", warehouseId, productIds], queryFn: async () => (await storeRequestApi.availability(warehouseId!, productIds)).data, enabled: showCreate && !!warehouseId && productIds.length > 0 });
   const stockByProduct = useMemo(() => new Map((availability.data ?? []).map((row) => [row.product_id, Number(row.available_stock)])), [availability.data]);
