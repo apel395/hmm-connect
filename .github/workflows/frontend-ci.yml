@@ -5,6 +5,7 @@ on:
     branches: [main, feature/hotel-pos-outlets-1024-ui]
     paths:
       - "src/**"
+      - "scripts/test-assistant-manual.cjs"
       - "scripts/test-receiving-edit-action.cjs"
       - "scripts/test-store-request-availability.cjs"
       - "scripts/test-operational-flows.cjs"
@@ -33,6 +34,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run test:assistant-manual
       - run: npx tsc -b
       - run: npm run test:finance
       - run: npm run test:pos-operations

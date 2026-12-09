@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import axios from "axios";
-import { LoaderCircle, Send, Sparkles } from "lucide-react";
+import { ArrowRight, LoaderCircle, Send, Sparkles } from "lucide-react";
 import { get, post } from "@/api/interceptor";
 import Dialog, {
   DialogContent,
@@ -13,6 +13,7 @@ import Dialog, {
 import useAuthStore from "@/store/auth";
 import { activeNavigation, visibleNavigation } from "@/components/navigation/navigationConfig";
 import { findManualTopic, manualTopics, type ManualTopic } from "./manual";
+import { relatedManualPages, visibleManualLinks } from "./manualLinks";
 
 const EXAMPLES = [
   "Bagaimana cara membuat PR?",
@@ -21,7 +22,7 @@ const EXAMPLES = [
   "Bagaimana cara mencari transaksi di General Ledger?",
 ];
 
-type Turn = { question: string; answer: string; source?: string };
+type Turn = { question: string; answer: string; source?: string; topic?: string };
 const chapters = [...new Set(manualTopics.map((topic) => topic.chapter))];
 
 function requestError(error: unknown) {
@@ -48,7 +49,9 @@ export default function AssistantChat() {
 function ChatDialog() {
   const { pathname, search } = useLocation();
   const user = useAuthStore((state) => state.user);
-  const pageTitle = activeNavigation(visibleNavigation(user), pathname, search)?.child.title;
+  const navigation = visibleNavigation(user);
+  const visibleLinks = visibleManualLinks(navigation);
+  const pageTitle = activeNavigation(navigation, pathname, search)?.child.title;
   const pageGuide = pageTitle ? findManualTopic(pageTitle) : undefined;
   const [open, setOpen] = useState(false);
   const [chapter, setChapter] = useState("");
@@ -71,6 +74,7 @@ function ChatDialog() {
       question,
       answer: topic.answer,
       source: `${topic.chapter} · ${topic.title}`,
+      topic: topic.title,
     }]);
     setDraft("");
     setChapter("");
@@ -96,7 +100,7 @@ function ChatDialog() {
     try {
       const reply = await post<{ answer: string }>("/assistant/chat", {
         question,
-        history: history.slice(-6),
+        history: history.slice(-6).map(({ question, answer }) => ({ question, answer })),
       }, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setHistory((previous) => [...previous, { question, answer: reply.answer }]);
@@ -200,11 +204,22 @@ function ChatDialog() {
             </ul>
           )}
           <div role="log" aria-label="Percakapan" className="space-y-4">
-            {history.map(({ question, answer, source }, index) => (
+            {history.map(({ question, answer, source, topic }, index) => (
               <div key={index} className="space-y-2">
                 <UserMessage question={question} />
                 <div className="max-w-[95%] whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm leading-relaxed text-slate-800">
                   <span className="sr-only">Asisten AI. </span>{answer}
+                  {topic && relatedManualPages(topic, visibleLinks).map(({ title, url }) => (
+                    <Link
+                      key={url}
+                      to={url}
+                      onClick={() => setOpen(false)}
+                      className="mt-2 flex w-fit items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
+                    >
+                      Buka {title}
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </Link>
+                  ))}
                   {source && <p className="mt-3 border-t border-slate-100 pt-2 text-xs text-slate-600">{source}</p>}
                 </div>
               </div>
