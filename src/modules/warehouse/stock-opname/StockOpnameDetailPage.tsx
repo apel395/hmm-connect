@@ -230,7 +230,7 @@ export default function StockOpnameDetailPage() {
               )}
               {d.status === "APPROVED" && d.items.length > 0 && d.allowed_actions?.can_post === true && (
                 <Button disabled={post.isPending} onClick={() => post.mutate()}>
-                  Post Adjustment
+                  Post Stock Opname
                 </Button>
               )}
               {d.status === "POSTED" && d.allowed_actions?.can_unpost === true && (
