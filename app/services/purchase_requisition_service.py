@@ -110,6 +110,7 @@ class PurchaseRequisitionService:
         *,
         data: PurchaseRequisitionCreate,
         current_user: User,
+        copied_from: PurchaseRequisition | None = None,
     ) -> PurchaseRequisition:
 
         if not data.items:
@@ -199,6 +200,7 @@ class PurchaseRequisitionService:
             document_number=purchase_requisition.pr_number,
             document_status="DRAFT",
             details={
+                **({"copied_from_id": copied_from.id, "copied_from_number": copied_from.pr_number} if copied_from else {}),
                 "total_amount": str(total_amount),
                 # Keep a recovery-grade snapshot outside product-linked tables.
                 # This survives master-data remaps and protects future test-data cleanup.
