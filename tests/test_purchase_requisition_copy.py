@@ -52,7 +52,9 @@ def setup(monkeypatch):
 def test_copy_creates_independent_draft(setup, status):
     db, user, source, dimensions, audit = setup
     source.status = status
-    draft = api.copy_requisition(source.id, db, user, user)
+    response = api.copy_requisition(source.id, db, user, user)
+    draft = db.add.call_args.args[0]
+    assert response == {"id": 10, "pr_number": "PR-NEW", "status": "DRAFT"}
     assert (draft.id, draft.pr_number, draft.status, draft.requested_by_id) == (10, "PR-NEW", "DRAFT", 12)
     for field in ["business_unit_id", "location_id", "department_id", "request_date", "expiry_date", "notes"]:
         assert getattr(draft, field) == getattr(source, field)
@@ -106,3 +108,42 @@ def test_copy_requires_both_permissions(setup, denied):
     app.dependency_overrides[denied] = forbidden
     assert TestClient(app).post("/purchase-requisitions/5/copy").status_code == 403
     db.add.assert_not_called()
+
+
+def test_copy_http_response_has_navigation_identity(setup):
+    db, user, _, _, _ = setup
+    app = FastAPI()
+    app.include_router(api.router)
+    app.dependency_overrides[api.get_db] = lambda: db
+    app.dependency_overrides[api.pr_create_user] = lambda: user
+    app.dependency_overrides[api.pr_view_user] = lambda: user
+    response = TestClient(app).post("/purchase-requisitions/5/copy")
+    assert response.status_code == 201
+    assert response.json() == {"id": 10, "pr_number": "PR-NEW", "status": "DRAFT"}
+
+
+def test_copy_serializes_committed_expired_instance(setup, monkeypatch):
+    from sqlalchemy import Column, Integer, String, create_engine
+    from sqlalchemy.orm import Session, declarative_base
+    from fastapi.encoders import jsonable_encoder
+
+    base = declarative_base()
+    class SavedDraft(base):
+        __tablename__ = "saved_draft"
+        id = Column(Integer, primary_key=True)
+        pr_number = Column(String)
+        status = Column(String)
+
+    engine = create_engine("sqlite://")
+    base.metadata.create_all(engine)
+    db, user, source, _, _ = setup
+    with Session(engine) as session:
+        draft = SavedDraft(id=10, pr_number="PR-NEW", status="DRAFT")
+        session.add(draft)
+        session.commit()
+        # This is what a plain ORM return produced after the audit commit.
+        assert jsonable_encoder(draft) == {}
+        monkeypatch.setattr(PurchaseRequisitionService, "create", lambda **kwargs: draft)
+        response = api.copy_requisition(source.id, db, user, user)
+        assert jsonable_encoder(response) == {"id": 10, "pr_number": "PR-NEW", "status": "DRAFT"}
+    engine.dispose()
