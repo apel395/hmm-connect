@@ -6,7 +6,7 @@ import WorkspaceBackButton from "@/components/workspace/WorkspaceBackButton";
 import useAuthorization from "@/hooks/useAuthorization";
 import DocumentAttachments from "@/modules/document-attachments/DocumentAttachments";
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import DocumentActivity from "../../components/DocumentActivity";
 import RejectDialog from "../../components/RejectDialog";
@@ -24,6 +24,7 @@ import PurchaseRequisitionForm from "../components/PurchaseRequisitionForm";
 import { useApproval } from "../hooks/useApprovals";
 import {
   useApprovePurchaseRequisition,
+  useCopyPurchaseRequisition,
   usePurchaseRequisition,
   useRejectPurchaseRequisition,
   useReopenPurchaseRequisition,
@@ -48,6 +49,8 @@ function errorMessage(error: unknown) {
 }
 
 export default function PurchaseRequisitionDetailPage() {
+  const navigate = useNavigate();
+  const copy = useCopyPurchaseRequisition();
   const prId = Number(useParams().id);
   const prQuery = usePurchaseRequisition(prId);
   const approvalQuery = useApproval("PURCHASE_REQUISITION", prId);
@@ -129,6 +132,16 @@ export default function PurchaseRequisitionDetailPage() {
     }
   };
 
+  const copyAsDraft = async () => {
+    try {
+      const draft = await copy.mutateAsync(data.id);
+      toast.success("Purchase requisition copied as draft.");
+      navigate(`/purchase-requisitions/${draft.id}`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+
   const actions = (
     <>
       <WorkspaceBackButton />
@@ -138,6 +151,11 @@ export default function PurchaseRequisitionDetailPage() {
           title={`Purchase Requisition ${data.pr_number}`}
           ariaLabel="Preview purchase requisition"
         />
+      )}
+      {hasPermission("pr.create") && hasPermission("pr.view") && (
+        <Button variant="outline" loading={copy.isPending} disabled={copy.isPending} onClick={copyAsDraft}>
+          Copy PR
+        </Button>
       )}
       {canEdit && <Button variant="outline" onClick={() => setEditing(true)}>Edit</Button>}
       {canReopen && (

@@ -66,3 +66,8 @@ export function useConvertPurchaseRequisition() {
   const qc = useQueryClient();
   return useMutation({ mutationFn: ({ id, supplier_id }: { id: number; supplier_id: number }) => requisitionApi.convertToPO(id, supplier_id), onSuccess: () => refresh(qc) });
 }
+
+export function useCopyPurchaseRequisition() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: async (id: number) => (await requisitionApi.copy(id)).data, onSuccess: () => refresh(qc) });
+}

@@ -13,6 +13,7 @@ export const requisitionApi = {
   detail: (id: number) => api.get(`/purchase-requisitions/${id}`),
   create: (payload: any) => api.post("/purchase-requisitions", payload),
   update: (id: number, payload: any) => api.put(`/purchase-requisitions/${id}`, payload),
+  copy: (id: number) => api.post(`/purchase-requisitions/${id}/copy`),
   reopen: (id: number) => api.post(`/purchase-requisitions/${id}/reopen`),
   submit: (id: number) => api.post(`/purchase-requisitions/${id}/submit`),
   approve: (id: number, comment?: string) => api.post(`/purchase-requisitions/${id}/approve`, { comment }),

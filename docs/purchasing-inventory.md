@@ -44,6 +44,8 @@ Market List dapat diterima langsung tanpa membuat PO tambahan. Supplier dan orga
 
 PR/ML/PO mengikuti approval yang dikonfigurasi. PO dari PR tidak boleh bertanggal sebelum request PR; tanggal yang sama diperbolehkan.
 
+Untuk mengulangi kebutuhan, buka detail PR lalu pilih **Copy PR**. Sistem langsung membuat PR **DRAFT** dengan nomor baru dan pemohon pengguna saat ini, lalu membuka draft tersebut. Tanggal request/expiry, organisasi, catatan, item, kuantitas, estimasi harga, dan pengaturan pajak disalin; periksa dan edit sebelum submit. Approval, lampiran, identitas impor/referensi eksternal, dan hubungan PO tidak disalin. PR asli tidak berubah. Memerlukan permission `pr.view` dan `pr.create` serta akses lokasi sumber.
+
 Saat membuat PO:
 
 1. Pilih sumber jika berasal dari PR atau ML.
