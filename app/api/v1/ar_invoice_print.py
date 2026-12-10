@@ -122,6 +122,13 @@ def invoice_payload(db, row):
         document=InvoiceDocument(description=source.notes or '', contract_number=(source.billing_details or {}).get("contract_number", ""), contract_date=(source.billing_details or {}).get("contract_date"), lines=lines,tax_label='PBJT' if any(line.tax_type=='PBJT' for line in source_lines) else 'Tax',tax_amount=source.tax_amount)
     else:
         document = InvoiceDocument(**(saved or {}))
+    layout_config = {**config, **(source.billing_details or {})} if source else config
+    if source is not None and "template" not in layout_config:
+        # Catering project invoices default to the PHR client print standard.
+        from app.models.business_unit import BusinessUnit
+        unit = db.get(BusinessUnit, source.business_unit_id) if source.business_unit_id else None
+        if unit is not None and "hotel" not in (unit.name or "").casefold():
+            layout_config = {**layout_config, "template": "phr"}
     receipts=[{"id":payment.id,"payment_number":payment.payment_number,"payment_date":payment.payment_date,"amount":payment.amount,"payment_method":payment.payment_method,"reference_number":payment.reference_number,"journal_entry_id":payment.journal_entry_id} for payment in db.query(CustomerPayment).filter_by(account_receivable_id=row.id,status="POSTED").order_by(CustomerPayment.id).all()]
     return dict(receipts=receipts,document=document.model_dump(mode="json"),
         source_sale_id=row.source_sale_id, account_id=row.account_id, location_id=row.location_id,
@@ -131,7 +138,7 @@ def invoice_payload(db, row):
         due_date=row.due_date, amount=row.amount, received_amount=row.received_amount,
         outstanding_amount=row.outstanding_amount, customer_id=row.customer_id,
         customer_name=row.customer.customer_name, customer_address=row.customer.address,
-        layout=resolved_layout({**config, **(source.billing_details or {})} if source else config, row.customer))
+        layout=resolved_layout(layout_config, row.customer))
 
 
 @router.put("/clients/{customer_id}")

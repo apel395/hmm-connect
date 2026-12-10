@@ -12,7 +12,15 @@ class CateringBilling(BaseModel):
     contract_number: str = Field(default="", max_length=100)
     contract_date: date | None = None
     company_address: str = Field(default="", max_length=1000)
-    payment_instructions: str = Field(default="", max_length=2000)
+    payment_instructions: str = Field(
+        default=(
+            "Payment can be transferred to our bank in\n"
+            "BANK MANDIRI\n"
+            "IDR Account A/C 108 00 53252525\n"
+            "a/n : MUTIARA MERDEKA HOTEL"
+        ),
+        max_length=2000,
+    )
     footer: str = Field(default="", max_length=1000)
     signer_name: str = Field(default="", max_length=200)
     signer_position: str = Field(default="", max_length=200)
