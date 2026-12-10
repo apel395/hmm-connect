@@ -139,8 +139,7 @@ class MarketListService:
         market_list.tax_review_flagged = bool(unresolved)
         market_list.tax_review_note = (
             f"{len(unresolved)} item(s) pending Finance tax review: " + ", ".join(unresolved[:5])
-            if unresolved else None
-        )
+        )[:255] if unresolved else None
         if unresolved:
             AuditService.log(
                 db=db, user=current_user, action="TAX_REVIEW_WARNING", entity_type="MARKET_LIST",
