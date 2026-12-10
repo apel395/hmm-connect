@@ -18,12 +18,27 @@ const amount = (value: unknown) =>
     maximumFractionDigits: 2,
   });
 
+const DEFAULT_PAYMENT_INSTRUCTIONS =
+  "Payment can be transferred to our bank in\nBANK MANDIRI\nIDR Account A/C 108 00 53252525\na/n : MUTIARA MERDEKA HOTEL";
+
 export default function PHRInvoice({ data }: { data: Invoice }) {
   const { layout, document: doc } = data;
   const subtotal = doc.lines.reduce(
     (sum, line) => sum + Number(line.amount),
     0,
   );
+  const taxAmount = Number(doc.tax_amount || 0);
+  const taxRate = subtotal > 0 ? Math.round((taxAmount / subtotal) * 100) : 0;
+  // Client standard labels the catering PBJT line explicitly with its rate.
+  const taxTitle = (() => {
+    const label = (doc.tax_label || "Tax").trim();
+    if (!label || /^(tax|pbjt|pb1)$/i.test(label)) {
+      return taxRate > 0 ? `Tax ${taxRate}% PB1 Jasa Catering` : "PB1 Jasa Catering";
+    }
+    return taxRate > 0 && !/%/.test(label) ? `${label} ${taxRate}%` : label;
+  })();
+  const paymentInstructions =
+    (layout.payment_instructions || "").trim() || DEFAULT_PAYMENT_INSTRUCTIONS;
   return (
     <article
       className="phr-invoice print-document"
@@ -161,10 +176,10 @@ export default function PHRInvoice({ data }: { data: Invoice }) {
               </td>
             </tr>
             <tr>
-              <td colSpan={3}>{doc.tax_label || "Tax"}</td>
+              <td colSpan={3}>{taxTitle}</td>
               <td className="phr-money">
                 <span className="phr-currency">Rp</span>
-                {amount(doc.tax_amount)}
+                {amount(taxAmount)}
               </td>
             </tr>
             <tr>
@@ -213,7 +228,7 @@ export default function PHRInvoice({ data }: { data: Invoice }) {
         </table>
         <div className="phr-payment">
           <div>
-            <p>{layout.payment_instructions}</p>
+            <p>{paymentInstructions}</p>
           </div>
           <div>
             <p>Authorized by,</p>
