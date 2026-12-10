@@ -4,6 +4,14 @@ const assert=require('node:assert/strict'),root=require('node:path').resolve(__d
 const React=req('react'),renderer=req('react-test-renderer');global.IS_REACT_ACT_ENVIRONMENT=true;global.__saved=[];global.__errors=[];
 const receipt={id:10,receipt_number:'GR-EDIT',status:'DRAFT',source_type:'HISTORICAL_ENTRY',received_at:'2026-01-03T10:00:00Z',supplier_name:'Supplier',business_unit_id:1,department_id:1,location_id:1,destination_type:'DIRECT_USE',items:[1,2].map(id=>({id,product_id:100+id,product_name:`Item ${id}`,product_code:`CODE-${id}`,catalog_type:'CATERING',inventory_treatment:'DIRECT_USE',destination_type:'DIRECT_USE',quantity:2,unit_cost:10,is_taxable:true,tax_rate:5,master_is_taxable:true,master_tax_rate:11}))};
 async function run(){
+ // Exercise the real guard classifier with an explicit correction-policy flag.
+ const guardSource=req('node:fs').readFileSync(root+'/src/components/form/CreateFormDateGuard.tsx','utf8').replace('function isAccountingDate(', 'export function isAccountingDate(');
+ const guardJs=req('typescript').transpileModule(guardSource,{compilerOptions:{module:req('typescript').ModuleKind.CommonJS,jsx:req('typescript').JsxEmit.ReactJSX}}).outputText;
+ const guardModule={exports:{}};
+ new Function('module','exports','require',guardJs)(guardModule,guardModule.exports,()=>({}));
+ assert.equal(guardModule.exports.isAccountingDate({dataset:{accountingDate:'false'}}),false);
+ assert.equal(guardModule.exports.isAccountingDate({dataset:{accountingDate:'true'}}),true,'normal posting dates retain the accounting guard');
+
  const bundled=await req('esbuild').build({absWorkingDir:root,tsconfig:root+'/tsconfig.app.json',entryPoints:['src/modules/purchasing/goods-receipts/components/EditReceivingDialog.tsx'],loader:{'.css':'empty'},bundle:true,write:false,platform:'node',format:'cjs',external:['react','react/jsx-runtime'],plugins:[{name:'mocks',setup(b){
  b.onResolve({filter:/^(?:@\/api\/client|@\/components\/|@\/modules\/|@tanstack\/react-query|sonner|lucide-react|\.\.\/hooks\/useGoodsReceipts|\.\/ReceivingDestinationField)/},a=>({path:a.path,namespace:'mock'}));
  b.onLoad({filter:/.*/,namespace:'mock'},a=>{let contents;
@@ -105,6 +113,20 @@ async function run(){
  assert.equal(warehouseCorrection.items.length,0,'no original physical stock IN lines are resubmitted');
  assert.equal(warehouseCorrection.add_items.length,0);
  assert.deepEqual(warehouseCorrection.remove_item_ids,[]);
+ await renderer.act(async()=>v.unmount());
+ // Date-only corrections must be editable and must not resubmit stock lines.
+ await mount();
+ const receiptDate=v.root.findByProps({'data-field':'received_at'});
+ assert.equal(receiptDate.props.disabled,false,'historical receipt date is editable');
+ assert.equal(receiptDate.props['data-accounting-date'],'false','historical correction uses server period policy');
+ await renderer.act(async()=>{
+   receiptDate.props.onChange({target:{value:'2026-01-14T10:30'}});
+   v.root.findAllByType('textarea').find(n=>n.props.maxLength===500).props.onChange({target:{value:'Correct receipt date from original paper'}});
+ });
+ await renderer.act(async()=>v.root.findAllByType('button').find(n=>text(n)==='Save Historical Correction').props.onClick());
+ const dateCorrection=global.__saved.at(-1).payload;
+ assert.equal(dateCorrection.received_at,new Date('2026-01-14T10:30').toISOString());
+ assert.deepEqual(dateCorrection.items,[],'date-only correction leaves item quantities and costs untouched');
  await renderer.act(async()=>v.unmount());
  console.log('Receiving edit PASS: historical GR 1222 reporting Location + recorded Warehouse correction sends 0 stock line changes and no transfers.');
 }

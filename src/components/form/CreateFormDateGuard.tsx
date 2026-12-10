@@ -25,6 +25,9 @@ function isCreateScope(scope: HTMLElement): boolean {
 }
 
 function isAccountingDate(input: HTMLInputElement): boolean {
+  // Some correction workflows validate both original and target periods on the
+  // server under their own policy, rather than the normal posting date policy.
+  if (input.dataset.accountingDate === "false") return false;
   if (input.dataset.accountingDate === "true") return true;
   const scope = createScope(input);
   if (!scope || !isCreateScope(scope)) return false;

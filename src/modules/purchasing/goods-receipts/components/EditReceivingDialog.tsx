@@ -257,7 +257,7 @@ export default function EditReceivingDialog({ open, receipt, onClose }:{ open:bo
             :directReceipt?"Direct Receiving location can be corrected before posting; warehouse must belong to the selected location. Business Unit and Department stay locked. Remove or reselect items below.":"Source organization dimensions and item identity follow the PO / Market List. Lines may be removed before posting."}</div>
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <label className="text-sm">Receipt Date *<input type="datetime-local" disabled={receipt.source_type === "LIVE"} data-accounting-date="true" data-min-date="2026-01-01" data-field="received_at" min="2026-01-01T00:00" className={`mt-1 ${PURCHASING_FIELD}`} value={receivedAt} onChange={e=>setReceivedAt(e.target.value)}/></label>
+          <label className="text-sm">Receipt Date *<input type="datetime-local" disabled={receipt.source_type === "LIVE"} data-accounting-date={historical ? "false" : "true"} data-min-date="2026-01-01" data-field="received_at" min="2026-01-01T00:00" className={`mt-1 ${PURCHASING_FIELD}`} value={receivedAt} onChange={e=>setReceivedAt(e.target.value)}/></label>
           <label className="text-sm">Delivery Note / Reference<input className={`mt-1 ${PURCHASING_FIELD}`} value={reference} onChange={e=>setReference(e.target.value)}/></label>
 
           {historical&&<SearchableSelect label="Supplier" required dataField="supplier_id" invalid={Boolean(fieldErrors.errors.supplier_id)} value={supplierId??undefined} placeholder="Choose supplier..." options={(supplierQuery.data??[]).map(row=>({id:row.id,label:row.name,keywords:[row.code??"",row.name]}))} onChange={value=>setSupplierId(value??null)}/>}
