@@ -27,6 +27,7 @@ const treatmentLabel = (value: Product["inventory_treatment"]) => ({
   DIRECT_USE: "Direct Use",
   FIXED_ASSET: "Fixed Asset",
   NON_STOCK: "Non-stock",
+  PER_RECEIPT: "Per Receipt",
   REVIEW_REQUIRED: "Review",
 }[value] ?? value);
 
@@ -38,7 +39,7 @@ export default function ProductTable({ rows = [], accounts = [], onEdit, onView 
 
   const mappedAccount = (row: Product) => {
     const id =
-      row.inventory_treatment === "STOCK" ? row.inventory_account_id :
+      row.inventory_treatment === "STOCK" || row.inventory_treatment === "PER_RECEIPT" ? row.inventory_account_id :
       row.inventory_treatment === "FIXED_ASSET" ? row.asset_account_id :
       ["DIRECT_USE", "NON_STOCK"].includes(row.inventory_treatment) ? row.purchase_account_id :
       null;
@@ -50,6 +51,7 @@ export default function ProductTable({ rows = [], accounts = [], onEdit, onView 
     const taxReady = row.tax_category !== "REVIEW_REQUIRED";
     const accountingReady =
       row.inventory_treatment === "STOCK" ? Boolean(row.inventory_account_id) :
+      row.inventory_treatment === "PER_RECEIPT" ? Boolean(row.inventory_account_id && row.purchase_account_id) :
       row.inventory_treatment === "FIXED_ASSET" ? Boolean(row.asset_account_id) :
       ["DIRECT_USE", "NON_STOCK"].includes(row.inventory_treatment) ? Boolean(row.purchase_account_id) :
       false;

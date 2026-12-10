@@ -3,9 +3,12 @@ import api from "@/api/client";
 import type { InventoryTreatment, ItemType, TaxCategory } from "../types";
 
 import type {
+  CategoryPolicy,
+  PriceSuggestion,
   ProductDetail,
   ProductCreateRequest,
   ProductUpdateRequest,
+  QuickCreateRequest,
 } from "../types";
 
 export type ProductListParams = {
@@ -19,6 +22,8 @@ export type ProductListParams = {
   item_type?: ItemType;
   inventory_treatment?: InventoryTreatment;
   tax_category?: TaxCategory;
+  location_id?: number;
+  business_unit_id?: number;
 };
 
 export type ProductClassificationGroup = {
@@ -36,8 +41,37 @@ export const productApi = {
   classificationMaster: (itemType?: ItemType, catalogType?: "CATERING" | "HOTEL") =>
     api.get<ProductClassificationGroup[]>("/products/classification-master", { params: { item_type: itemType, catalog_type: catalogType } }),
 
-  lookup: (search = "", limit = 30, marketOnly = false, excludeMarket = false, catalogType?: "CATERING" | "HOTEL") =>
-    api.get("/products/lookup", { params: { search, limit, market_only: marketOnly, exclude_market: excludeMarket, catalog_type: catalogType } }),
+  lookup: (
+    search = "",
+    limit = 30,
+    marketOnly = false,
+    excludeMarket = false,
+    catalogType?: "CATERING" | "HOTEL",
+    locationId?: number,
+    businessUnitId?: number,
+  ) =>
+    api.get("/products/lookup", {
+      params: {
+        search,
+        limit,
+        market_only: marketOnly,
+        exclude_market: excludeMarket,
+        catalog_type: catalogType,
+        location_id: locationId,
+        business_unit_id: businessUnitId,
+      },
+    }),
+
+  priceSuggestions: (ids: number[], locationId?: number, businessUnitId?: number) =>
+    api.get<{ items: PriceSuggestion[] }>("/products/price-suggestions", {
+      params: { ids: ids.join(","), location_id: locationId, business_unit_id: businessUnitId },
+    }),
+
+  categoryPolicy: (params: { subgroup_name: string; group_name?: string; catalog_type?: "CATERING" | "HOTEL" }) =>
+    api.get<CategoryPolicy>("/products/category-policy", { params }),
+
+  quickCreate: (payload: QuickCreateRequest) =>
+    api.post("/products/quick-create", payload),
 
   detail: (id: number) =>
     api.get<ProductDetail>(`/products/${id}`),

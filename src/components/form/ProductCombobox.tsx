@@ -1,9 +1,11 @@
 import { subscribeMasterDataChange } from "@/lib/masterDataEvents";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import Dialog, { DialogContent } from "@/components/ui/Dialog";
 import { productApi } from "@/modules/master/products/api/productApi";
+import { getAllAccountLookup } from "@/modules/master/chart-of-accounts/api";
 import { FORM_UI } from "@/config/formUi";
 import useAuthorization from "@/hooks/useAuthorization";
 
@@ -24,10 +26,18 @@ export interface ProductComboboxOption {
   is_taxable?: boolean;
   tax_rate?: number | string;
   reference_cost?: number | string;
+  reference_cost_source?: string;
   average_purchase_price?: number | string | null;
   last_purchase_price?: number | string | null;
   last_purchase_date?: string | null;
   last_purchase_po_number?: string | null;
+  location_last_purchase_price?: number | string | null;
+  location_last_purchase_date?: string | null;
+  location_last_purchase_receipt_number?: string | null;
+  suggested_unit_cost?: number | string | null;
+  suggested_price_source?: string | null;
+  suggested_price_reference?: string | null;
+  suggested_price_date?: string | null;
 }
 
 interface Props {
@@ -41,6 +51,8 @@ interface Props {
   marketOnly?: boolean;
   excludeMarket?: boolean;
   requireTaxReady?: boolean;
+  locationId?: number;
+  businessUnitId?: number;
   onChange: (productId: number) => void;
   onSelect?: (product: ProductComboboxOption) => void;
 }
@@ -65,20 +77,20 @@ function getScrollableAncestors(element: HTMLElement): HTMLElement[] {
   }
   return ancestors;
 }
-async function loadRemoteProducts(search: string, marketOnly: boolean, excludeMarket: boolean, catalogType?: "CATERING" | "HOTEL"): Promise<ProductComboboxOption[]> {
+async function loadRemoteProducts(search: string, marketOnly: boolean, excludeMarket: boolean, catalogType?: "CATERING" | "HOTEL", locationId?: number, businessUnitId?: number): Promise<ProductComboboxOption[]> {
   try {
-    const lookup = await productApi.lookup(search, 30, marketOnly, excludeMarket, catalogType);
+    const lookup = await productApi.lookup(search, 30, marketOnly, excludeMarket, catalogType, locationId, businessUnitId);
     if (Array.isArray(lookup.data) && lookup.data.length > 0) return lookup.data;
   } catch {
     // Fall through to canonical pagination endpoint.
   }
-  const list = await productApi.list({ page: 1, page_size: 30, catalog_type: catalogType, item_type: "BUY", search, active_only: true, market_only: marketOnly, exclude_market: excludeMarket });
+  const list = await productApi.list({ page: 1, page_size: 30, catalog_type: catalogType, item_type: "BUY", search, active_only: true, market_only: marketOnly, exclude_market: excludeMarket, ...(locationId ? { location_id: locationId } : {}), ...(businessUnitId ? { business_unit_id: businessUnitId } : {}) });
   const payload = list.data;
   if (Array.isArray(payload)) return payload;
   return Array.isArray(payload?.items) ? payload.items : [];
 }
 
-export default function ProductCombobox({ catalogType, value, products = [], disabled, placeholder = "Type product code or name...", remote = false, marketOnly = false, excludeMarket = false, requireTaxReady = false, loadOptions, onChange, onSelect }: Props) {
+export default function ProductCombobox({ catalogType, value, products = [], disabled, placeholder = "Type product code or name...", remote = false, marketOnly = false, excludeMarket = false, requireTaxReady = false, locationId, businessUnitId, loadOptions, onChange, onSelect }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -86,8 +98,9 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
   const requestIdRef = useRef(0);
   const positionRef = useRef<DropdownPosition | null>(null);
   const positionFrameRef = useRef<number | null>(null);
-  const { hasPermission } = useAuthorization();
+  const { hasPermission, isSuperuser } = useAuthorization();
   const canManageTax = hasPermission("products.manage");
+  const canQuickCreate = hasPermission("products.quick_create") || isSuperuser();
   const [lookupRevision, setLookupRevision] = useState(0);
   const knownProducts = useRef(new Map<number, ProductComboboxOption>());
   const [remoteProducts, setRemoteProducts] = useState<ProductComboboxOption[]>([]);
@@ -95,6 +108,39 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
   const [taxEditor, setTaxEditor] = useState<TaxEditorState | null>(null);
   const [taxSaving, setTaxSaving] = useState(false);
   const [taxError, setTaxError] = useState("");
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState("");
+  const [quickForm, setQuickForm] = useState({
+    name: "",
+    group_code: "",
+    subgroup_code: "",
+    uom: "Pcs",
+    inventory_treatment: "REVIEW_REQUIRED",
+    inventory_account_id: null as number | null,
+    purchase_account_id: null as number | null,
+  });
+  const quickGroups = useQuery({
+    queryKey: ["product-quick-classification", catalogType],
+    queryFn: async () => (await productApi.classificationMaster("BUY", catalogType)).data,
+    enabled: quickOpen,
+  });
+  const quickAccounts = useQuery({
+    queryKey: ["product-quick-accounts"],
+    queryFn: () => getAllAccountLookup({ is_active: true, is_posting: true }),
+    enabled: quickOpen,
+  });
+  const quickGroup = (quickGroups.data ?? []).find((group) => group.code === quickForm.group_code);
+  const quickSubgroup = (quickGroup?.subgroups ?? []).find((sub) => sub.code === quickForm.subgroup_code);
+  const quickPolicy = useQuery({
+    queryKey: ["product-quick-policy", quickForm.subgroup_code],
+    queryFn: async () => (await productApi.categoryPolicy({
+      subgroup_name: quickSubgroup?.name ?? "",
+      group_name: quickGroup?.name,
+      catalog_type: catalogType,
+    })).data,
+    enabled: quickOpen && Boolean(quickForm.subgroup_code),
+  });
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -151,7 +197,7 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
       setLoadError(false);
       try {
         const search = value && raw === selectedLabel ? "" : raw;
-        const rows = loadOptions ? await loadOptions(search) : await loadRemoteProducts(search, marketOnly, excludeMarket, catalogType);
+        const rows = loadOptions ? await loadOptions(search) : await loadRemoteProducts(search, marketOnly, excludeMarket, catalogType, locationId, businessUnitId);
         if (!cancelled && requestId === requestIdRef.current) {
           rows.forEach(row => knownProducts.current.set(row.id, row));
           setRemoteProducts(rows);
@@ -163,7 +209,7 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
       }
     }, raw ? 250 : 0);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [remote, disabled, open, query, value, selectedLabel, marketOnly, excludeMarket, catalogType, loadOptions, lookupRevision]);
+  }, [remote, disabled, open, query, value, selectedLabel, marketOnly, excludeMarket, catalogType, locationId, businessUnitId, loadOptions, lookupRevision]);
 
   useEffect(() => {
     if (!open) return;
@@ -246,15 +292,146 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
     scrollOptionIntoView(next);
   };
 
+  useEffect(() => {
+    const policy = quickPolicy.data;
+    if (!quickOpen || !policy) return;
+    if (policy.suggested_treatment === "DIRECT_USE" && policy.suggested_expense_account) {
+      setQuickForm((current) => current.inventory_treatment === "REVIEW_REQUIRED"
+        ? { ...current, inventory_treatment: "DIRECT_USE", purchase_account_id: policy.suggested_expense_account!.id }
+        : current);
+    }
+  }, [quickOpen, quickPolicy.data]);
+
+  const quickInventoryAccounts = (quickAccounts.data ?? []).filter((account) =>
+    account.account_type === "ASSET" && account.normal_balance === "DEBIT" &&
+    (account.account_code.startsWith("100-300-") || account.account_code === "100-900-100"));
+  const quickExpenseAccounts = (quickAccounts.data ?? []).filter((account) =>
+    account.account_type === "EXPENSE" && account.normal_balance === "DEBIT");
+  const startQuickCreate = () => {
+    setQuickForm({
+      name: query.trim(), group_code: "", subgroup_code: "", uom: "Pcs",
+      inventory_treatment: "REVIEW_REQUIRED", inventory_account_id: null, purchase_account_id: null,
+    });
+    setQuickError("");
+    setOpen(false);
+    setQuickOpen(true);
+  };
+  const saveQuickItem = async () => {
+    const name = quickForm.name.trim();
+    if (name.length < 2) { setQuickError("Enter the item name."); return; }
+    if (!quickForm.group_code) { setQuickError("Choose a group."); return; }
+    if (!quickForm.subgroup_code) { setQuickError("Choose a subgroup."); return; }
+    if (!quickForm.uom.trim()) { setQuickError("Choose a unit of measure."); return; }
+    if (quickForm.inventory_treatment === "STOCK" && !quickForm.inventory_account_id) {
+      setQuickError("Stock items need an Inventory Asset COA."); return;
+    }
+    if (quickForm.inventory_treatment === "DIRECT_USE" && !quickForm.purchase_account_id) {
+      setQuickError("Direct Use items need an Expense COA."); return;
+    }
+    if (quickForm.inventory_treatment === "PER_RECEIPT" && (!quickForm.inventory_account_id || !quickForm.purchase_account_id)) {
+      setQuickError("Per-receipt items need both Inventory Asset and Expense mappings."); return;
+    }
+    setQuickSaving(true); setQuickError("");
+    try {
+      const response = await productApi.quickCreate({
+        name,
+        group_code: quickForm.group_code,
+        subgroup_code: quickForm.subgroup_code,
+        uom: quickForm.uom.trim(),
+        usage_uom: quickForm.uom.trim(),
+        catalog_type: catalogType,
+        inventory_treatment: quickForm.inventory_treatment as any,
+        inventory_account_id: quickForm.inventory_account_id,
+        purchase_account_id: quickForm.purchase_account_id,
+      });
+      const created = response.data;
+      const option: ProductComboboxOption = {
+        id: created.id, code: created.code, name: created.name, uom: created.uom,
+        usage_uom: created.usage_uom, inventory_treatment: created.inventory_treatment,
+        purchase_account_id: created.purchase_account_id, inventory_account_id: created.inventory_account_id,
+        tax_category: created.tax_category, is_taxable: created.is_taxable, tax_rate: created.tax_rate,
+        catalog_type: created.catalog_type, reference_cost: 0,
+      };
+      knownProducts.current.set(option.id, option);
+      setRemoteProducts((current) => [option, ...current]);
+      onChange(option.id); onSelect?.(option);
+      setQuery(labelFor(option)); setQuickOpen(false); setOpen(false);
+      toast.success(`${created.code} — ${created.name} created`);
+    } catch (error: any) {
+      setQuickError(error?.response?.data?.detail ?? "Item could not be created.");
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   const dropdown = open && !disabled && position && typeof document !== "undefined" ? createPortal(
     <div ref={dropdownRef} role="listbox" className="pointer-events-auto fixed z-[10000] max-h-72 overflow-y-auto overscroll-auto rounded-md border border-slate-200 bg-white shadow-xl" style={{ left: position.left, top: position.top, width: position.width }}>
-      {loading && visibleOptions.length === 0 ? <div className="px-3 py-2 text-xs text-slate-500">Loading items...</div> : loadError ? <div className="px-3 py-2 text-xs text-red-600">Unable to load items. Please try again.</div> : visibleOptions.length === 0 ? <div className="px-3 py-2 text-xs text-slate-500">No matching items.</div> : visibleOptions.map((product, index) => {
+      {loading && visibleOptions.length === 0 ? <div className="px-3 py-2 text-xs text-slate-500">Loading items...</div> : loadError ? <div className="px-3 py-2 text-xs text-red-600">Unable to load items. Please try again.</div> : visibleOptions.length === 0 ? <div className="px-3 py-2 text-xs text-slate-500">No matching items.{canQuickCreate && query.trim().length >= 2 && <button type="button" className="mt-2 block w-full rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-left text-[13px] font-medium text-emerald-800 hover:bg-emerald-100" onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); startQuickCreate(); }} onClick={(event) => { event.preventDefault(); event.stopPropagation(); startQuickCreate(); }}>+ Create “{query.trim()}” as a new item</button>}</div> : visibleOptions.map((product, index) => {
         const taxIncomplete = requireTaxReady && taxProfileIncomplete(product);
         return <button key={product.id} ref={(element) => { optionRefs.current[index] = element; }} type="button" role="option" aria-selected={index === activeIndex} className={`pointer-events-auto block w-full cursor-pointer border-b border-slate-100 px-3.5 py-2.5 text-left last:border-b-0 focus:outline-none ${taxIncomplete ? "bg-amber-50 text-slate-700 hover:bg-amber-100" : index === activeIndex ? "bg-emerald-50" : "hover:bg-emerald-50"}`} onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); selectProduct(product); }} onClick={(event) => { event.preventDefault(); event.stopPropagation(); selectProduct(product); }}>
           <div className="flex items-center justify-between gap-2 text-[13px] font-medium text-slate-800"><span>{labelFor(product)}</span>{taxIncomplete && <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">{canManageTax ? "Set PPN" : "Needs PPN"}</span>}</div>
         </button>;
       })}
     </div>, document.body) : null;
+
+  const quickCreateModal = <Dialog open={quickOpen} onOpenChange={(next) => { if (!next && !quickSaving) setQuickOpen(false); }}>
+    {quickOpen && <DialogContent className="max-w-lg p-4">
+      <div className="mb-3">
+        <div className="text-sm font-semibold text-slate-900">Quick create item</div>
+        <div className="mt-1 text-xs text-slate-500">A restricted Item Master record. Tax profile, selling price and opening stock stay untouched.</div>
+      </div>
+      <div className="space-y-3">
+        <label className="block text-xs font-medium text-slate-700">Item name
+          <input className="mt-1 h-9 w-full rounded-md border border-slate-300 px-3 text-sm" value={quickForm.name} onChange={(event) => setQuickForm((current) => ({ ...current, name: event.target.value }))} />
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block text-xs font-medium text-slate-700">Group
+            <select className="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 text-sm" value={quickForm.group_code} onChange={(event) => setQuickForm((current) => ({ ...current, group_code: event.target.value, subgroup_code: "" }))}>
+              <option value="">Choose group</option>
+              {(quickGroups.data ?? []).map((group) => <option key={group.code} value={group.code}>{group.name}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-slate-700">Subgroup
+            <select className="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 text-sm" value={quickForm.subgroup_code} onChange={(event) => setQuickForm((current) => ({ ...current, subgroup_code: event.target.value }))} disabled={!quickGroup}>
+              <option value="">Choose subgroup</option>
+              {(quickGroup?.subgroups ?? []).map((sub) => <option key={sub.code} value={sub.code}>{sub.name}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block text-xs font-medium text-slate-700">Unit / UOM
+            <input className="mt-1 h-9 w-full rounded-md border border-slate-300 px-3 text-sm" value={quickForm.uom} onChange={(event) => setQuickForm((current) => ({ ...current, uom: event.target.value }))} />
+          </label>
+          <label className="block text-xs font-medium text-slate-700">Treatment
+            <select className="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 text-sm" value={quickForm.inventory_treatment} onChange={(event) => setQuickForm((current) => ({ ...current, inventory_treatment: event.target.value }))}>
+              <option value="REVIEW_REQUIRED">Review Required</option>
+              <option value="DIRECT_USE">Direct Use</option>
+              <option value="STOCK">Stock / Warehouse</option>
+              <option value="PER_RECEIPT">Per receipt (choose each time)</option>
+            </select>
+          </label>
+        </div>
+        {(quickForm.inventory_treatment === "STOCK" || quickForm.inventory_treatment === "PER_RECEIPT") && <label className="block text-xs font-medium text-slate-700">Inventory Asset COA
+          <select className="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 text-sm" value={quickForm.inventory_account_id ?? ""} onChange={(event) => setQuickForm((current) => ({ ...current, inventory_account_id: Number(event.target.value) || null }))}>
+            <option value="">Choose inventory account</option>
+            {quickInventoryAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_code} — {account.account_name}</option>)}
+          </select>
+        </label>}
+        {(quickForm.inventory_treatment === "DIRECT_USE" || quickForm.inventory_treatment === "PER_RECEIPT") && <label className="block text-xs font-medium text-slate-700">Expense / Consumption COA
+          <select className="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 text-sm" value={quickForm.purchase_account_id ?? ""} onChange={(event) => setQuickForm((current) => ({ ...current, purchase_account_id: Number(event.target.value) || null }))}>
+            <option value="">Choose expense account</option>
+            {quickExpenseAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_code} — {account.account_name}</option>)}
+          </select>
+        </label>}
+        {quickPolicy.data?.note && <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] leading-4 text-blue-900">{quickPolicy.data.note}</div>}
+        {quickError && <div className="text-xs font-medium text-red-600" role="alert">{quickError}</div>}
+      </div>
+      <div className="mt-4 flex justify-end gap-2">
+        <button type="button" className="h-9 rounded-md border border-slate-300 px-4 text-sm" disabled={quickSaving} onClick={() => setQuickOpen(false)}>Cancel</button>
+        <button type="button" className="h-9 rounded-md bg-emerald-600 px-4 text-sm font-medium text-white disabled:opacity-60" disabled={quickSaving} onClick={() => void saveQuickItem()}>{quickSaving ? "Creating..." : "Create item"}</button>
+      </div>
+    </DialogContent>}
+  </Dialog>;
 
   const taxEditorModal = <Dialog open={Boolean(taxEditor)} onOpenChange={(openState) => { if (!openState && !taxSaving) setTaxEditor(null); }}>
     {taxEditor && <DialogContent className="max-w-md p-4">
@@ -270,5 +447,5 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
     </DialogContent>}
   </Dialog>;
 
-  return <div ref={rootRef} className="relative"><input ref={inputRef} type="text" value={query} disabled={disabled} placeholder={placeholder} autoComplete="off" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-autocomplete="list" data-form-control data-form-density="compact" className={`${FORM_UI.controlBase} ${FORM_UI.density.compact.control}`} onFocus={() => { updatePosition(); setOpen(true); }} onChange={(event) => { const next = event.target.value; setQuery(next); updatePosition(); setOpen(true); setActiveIndex(0); if (!next.trim() && value) onChange(0); }} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); moveActive(1); return; } if (event.key === "ArrowUp") { event.preventDefault(); moveActive(-1); return; } if (event.key === "Home" && open && visibleOptions.length > 0) { event.preventDefault(); setActiveIndex(0); scrollOptionIntoView(0); return; } if (event.key === "End" && open && visibleOptions.length > 0) { event.preventDefault(); const endIndex = visibleOptions.length - 1; setActiveIndex(endIndex); scrollOptionIntoView(endIndex); return; } if (event.key === "Enter" && open && activeIndex >= 0 && visibleOptions[activeIndex]) { event.preventDefault(); selectProduct(visibleOptions[activeIndex]); return; } }} />{dropdown}{taxEditorModal}</div>;
+  return <div ref={rootRef} className="relative"><input ref={inputRef} type="text" value={query} disabled={disabled} placeholder={placeholder} autoComplete="off" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-autocomplete="list" data-form-control data-form-density="compact" className={`${FORM_UI.controlBase} ${FORM_UI.density.compact.control}`} onFocus={() => { updatePosition(); setOpen(true); }} onChange={(event) => { const next = event.target.value; setQuery(next); updatePosition(); setOpen(true); setActiveIndex(0); if (!next.trim() && value) onChange(0); }} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); moveActive(1); return; } if (event.key === "ArrowUp") { event.preventDefault(); moveActive(-1); return; } if (event.key === "Home" && open && visibleOptions.length > 0) { event.preventDefault(); setActiveIndex(0); scrollOptionIntoView(0); return; } if (event.key === "End" && open && visibleOptions.length > 0) { event.preventDefault(); const endIndex = visibleOptions.length - 1; setActiveIndex(endIndex); scrollOptionIntoView(endIndex); return; } if (event.key === "Enter" && open && activeIndex >= 0 && visibleOptions[activeIndex]) { event.preventDefault(); selectProduct(visibleOptions[activeIndex]); return; } }} />{dropdown}{taxEditorModal}{quickCreateModal}</div>;
 }

@@ -30,6 +30,7 @@ const TREATMENTS: { value: InventoryTreatment; label: string; help: string }[] =
   { value: "DIRECT_USE", label: "Direct Use", help: "Tidak masuk stok. Receiving mendebit akun expense atau peralatan operasional yang dipilih." },
   { value: "FIXED_ASSET", label: "Fixed Asset", help: "Dikapitalisasi ke akun aset tetap, bukan persediaan gudang." },
   { value: "NON_STOCK", label: "Non-stock / Service", help: "Jasa atau pembelian non-persediaan yang langsung dibebankan ke akun expense." },
+  { value: "PER_RECEIPT", label: "Per Receipt", help: "Tidak ada default. Setiap receiving memilih Warehouse atau Direct Use; mapping inventory dan expense harus lengkap." },
 ];
 
 interface Props {
@@ -97,6 +98,12 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
     enabled: open && form.item_type === "SELL" && Boolean(form.sales_business_unit_id),
   });
 
+  const categoryPolicy = useQuery({
+    queryKey: ["item-category-policy", form.group_name, form.subgroup_name, catalogType],
+    queryFn: async () => (await productApi.categoryPolicy({ subgroup_name: form.subgroup_name, group_name: form.group_name, catalog_type: catalogType })).data,
+    enabled: open && !product && form.item_type === "BUY" && Boolean(form.subgroup_name),
+    staleTime: 60_000,
+  });
   const departments = useQuery({
     queryKey: ["item-departments", catalogType],
     queryFn: async () => (await api.get<{available: boolean; items: {id: number; name: string}[]}>("/products/departments", {params: {catalog_type: catalogType}})).data,
@@ -151,7 +158,7 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
     account.account_type === "EXPENSE" && account.normal_balance === "DEBIT"
   );
 
-  const purchaseAccounts = form.inventory_treatment === "DIRECT_USE"
+  const purchaseAccounts = form.inventory_treatment === "DIRECT_USE" || form.inventory_treatment === "PER_RECEIPT"
     ? allAccounts.filter((account) =>
         account.normal_balance === "DEBIT" && (
           account.account_type === "EXPENSE" ||
@@ -207,6 +214,16 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
     } : {...blank(), ...(purchaseSeed ?? {}), item_type: itemType ?? "BUY", inventory_treatment: itemType === "SELL" ? "NON_STOCK" : "REVIEW_REQUIRED"});
   }, [open, product, purchaseSeed, catalogType, itemType]);
 
+  useEffect(() => {
+    const policy = categoryPolicy.data;
+    if (!open || product || !policy) return;
+    if (policy.suggested_treatment === "DIRECT_USE" && policy.suggested_expense_account) {
+      setForm((current) => current.inventory_treatment === "REVIEW_REQUIRED" && !current.purchase_account_id
+        ? { ...current, inventory_treatment: "DIRECT_USE", purchase_account_id: policy.suggested_expense_account!.id }
+        : current);
+    }
+  }, [open, product, categoryPolicy.data]);
+
   const update = (key: string, value: unknown) => setForm((current) => ({ ...current, [key]: value }));
 
   const changeItemType = (value: ItemType) => {
@@ -236,12 +253,12 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
     setForm((current) => ({
       ...current,
       inventory_treatment: value,
-      inventory_account_id: value === "STOCK" ? current.inventory_account_id : null,
-      purchase_account_id: value === "DIRECT_USE" || (
+      inventory_account_id: value === "STOCK" || value === "PER_RECEIPT" ? current.inventory_account_id : null,
+      purchase_account_id: value === "DIRECT_USE" || value === "PER_RECEIPT" || (
         value === "NON_STOCK" && expenseAccounts.some((account) => account.id === current.purchase_account_id)
       ) ? current.purchase_account_id : null,
       asset_account_id: value === "FIXED_ASSET" ? current.asset_account_id : null,
-      cogs_account_id: value === "STOCK" ? current.cogs_account_id : null,
+      cogs_account_id: value === "STOCK" || value === "PER_RECEIPT" ? current.cogs_account_id : null,
     }));
   };
 
@@ -283,6 +300,7 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
   const accountingReady =
     form.inventory_treatment === "REVIEW_REQUIRED" ||
     (form.inventory_treatment === "STOCK" && Boolean(form.inventory_account_id)) ||
+    (form.inventory_treatment === "PER_RECEIPT" && Boolean(form.inventory_account_id) && Boolean(form.purchase_account_id)) ||
     (form.item_type === "SELL" && form.inventory_treatment === "NON_STOCK") ||
     (["DIRECT_USE", "NON_STOCK"].includes(form.inventory_treatment) && Boolean(form.purchase_account_id)) ||
     (form.inventory_treatment === "FIXED_ASSET" && Boolean(form.asset_account_id));
@@ -441,10 +459,11 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
                 {TREATMENTS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
               <span className="mt-1 block text-xs font-normal text-slate-500">{selectedTreatment?.help}</span>
+              {!product && categoryPolicy.data?.note && <span className="mt-1 block text-xs font-normal text-blue-700">{categoryPolicy.data.note}</span>}
             </label>
 
             <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-              {form.inventory_treatment === "STOCK" && <SearchableSelect
+              {["STOCK", "PER_RECEIPT"].includes(form.inventory_treatment) && <SearchableSelect
                 label="Posting COA — Inventory"
                 value={form.inventory_account_id ?? undefined}
                 required
@@ -452,8 +471,8 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
                 options={coaOptions(inventoryAccounts)}
                 onChange={(value) => update("inventory_account_id", value ? Number(value) : null)}
               />}
-              {["DIRECT_USE", "NON_STOCK"].includes(form.inventory_treatment) && <SearchableSelect
-                label={form.inventory_treatment === "DIRECT_USE" ? "Posting COA — Expense / Operating Equipment" : "Posting COA — Expense"}
+              {["DIRECT_USE", "NON_STOCK", "PER_RECEIPT"].includes(form.inventory_treatment) && <SearchableSelect
+                label={form.inventory_treatment === "DIRECT_USE" ? "Posting COA — Expense / Operating Equipment" : form.inventory_treatment === "PER_RECEIPT" ? "Posting COA — Expense (Direct Use receipts)" : "Posting COA — Expense"}
                 value={form.purchase_account_id ?? undefined}
                 required={form.item_type === "BUY"}
                 placeholder="Type expense COA..."
@@ -468,7 +487,7 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
                 options={coaOptions(fixedAssetAccounts)}
                 onChange={(value) => update("asset_account_id", value ? Number(value) : null)}
               />}
-              {form.inventory_treatment === "STOCK" && <details className="md:col-span-2">
+              {["STOCK", "PER_RECEIPT"].includes(form.inventory_treatment) && <details className="md:col-span-2">
                 <summary className="cursor-pointer text-sm text-slate-600">Stock issue (OUT)</summary>
                 <div className="mt-2"><SearchableSelect
                 label="Expense account for stock usage"

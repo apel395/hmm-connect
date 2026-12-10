@@ -1,4 +1,5 @@
 import { Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import "../receiving-lines.css";
 import api from "@/api/client";
 import { useEffect, useMemo, useState } from "react";
@@ -25,6 +26,7 @@ import {
 import { useWarehouses } from "@/modules/master/warehouses/hooks/useWarehouses";
 import { useSuppliers } from "@/modules/master/suppliers/hooks/useSuppliers";
 import { getAllAccountLookup } from "@/modules/master/chart-of-accounts/api";
+import { productApi } from "@/modules/master/products/api/productApi";
 import useAuthorization from "@/hooks/useAuthorization";
 import { isBeforeToday, nowLocal } from "@/utils/dateConstraints";
 import { useReceiveGoods } from "../hooks/useGoodsReceipts";
@@ -46,6 +48,16 @@ const option = (row: any) => ({
   label: row.code ? `${row.code} - ${row.name}` : row.name,
   keywords: [row.code ?? "", row.name ?? ""],
 });
+const suggestedPrice = (product?: ProductComboboxOption) =>
+  Number(product?.suggested_unit_cost ?? product?.location_last_purchase_price ?? product?.reference_cost ?? product?.last_purchase_price ?? 0);
+const priceSourceLabel = (product?: ProductComboboxOption): string | undefined => {
+  const price = Number(product?.suggested_unit_cost ?? product?.location_last_purchase_price ?? 0);
+  if (!price) return undefined;
+  if (product?.suggested_price_source === "LOCATION_RECEIPT") return "Last at this location";
+  if (product?.suggested_price_source === "RECEIPT_HISTORY") return "Last receipt";
+  if (product?.suggested_price_source === "ITEM_MASTER") return "Item Master cost";
+  return undefined;
+};
 export default function DirectReceiveDialog({
   open,
   onClose,
@@ -130,6 +142,26 @@ export default function DirectReceiveDialog({
     setLines((current) =>
       current.map((line, i) => (i === index ? { ...line, ...value } : line)),
     );
+  const [applyingLastPrices, setApplyingLastPrices] = useState(false);
+  const applyLocationPrices = async () => {
+    const ids = [...new Set(lines.filter((line) => line.product_id > 0).map((line) => line.product_id))];
+    if (!ids.length || !locationId) return;
+    setApplyingLastPrices(true);
+    try {
+      const response = await productApi.priceSuggestions(ids, locationId, businessUnitId);
+      const suggestions = new Map(response.data.items.map((item) => [item.product_id, item]));
+      setLines((current) => current.map((line) => {
+        const suggestion = suggestions.get(line.product_id);
+        const price = Number(suggestion?.suggested_unit_cost ?? 0);
+        // Never overwrite a price the user already entered.
+        return price > 0 && Number(line.unit_cost) <= 0 ? { ...line, unit_cost: price } : line;
+      }));
+    } catch {
+      toast.error("Could not load price history for this location.");
+    } finally {
+      setApplyingLastPrices(false);
+    }
+  };
   const submit = async () => {
     const fail = (field: string, message: string) => { fieldErrors.setLocal(field, message); return undefined; };
     if (marketListMode && !marketListId) return fail("market_list_id", "Choose an approved Market List");
@@ -292,7 +324,10 @@ export default function DirectReceiveDialog({
             )}
           </div>
           <div className="overflow-x-auto rounded-lg border border-slate-200">
-            <label className="mb-2 block text-xs">Item catalog<select className="ml-2 rounded border p-2" value={catalogType} onChange={e=>setCatalogType(e.target.value as "CATERING"|"HOTEL"|"ALL")}><option value="ALL">All Buy Items</option><option value="CATERING">Catering Items</option><option value="HOTEL">Hotel Items</option></select></label>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs">Item catalog<select className="ml-2 rounded border p-2" value={catalogType} onChange={e=>setCatalogType(e.target.value as "CATERING"|"HOTEL"|"ALL")}><option value="ALL">All Buy Items</option><option value="CATERING">Catering Items</option><option value="HOTEL">Hotel Items</option></select></label>
+              <Button type="button" size="sm" variant="outline" disabled={!locationId || applyingLastPrices || !lines.some((line) => line.product_id > 0)} onClick={() => void applyLocationPrices()}>{applyingLastPrices ? "Loading prices…" : "Use last prices for this location"}</Button>
+            </div>
             <table className="receiving-lines receiving-lines-direct">
               <colgroup><col/><col className="rl-destination"/><col className="rl-unit"/><col className="rl-quantity"/><col className="rl-cost"/><col className="rl-tax-rate"/><col className="rl-amount"/><col className="rl-total"/><col className="rl-action"/></colgroup>
               <thead className="bg-slate-50">
@@ -323,11 +358,13 @@ export default function DirectReceiveDialog({
                           catalogType={catalogType === "ALL" ? undefined : catalogType}
                           products={productRows}
                           remote={!marketListMode}
+                          locationId={locationId}
+                          businessUnitId={businessUnitId}
                           value={line.product_id || undefined}
                           onChange={(id) =>
                             patch(index, { product_id: id || 0 })
                           }
-                          onSelect={product => { rememberProduct(product); patch(index, {product_id:product.id, destination_type:null, destination_override_reason:null, expense_account_id:product.purchase_account_id ?? null, unit_cost:Number(product.reference_cost ?? product.last_purchase_price ?? 0),tax_rate:product.is_taxable?Number(product.tax_rate??0):0}); }}
+                          onSelect={product => { rememberProduct(product); patch(index, {product_id:product.id, destination_type:null, destination_override_reason:null, expense_account_id:product.purchase_account_id ?? null, unit_cost:suggestedPrice(product), tax_rate:product.is_taxable?Number(product.tax_rate??0):0}); }}
                         />
 
                       </td>
@@ -352,6 +389,7 @@ export default function DirectReceiveDialog({
                             patch(index, { unit_cost: value })
                           }
                         />{fieldErrors.fieldError(`items[${index}].unit_cost`)}
+                        {(() => { const suggested = Number(product?.suggested_unit_cost ?? product?.location_last_purchase_price ?? 0); const label = priceSourceLabel(product); if (!suggested || !label) return null; const variance = Number(line.unit_cost) > 0 ? Math.abs(Number(line.unit_cost) - suggested) / suggested : 0; return <div className={`mt-1 text-[11px] ${variance > 0.25 ? "font-medium text-amber-700" : "text-slate-500"}`} title={product?.suggested_price_reference ?? undefined}>{label}: Rp {money(suggested)}{variance > 0.25 ? " · differs from history" : ""}</div>; })()}
                         {destinationFor(routingFor(line)) === "DIRECT_USE" && product?.inventory_treatment !== "FIXED_ASSET" && <label className="block text-xs">Expense destination<select aria-label="Department expense destination" data-field={`items[${index}].expense_account_id`} className={`w-full rounded border p-1 ${fieldErrors.errors[`items[${index}].expense_account_id`] ? "border-red-500 ring-2 ring-red-200" : ""}`} value={line.expense_account_id ?? ""} onChange={e=>patch(index,{expense_account_id:Number(e.target.value)||null})}><option value="">{catalogType === "HOTEL" ? "Choose department expense" : "Item expense mapping"}</option>{expenseAccounts.data?.map(account=><option key={account.id} value={account.id}>{account.account_code} — {account.account_name}</option>)}</select>{fieldErrors.fieldError(`items[${index}].expense_account_id`)}</label>}
                       </td>
                       <td>

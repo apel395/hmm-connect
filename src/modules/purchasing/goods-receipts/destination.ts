@@ -10,15 +10,27 @@ export function masterDestination(treatment?: string): ReceivingDestination | un
   if (["DIRECT_USE", "NON_STOCK", "FIXED_ASSET"].includes(treatment ?? "")) return "DIRECT_USE";
   return undefined;
 }
+export function isPerReceipt(treatment?: string): boolean {
+  return treatment === "PER_RECEIPT";
+}
 export function destinationFor(line: LineRouting): ReceivingDestination | undefined {
   return line.destination_type ?? masterDestination(line.inventory_treatment);
 }
 export function destinationLabel(destination?: string, treatment?: string): string {
   if (treatment === "FIXED_ASSET" && destination === "DIRECT_USE") return "Fixed Asset";
-  return destination === "WAREHOUSE" || destination === "INVENTORY" ? "Warehouse" : destination === "DIRECT_USE" ? "Direct Use" : destination === "MIXED" ? "Mixed" : "Item Master review";
+  if (destination === "WAREHOUSE" || destination === "INVENTORY") return "Warehouse";
+  if (destination === "DIRECT_USE") return "Direct Use";
+  if (destination === "MIXED") return "Mixed";
+  if (isPerReceipt(treatment)) return "Choose per receipt";
+  return "Item Master review";
 }
 export function destinationError(line: LineRouting): string | undefined {
-  const current = destinationFor(line), original = line.original_destination;
-  if (!current) return "Complete the item's inventory treatment in Item Master.";
-  if (current !== masterDestination(line.inventory_treatment) && current !== original && (line.destination_override_reason ?? "").trim().length < 3) return "Enter a reason (at least 3 characters) for this destination exception.";
+  const current = destinationFor(line), baseline = masterDestination(line.inventory_treatment), original = line.original_destination;
+  if (!current) return isPerReceipt(line.inventory_treatment)
+    ? "Choose Warehouse or Direct Use for this per-receipt item."
+    : "Complete the item's inventory treatment in Item Master.";
+  // A per-receipt item has no default to deviate from, so no reason is required.
+  if (baseline && current !== baseline && current !== original && (line.destination_override_reason ?? "").trim().length < 3) {
+    return "Enter a reason (at least 3 characters) for this destination exception.";
+  }
 }

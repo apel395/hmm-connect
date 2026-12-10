@@ -200,6 +200,7 @@ export default function ProductPage({ catalogType = "CATERING", itemType = "BUY"
             <option value="DIRECT_USE">Direct Use</option>
             <option value="FIXED_ASSET">Fixed Asset</option>
             <option value="NON_STOCK">Non-stock / Service</option>
+            <option value="PER_RECEIPT">Per Receipt</option>
           </select>
           <select className="h-10 rounded-md border border-slate-300 bg-white px-3 text-sm" value={taxFilter} onChange={(event) => setTaxFilter(event.target.value as TaxCategory | "")}>
             <option value="">All tax profiles</option>
