@@ -362,7 +362,7 @@ function PosRegister({existing,defaultLocation,defaultOutlet}:{existing?:any;def
 
       <div className={cateringInvoice?"grid gap-4":"grid gap-4 lg:grid-cols-[1fr_390px]"}>
         <Card className="p-4">
-          <input className={`${input} mb-3`} placeholder="Cari menu, kode atau kategori" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className={`${input} mb-3`} placeholder="Search menu, code, or category" value={search} onChange={(e) => setSearch(e.target.value)} />
           {groups.length > 0 && <div className="mb-3 flex flex-wrap gap-1.5"><button type="button" onClick={() => setGroupFilter("")} className={`rounded-full px-3 py-1 text-xs font-medium ${!groupFilter ? "bg-[#0F6758] text-white" : "bg-slate-100 text-slate-600"}`}>All</button>{groups.map((g) => <button key={g} type="button" onClick={() => setGroupFilter(g)} className={`rounded-full px-3 py-1 text-xs font-medium ${groupFilter === g ? "bg-[#0F6758] text-white" : "bg-slate-100 text-slate-600"}`}>{g}</button>)}</div>}
           {productsQuery.isError && <p className="text-sm text-red-600">Could not load SELL items. Refresh and check your sales location.</p>}
           {!productsQuery.isLoading && !productsQuery.isError && locationId && (!hotelOutletsRequired || departmentId) && products.length === 0 && <p className="p-4 text-sm text-slate-500">No SELL items available. Register menus and selling prices in Sell Item Master for this location / outlet.</p>}
