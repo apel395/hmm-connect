@@ -76,6 +76,8 @@ Historical Entry mencatat penerimaan lama yang sah sejak **1 Januari 2026** dan 
 
 Alur khususnya adalah **Draft → Post**, tanpa approval receiving normal. Ini bukan cara melewati period yang sudah ditutup. Receiving tahun 2025 tetap tidak dimasukkan.
 
+Untuk memperbaiki tanggal Historical Entry yang sudah posted, Administrator membuka **Edit Receiving**, mengubah **Receipt Date**, mengisi alasan koreksi, lalu memilih **Save Historical Correction**. Server memeriksa periode tanggal lama dan baru; tanggal harus sejak 1 Januari 2026 dan sebelum hari ini. Tanggal jurnal draft dan tanggal penerimaan pada invoice otomatis yang belum dikonfirmasi mengikuti koreksi.
+
 Tanggal invoice historis dapat mendahului atau mengikuti kedatangan barang. Saat seed, tanggal atau mapping yang belum jelas harus dilaporkan; jangan menebak supplier, unit conversion, atau lokasi.
 
 ## Tax dan invoice supplier
