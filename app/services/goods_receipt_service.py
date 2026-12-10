@@ -112,7 +112,11 @@ class GoodsReceiptService:
     def _validate_item_treatments(receipt):
         for item in receipt.items:
             product = item.product
-            master_destination(product)
+            default = master_destination(product)
+            if product.inventory_treatment == "PER_RECEIPT" and not getattr(item, "destination_type", None):
+                raise HTTPException(409, f"Choose Warehouse or Direct Use for per-receipt item {product.code}")
+            if default is None and getattr(item, "destination_type", None) is None:
+                raise HTTPException(409, f"Item {product.code} requires an explicit receiving destination")
             if line_destination(receipt, item) == "WAREHOUSE" and product.inventory_treatment in {"FIXED_ASSET", "NON_STOCK"}:
                 raise HTTPException(409, f"{product.inventory_treatment} item {product.code} cannot be received into warehouse stock")
 
@@ -121,20 +125,21 @@ class GoodsReceiptService:
         destination = destination_type or receipt.destination_type
         treatment = str(getattr(product, "inventory_treatment", "REVIEW_REQUIRED") or "REVIEW_REQUIRED").upper()
         if expense_account_id:
-            if destination != "DIRECT_USE" or treatment not in {"STOCK", "DIRECT_USE", "NON_STOCK"}:
+            if destination != "DIRECT_USE" or treatment not in {"STOCK", "DIRECT_USE", "NON_STOCK", "PER_RECEIPT"}:
                 raise HTTPException(422, "Expense destination is only available for Direct Use receiving")
             account = resolver.account(expense_account_id, "Direct Use expense destination")
             allow_operating_equipment = (
-                treatment == "DIRECT_USE" and expense_account_id == getattr(product, "purchase_account_id", None)
+                treatment in {"DIRECT_USE", "PER_RECEIPT"}
+                and expense_account_id == getattr(product, "purchase_account_id", None)
             )
             if not DirectCoaService.is_purchase_debit_account(
                 account, allow_operating_equipment=allow_operating_equipment,
             ):
                 raise HTTPException(422, "Direct Use destination must be an expense or the item's operating equipment account")
             return account
-        if treatment in {"STOCK", "DIRECT_USE"} and destination == "WAREHOUSE":
+        if treatment in {"STOCK", "DIRECT_USE", "PER_RECEIPT"} and destination == "WAREHOUSE":
             return resolver.inventory_account(product, receipt.location_id)
-        if treatment in {"STOCK", "DIRECT_USE", "NON_STOCK"} and destination == "DIRECT_USE":
+        if treatment in {"STOCK", "DIRECT_USE", "NON_STOCK", "PER_RECEIPT"} and destination == "DIRECT_USE":
             return resolver.expense_account(product)
         if treatment == "FIXED_ASSET" and destination == "DIRECT_USE":
             return resolver.fixed_asset_account(product)

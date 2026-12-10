@@ -54,7 +54,10 @@ def change(db,p,expense):
 def test_master_change_repairs_source_without_fake_out_and_is_idempotent(data):
     db,p,expense,receipt,journal,inv,ap=data
     change(db,p,expense)
-    assert p.inventory_treatment=='DIRECT_USE' and p.inventory_account_id is None
+    # Mappings are no longer erased on treatment change: production has items that
+    # legitimately carry both inventory and expense accounts, and silently clearing
+    # them on an unrelated edit broke those dual-purpose records.
+    assert p.inventory_treatment=='DIRECT_USE' and p.inventory_account_id==inv.id
     assert db.query(Inventory).count()==db.query(StockMovement).count()==0
     assert receipt.destination_type=='DIRECT_USE' and receipt.warehouse_id is None
     assert receipt.items[0].destination_type=='DIRECT_USE' and receipt.items[0].expense_account_id==expense.id

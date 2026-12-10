@@ -132,8 +132,23 @@ class MarketListService:
                 detail="Items not enabled for Market List: " + ", ".join(invalid_market_items[:5]),
             )
         unresolved = [i.product.name for i in market_list.items if i.product.tax_category == "REVIEW_REQUIRED"]
+        # Finance tax review is a warning/exception queue, not a hard stop.
+        # Receiving tax stays provisional and the eventual AP invoice owns final
+        # VAT, so blocking the whole Market List on an item-master gap only stops
+        # operations. New submissions are flagged; old records are untouched.
+        market_list.tax_review_flagged = bool(unresolved)
+        market_list.tax_review_note = (
+            f"{len(unresolved)} item(s) pending Finance tax review: " + ", ".join(unresolved[:5])
+            if unresolved else None
+        )
         if unresolved:
-            raise HTTPException(status_code=409, detail="Finance tax review required before document can continue: " + ", ".join(unresolved[:5]))
+            AuditService.log(
+                db=db, user=current_user, action="TAX_REVIEW_WARNING", entity_type="MARKET_LIST",
+                entity_id=market_list.id,
+                summary=f"Submitted {market_list.ml_number} with {len(unresolved)} item(s) pending Finance tax review",
+                document_type="ML", document_number=market_list.ml_number,
+                document_status="PENDING_APPROVAL",
+            )
         start_approval(db, entity_type="MARKET_LIST", entity_id=market_list.id, workflow_code="ML_APPROVAL", user=current_user)
         market_list.status = "PENDING_APPROVAL"
         AuditService.log(

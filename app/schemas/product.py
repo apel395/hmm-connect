@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 TaxCategory = Literal["STANDARD", "EXEMPT", "NON_TAXABLE", "SPECIAL", "REVIEW_REQUIRED"]
-InventoryTreatment = Literal["STOCK", "DIRECT_USE", "FIXED_ASSET", "NON_STOCK", "REVIEW_REQUIRED"]
+InventoryTreatment = Literal["STOCK", "DIRECT_USE", "FIXED_ASSET", "NON_STOCK", "PER_RECEIPT", "REVIEW_REQUIRED"]
 
 
 class ProductCreate(BaseModel):
@@ -96,6 +96,27 @@ class ProductUpdate(BaseModel):
     inventory_treatment: InventoryTreatment | None = None
     is_market_item: bool | None = None
     is_active: bool | None = None
+
+
+class QuickItemCreate(BaseModel):
+    """Restricted item payload for operational quick-create.
+
+    Deliberately excludes selling prices, tax profile, reference-cost policy and
+    opening stock. New items start as REVIEW_REQUIRED unless the caller applies
+    an explicit category suggestion, so existing accounting is never implied.
+    """
+
+    name: str = Field(min_length=2, max_length=150)
+    group_code: str = Field(min_length=1, max_length=10)
+    subgroup_code: str = Field(default="", max_length=10)
+    uom: str = Field(min_length=1, max_length=20)
+    usage_uom: str | None = Field(default=None, max_length=20)
+    catalog_type: Literal["CATERING", "HOTEL"] = "CATERING"
+    inventory_treatment: InventoryTreatment = "REVIEW_REQUIRED"
+    inventory_account_id: int | None = None
+    purchase_account_id: int | None = None
+    asset_account_id: int | None = None
+    description: str | None = Field(default=None, max_length=500)
 
 
 class ProductTaxProfileUpdate(BaseModel):

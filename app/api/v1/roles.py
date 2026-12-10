@@ -15,7 +15,7 @@ router = APIRouter(prefix="/roles", tags=["Roles"])
 PERMISSION_CATALOG = {
     "dashboard.view",
     "approval.view", "approval.manage",
-    "products.view", "products.manage",
+    "products.view", "products.manage", "products.quick_create",
     "suppliers.view", "suppliers.manage",
     "warehouse.view", "warehouse.manage",
     "pr.view", "pr.create", "pr.edit", "pr.submit", "pr.approve", "pr.convert", "pr.manage",

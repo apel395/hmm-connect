@@ -20,11 +20,19 @@ from app.models.product import Product
 from app.models.purchase_order import PurchaseOrder
 from app.models.purchase_order_item import PurchaseOrderItem
 from app.models.supplier import Supplier
-from app.schemas.product import ProductCreate, ProductTaxProfileUpdate, ProductUpdate
+from app.schemas.product import ProductCreate, ProductTaxProfileUpdate, ProductUpdate, QuickItemCreate
 from app.services.direct_coa_service import DirectCoaService
 from app.services.item_code import lock_item_creation, next_item_code
 from app.services.audit import record_audit
-from app.services.item_reference_cost import scoped_items, receipt_costs, reference_payload, serialize_item, validate_reference_profile
+from app.services import item_category_policy
+from app.services.item_reference_cost import (
+    location_price_payload,
+    scoped_items,
+    receipt_costs,
+    reference_payload,
+    serialize_item,
+    validate_reference_profile,
+)
 from app.services.location_access import apply_location_scope, assigned_location_id
 from app.models.warehouse import Warehouse
 
@@ -50,30 +58,18 @@ def _apply_filters(query, *, active_only: bool, search: str | None, market_only:
     return query
 
 def _normalize_item_coa(payload: dict, product: Product | None = None) -> None:
-    """Keep only mappings used by the explicitly selected item treatment.
+    """Never erase a working COA mapping during an unrelated item edit.
 
-    This changes master configuration only; it never adjusts balances or journals.
-    Stock issue expense is optional here and is used only when stock goes OUT.
+    Production already has STOCK items that legitimately carry both an inventory
+    and an expense mapping. Clearing the unused mapping silently broke those
+    dual-purpose items, so mappings are now preserved. Validation still requires
+    the mapping needed by the selected treatment; unused mappings are harmless.
+    SELL menu items remain a separate catalog with no purchasing offsets.
     """
     fields = {"inventory_account_id", "purchase_account_id", "asset_account_id", "cogs_account_id"}
     if payload.get("item_type", getattr(product, "item_type", "BUY")) == "SELL":
-        # SELL menus are a separate catalog, never inventory/expense offsets.
         for field in fields:
             payload[field] = None
-        return
-    if not (fields.intersection(payload) or "inventory_treatment" in payload):
-        return
-    treatment = payload.get("inventory_treatment", getattr(product, "inventory_treatment", "REVIEW_REQUIRED"))
-    allowed = {
-        "STOCK": {"inventory_account_id", "cogs_account_id"},
-        "DIRECT_USE": {"purchase_account_id"},
-        "NON_STOCK": {"purchase_account_id"},
-        "FIXED_ASSET": {"asset_account_id"},
-    }.get(treatment)
-    if allowed is None:
-        return
-    for field in fields - allowed:
-        payload[field] = None
 
 
 def _validate_coa_mappings(db: Session, payload: dict, product: Product | None = None) -> None:
@@ -94,7 +90,7 @@ def _validate_coa_mappings(db: Session, payload: dict, product: Product | None =
         if values[field]:
             account = resolver.account(values[field], f"Item {label}")
             treatment = payload.get("inventory_treatment", getattr(product, "inventory_treatment", None))
-            allow_operating_equipment = field == "purchase_account_id" and treatment == "DIRECT_USE"
+            allow_operating_equipment = field == "purchase_account_id" and treatment in {"DIRECT_USE", "PER_RECEIPT"}
             if not resolver.is_purchase_debit_account(account, allow_operating_equipment=allow_operating_equipment):
                 allowed = "expense or operating equipment COA" if allow_operating_equipment else "expense COA"
                 raise HTTPException(422, f"Item {label} requires a debit-balance {allowed}")
@@ -116,6 +112,11 @@ def _validate_treatment(payload: dict, product: Product | None = None) -> None:
     purchase_account_id = payload.get("purchase_account_id", product.purchase_account_id if product else None)
     asset_account_id = payload.get("asset_account_id", getattr(product, "asset_account_id", None) if product else None)
 
+    if treatment == "PER_RECEIPT":
+        if not inventory_account_id:
+            raise HTTPException(422, "Per-receipt items require an Inventory Asset COA for warehouse receipts")
+        if not purchase_account_id:
+            raise HTTPException(422, "Per-receipt items require an Expense / Consumption COA for direct-use receipts")
     if treatment == "STOCK" and not inventory_account_id:
         raise HTTPException(422, "STOCK items require an Inventory Asset COA")
     if treatment in {"DIRECT_USE", "NON_STOCK"} and not purchase_account_id and not (item_type == "SELL" and treatment == "NON_STOCK"):
@@ -179,9 +180,11 @@ def list_products(
     exclude_market: bool = False,
     item_type: Annotated[str | None, Query(pattern="^(BUY|SELL)$")] = None,
     catalog_type: Annotated[str | None, Query(pattern="^(CATERING|HOTEL)$")] = None,
-    inventory_treatment: Annotated[str | None, Query(pattern="^(STOCK|DIRECT_USE|FIXED_ASSET|NON_STOCK|REVIEW_REQUIRED)$")] = None,
+    inventory_treatment: Annotated[str | None, Query(pattern="^(STOCK|DIRECT_USE|FIXED_ASSET|NON_STOCK|PER_RECEIPT|REVIEW_REQUIRED)$")] = None,
     tax_category: Annotated[str | None, Query(pattern="^(STANDARD|EXEMPT|NON_TAXABLE|SPECIAL|REVIEW_REQUIRED)$")] = None,
     search: Annotated[str | None, Query(max_length=100)] = None,
+    location_id: Annotated[int | None, Query(gt=0)] = None,
+    business_unit_id: Annotated[int | None, Query(gt=0)] = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -198,9 +201,18 @@ def list_products(
     total = query.count()
     rows = query.order_by(Product.code).offset((page - 1) * page_size).limit(page_size).all()
     total_pages = ceil(total / page_size) if total else 0
-    costs = receipt_costs(db, [row.id for row in rows], user)
-    departments = item_departments.payloads(db, [r.id for r in rows])
-    return {"items": [{**serialize_item(row, costs.get(row.id)), **departments.get(row.id, {"department_id": None, "department_name": None})} for row in rows], "page": page, "page_size": page_size, "total_items": total, "total_pages": total_pages, "has_next": page < total_pages, "has_previous": page > 1}
+    ids = [row.id for row in rows]
+    costs = receipt_costs(db, ids, user, business_unit_id=business_unit_id)
+    location_costs = receipt_costs(db, ids, user, location_id=location_id) if location_id else {}
+    departments = item_departments.payloads(db, ids)
+    items = []
+    for row in rows:
+        history = costs.get(row.id)
+        payload = serialize_item(row, history)
+        if location_id:
+            payload.update(location_price_payload(row, location_costs.get(row.id), history))
+        items.append({**payload, **departments.get(row.id, {"department_id": None, "department_name": None})})
+    return {"items": items, "page": page, "page_size": page_size, "total_items": total, "total_pages": total_pages, "has_next": page < total_pages, "has_previous": page > 1}
 
 def classification_catalog(groups, products, item_type=None, catalog_type=None):
     catalog = {}
@@ -263,12 +275,14 @@ def classification_master(item_type: Annotated[str | None, Query(pattern="^(BUY|
     return classification_catalog(groups, products.distinct().all(), item_type, catalog_type)
 
 @router.get("/lookup")
-def lookup_products(catalog_type: Annotated[str | None, Query(pattern="^(CATERING|HOTEL)$")] = None, item_type: Annotated[str, Query(pattern="^(BUY|SELL)$")] = "BUY", search: Annotated[str, Query(max_length=100)] = "", market_only: bool = False, exclude_market: bool = False, limit: int = Query(default=30, ge=1, le=100), db: Session = Depends(get_db), user=Depends(get_current_user)):
+def lookup_products(catalog_type: Annotated[str | None, Query(pattern="^(CATERING|HOTEL)$")] = None, item_type: Annotated[str, Query(pattern="^(BUY|SELL)$")] = "BUY", search: Annotated[str, Query(max_length=100)] = "", market_only: bool = False, exclude_market: bool = False, limit: int = Query(default=30, ge=1, le=100), location_id: Annotated[int | None, Query(gt=0)] = None, business_unit_id: Annotated[int | None, Query(gt=0)] = None, db: Session = Depends(get_db), user=Depends(get_current_user)):
     query = _apply_filters(db.query(Product), active_only=True, search=search, market_only=market_only, exclude_market=exclude_market)
     query = scoped_items(query.filter(Product.item_type == item_type), db, user, catalog_type)
     rows = query.order_by(Product.name, Product.code).limit(limit).all()
-    price_history = receipt_costs(db, [row.id for row in rows], user)
-    return [{"id": row.id, "code": row.code, "name": row.name, "description": row.description, "uom": row.uom, "usage_uom": row.usage_uom, "conversion": row.conversion, "tax_category": row.tax_category, "is_taxable": row.is_taxable, "tax_rate": row.tax_rate, "inventory_treatment": row.inventory_treatment, "inventory_account_id": row.inventory_account_id, "purchase_account_id": row.purchase_account_id, "cogs_account_id": row.cogs_account_id, "asset_account_id": row.asset_account_id, "is_market_item": is_market_list_product(row), "catalog_type": row.catalog_type, "cost_price": row.cost_price, **reference_payload(row, price_history.get(row.id))} for row in rows]
+    ids = [row.id for row in rows]
+    price_history = receipt_costs(db, ids, user, business_unit_id=business_unit_id)
+    location_history = receipt_costs(db, ids, user, location_id=location_id) if location_id else {}
+    return [{"id": row.id, "code": row.code, "name": row.name, "description": row.description, "uom": row.uom, "usage_uom": row.usage_uom, "conversion": row.conversion, "tax_category": row.tax_category, "is_taxable": row.is_taxable, "tax_rate": row.tax_rate, "inventory_treatment": row.inventory_treatment, "inventory_account_id": row.inventory_account_id, "purchase_account_id": row.purchase_account_id, "cogs_account_id": row.cogs_account_id, "asset_account_id": row.asset_account_id, "is_market_item": is_market_list_product(row), "catalog_type": row.catalog_type, "cost_price": row.cost_price, **reference_payload(row, price_history.get(row.id)), **location_price_payload(row, location_history.get(row.id), price_history.get(row.id))} for row in rows]
 
 def numbering_classification(db, item_type, group_code, subgroup_code, catalog_type=None):
     if item_type == "SELL" and subgroup_code:
@@ -294,6 +308,110 @@ def item_department_options(catalog_type: Annotated[str, Query(pattern="^(CATERI
     return {"available": item_departments.available(db), "items": [{"id": d.id, "name": d.name} for d in item_departments.options(db, user, catalog_type)]}
 
 
+@router.get("/category-policy")
+def category_policy(
+    subgroup_name: str = "",
+    group_name: str | None = None,
+    catalog_type: Annotated[str | None, Query(pattern="^(CATERING|HOTEL)$")] = None,
+    db: Session = Depends(get_db),
+    _=Depends(get_current_user),
+):
+    """Advisory treatment/account suggestion. Never applied automatically."""
+    return item_category_policy.policy_for(
+        db,
+        subgroup_name=subgroup_name,
+        group_name=group_name,
+        catalog_type=catalog_type,
+    )
+
+
+@router.get("/price-suggestions")
+def product_price_suggestions(
+    ids: Annotated[str, Query()] = "",
+    location_id: Annotated[int | None, Query(gt=0)] = None,
+    business_unit_id: Annotated[int | None, Query(gt=0)] = None,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Bulk last-price lookup for receiving lines, scoped to the document location."""
+    try:
+        product_ids = sorted({int(value) for value in ids.split(",") if value.strip()})
+    except ValueError:
+        raise HTTPException(422, "Item ids must be a comma-separated list of integers")
+    if len(product_ids) > 500:
+        raise HTTPException(422, "Request price suggestions for at most 500 items")
+    if not product_ids:
+        return {"items": []}
+    products = db.query(Product).filter(Product.id.in_(product_ids)).all()
+    global_costs = receipt_costs(db, product_ids, user, business_unit_id=business_unit_id)
+    location_costs = receipt_costs(db, product_ids, user, location_id=location_id) if location_id else {}
+    return {"items": [{
+        "product_id": product.id,
+        "cost_price": product.cost_price,
+        "last_purchase_price": (global_costs.get(product.id) or {}).get("last_purchase_price"),
+        "average_purchase_price": (global_costs.get(product.id) or {}).get("average_purchase_price"),
+        **location_price_payload(product, location_costs.get(product.id), global_costs.get(product.id)),
+    } for product in products]}
+
+
+@router.post("/quick-create", status_code=201)
+def quick_create_product(
+    data: QuickItemCreate,
+    db: Session = Depends(get_db),
+    user=Depends(require_permission("products.quick_create")),
+):
+    """Create a minimal BUY item without the full Item Master payload.
+
+    Restricted by a dedicated permission and an audit record. It never sets
+    selling prices, tax profile, reference-cost policy or opening stock.
+    """
+    payload = data.model_dump()
+    payload["item_type"] = "BUY"
+    payload["usage_uom"] = payload.get("usage_uom") or payload["uom"]
+    payload["conversion"] = Decimal("1")
+    payload["reference_cost_method"] = "LAST_PURCHASE"
+    payload["cost_price"] = Decimal("0")
+    payload["selling_price"] = Decimal("0")
+    lock_item_creation(db)
+    group, sub = numbering_classification(db, "BUY", payload["group_code"], payload["subgroup_code"], payload["catalog_type"])
+    payload["group_name"] = group["name"]
+    payload["subgroup_name"] = sub["name"] if sub else ""
+    payload["code"] = next_item_code(db, payload["group_code"], payload["subgroup_code"])
+    normalized_name = " ".join(payload["name"].strip().lower().split())
+    if db.query(Product).filter(func.upper(func.trim(Product.code)) == payload["code"]).first():
+        raise HTTPException(status_code=409, detail="Product code already exists")
+    duplicate_name = db.query(Product).filter(
+        Product.item_type == "BUY",
+        Product.catalog_type == payload["catalog_type"],
+        func.lower(func.regexp_replace(func.trim(Product.name), r"\s+", " ", "g")) == normalized_name,
+    ).first()
+    if duplicate_name:
+        raise HTTPException(status_code=409, detail=f"Product name duplicates existing item {duplicate_name.code} — {duplicate_name.name}")
+    if str(payload.get("subgroup_name") or "").strip().upper() == "GRESORIS":
+        payload["subgroup_name"] = "GROCERIES"
+    payload["is_market_item"] = _is_market_subgroup(payload.get("subgroup_name")) and payload.get("subgroup_name", "").strip().upper() != "MEAT"
+    _normalize_item_coa(payload)
+    _validate_treatment(payload)
+    _validate_coa_mappings(db, payload)
+    product = Product(**payload)
+    db.add(product)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Item code was taken by another creation. Please retry")
+    record_audit(
+        db, user, "QUICK_CREATE", "PRODUCT", f"Quick-created {product.code}",
+        entity_id=product.id,
+        after_data={"code": product.code, "name": product.name,
+                    "group_code": product.group_code, "subgroup_code": product.subgroup_code,
+                    "uom": product.uom, "inventory_treatment": product.inventory_treatment},
+    )
+    db.commit()
+    db.refresh(product)
+    return product
+
+
 @router.get("/{product_id}")
 def product_detail(product_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     product = scoped_items(db.query(Product), db, user).filter(Product.id == product_id).first()
@@ -301,7 +419,7 @@ def product_detail(product_id: int, db: Session = Depends(get_db), user=Depends(
         raise HTTPException(status_code=404, detail="Item not found")
 
     stock = []
-    if product.inventory_treatment == "STOCK":
+    if product.inventory_treatment in {"STOCK", "PER_RECEIPT"}:
         inventory_rows = (db.query(Inventory).options(selectinload(Inventory.warehouse))
                           .filter(Inventory.product_id == product_id, *([Inventory.warehouse.has(Warehouse.location_id == assigned_location_id(user))] if assigned_location_id(user) else []))
                           .order_by(Inventory.warehouse_id).all())
@@ -429,7 +547,7 @@ def update_product(product_id: int, data: ProductUpdate, db: Session = Depends(g
     _validate_sales_profile(db, payload, product)
     validate_reference_profile(db, payload, product)
     target_treatment = payload.get("inventory_treatment", product.inventory_treatment)
-    if (previous_treatment == "STOCK" and target_treatment != "STOCK") or (target_treatment == "DIRECT_USE" and correct_stock):
+    if (previous_treatment in {"STOCK", "PER_RECEIPT"} and target_treatment not in {"STOCK", "PER_RECEIPT"}) or (target_treatment == "DIRECT_USE" and correct_stock):
         has_stock = db.query(Inventory.id).filter(Inventory.product_id == product.id).first() is not None
         if has_stock:
             if target_treatment != "DIRECT_USE" or not correct_stock:

@@ -71,6 +71,8 @@ def _row(db: Session, market_list: MarketList, requester_name: str | None = None
         "total_amount": market_list.total_amount,
         "source_type": market_list.source_type,
         "external_reference": market_list.external_reference,
+        "tax_review_flagged": bool(getattr(market_list, "tax_review_flagged", False)),
+        "tax_review_note": getattr(market_list, "tax_review_note", None),
         **_organization_context(db, market_list),
     }
 
@@ -143,6 +145,40 @@ def list_market_lists(
         "page": page, "page_size": page_size, "total_items": total, "total_pages": total_pages,
         "has_next": page < total_pages, "has_previous": page > 1,
         "summary": {"status_counts": status_counts, "this_month": this_month},
+    }
+
+
+@router.get("/tax-exceptions")
+def tax_review_exceptions(
+    scope: str = Query(default="open", pattern="^(open|all)$"),
+    db: Session = Depends(get_db),
+    user=Depends(market_list_view_user),
+):
+    """Finance queue for Market Lists submitted with unresolved item tax.
+
+    This replaces the old hard block. The document continues through approval
+    and the AP invoice remains the final VAT authority.
+    """
+    query = apply_location_scope(db.query(MarketList), MarketList.location_id, user)
+    query = query.filter(MarketList.tax_review_flagged.is_(True))
+    if scope == "open":
+        query = query.filter(MarketList.status.notin_(HISTORY_STATUSES))
+    rows = query.order_by(MarketList.created_at.desc()).limit(200).all()
+    return {
+        "count": len(rows),
+        "items": [
+            {
+                **_row(db, market_list, db.get(User, market_list.requested_by_id).full_name
+                        if market_list.requested_by_id and db.get(User, market_list.requested_by_id) else None),
+                "open_tax_items": [
+                    {"product_id": item.product_id, "product_code": item.product_code,
+                     "product_name": item.product_name, "tax_category": item.product.tax_category}
+                    for item in market_list.items
+                    if item.product.tax_category == "REVIEW_REQUIRED"
+                ],
+            }
+            for market_list in rows
+        ],
     }
 
 

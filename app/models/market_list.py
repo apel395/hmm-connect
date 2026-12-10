@@ -25,6 +25,10 @@ class MarketList(Base, TimestampMixin):
     location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id", ondelete="SET NULL"), nullable=True, index=True)
     department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id", ondelete="SET NULL"), nullable=True, index=True)
     requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    # Finance tax review is a warning queue, not a submission blocker. Existing
+    # posted documents keep their tax snapshots; AP owns the final VAT.
+    tax_review_flagged: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    tax_review_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     business_unit = relationship("BusinessUnit")
     location = relationship("Location")
