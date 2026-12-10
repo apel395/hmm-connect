@@ -283,20 +283,27 @@ export default function PosSalesPage() {
                         <td className="px-4 py-3">{row.location_name || row.warehouse_name || "—"}</td>
                         <td className="px-4 py-3">{optionsQuery.data?.departments.find((department) => department.id === row.department_id)?.display_name ?? "—"}</td>
                         <td className="px-4 py-3">{row.created_by_name || "-"}</td>
-                        <td className="px-4 py-3">{row.account_receivable_id ? `AR · ${row.payment_status}` : (row.payment_method ? paymentLabel[row.payment_method as PosPaymentMethod] ?? "-" : "-")}</td>
-                        <td className="px-4 py-3"><Badge variant={statusVariant[row.status]}>{row.status}</Badge></td>
+                        <td className="px-4 py-3">
+                          <div>{row.account_receivable_id ? `AR · ${row.payment_status || "UNPAID"}` : (row.payment_method ? paymentLabel[row.payment_method as PosPaymentMethod] ?? "-" : (row.transaction_type === "INVOICE" ? "Invoice (AR)" : "-"))}</div>
+                          {row.customer_name && <div className="text-[11px] text-slate-500 truncate max-w-[180px]">{row.customer_name}</div>}
+                          {row.account_receivable_id && row.outstanding_amount != null && <div className="text-[11px] text-amber-700">Outstanding {money(row.outstanding_amount)}</div>}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge variant={statusVariant[row.status]}>{row.status}</Badge>
+                          {row.journal_number && <div className="mt-1 text-[10px] text-slate-500">Jrn {row.journal_number}</div>}
+                        </td>
                         <td className="px-4 py-3 text-right font-semibold">{money(row.total_amount)}</td>
                         <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-1">
-                            <Button variant="ghost" size="xs" onClick={() => { setEditing(false); setDetailId(row.id); }}><Eye className="h-4 w-4" /></Button>
-                            {canSell && row.status === "DRAFT" && (row.cashier_session_id || row.transaction_type === "INVOICE") && <Link className="text-sm text-emerald-700 underline" to={`/pos?order=${row.id}`}>{row.transaction_type === "INVOICE" ? "Continue invoice" : "Continue / settle"}</Link>}
+                          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                            <Button variant="ghost" size="xs" onClick={() => { setEditing(false); setDetailId(row.id); }} title="View details"><Eye className="h-4 w-4" /></Button>
+                            {canSell && row.status === "DRAFT" && (row.cashier_session_id || row.transaction_type === "INVOICE") && <Link className="inline-flex items-center rounded border border-emerald-200 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50" to={`/pos?order=${row.id}`}>{row.transaction_type === "INVOICE" ? "Continue" : "Settle"}</Link>}
                             {canSell && row.status === "DRAFT" && !row.cashier_session_id && <Button variant="outline" size="xs" onClick={() => { setEditing(true); setDetailId(row.id); }}><Pencil className="h-4 w-4" />Edit</Button>}
                             {canManage && row.status === "POSTED" && row.transaction_type === "INVOICE" && !row.account_receivable_id && <Button variant="outline" size="xs" onClick={() => { setEditing(false); setDetailId(row.id); }}>Repair AR</Button>}
-                            {row.status === "POSTED" && <Button variant="ghost" size="xs" onClick={() => window.open(`/pos/sales/${row.id}/print`, "_blank")}><Printer className="h-4 w-4" /></Button>}
+                            {row.status === "POSTED" && <Button variant="ghost" size="xs" onClick={() => window.open(`/pos/sales/${row.id}/print`, "_blank")} title="Print"><Printer className="h-4 w-4" /></Button>}
                             {canSell && row.status === "DRAFT" && (
                               <>
-                                <Button variant="success" size="xs" disabled={postMutation.isPending} onClick={() => setDetailId(row.id)}><PlayCircle className="h-4 w-4" />Post</Button>
-                                <Button variant="ghost" size="xs" disabled={voidMutation.isPending} onClick={() => confirmVoid(row.id)}><Ban className="h-4 w-4" />Void</Button>
+                                <Button variant="success" size="xs" disabled={postMutation.isPending} onClick={() => { setEditing(false); setDetailId(row.id); }} title="Review then post"><PlayCircle className="h-4 w-4" />Post</Button>
+                                <Button variant="danger" size="xs" disabled={voidMutation.isPending} onClick={() => confirmVoid(row.id)} title="Void draft"><Ban className="h-4 w-4" />Void</Button>
                               </>
                             )}
                           </div>
@@ -330,7 +337,8 @@ export default function PosSalesPage() {
                     {detail.cashier_session_id && <div><div className="text-xs uppercase tracking-wide text-slate-500">Table / event · Shift #{detail.cashier_session_id}</div>{detail.table_number || detail.event_name || "Counter"}</div>}
                     <div><div className="text-xs uppercase tracking-wide text-slate-500">Payment</div>{detail.account_receivable_id ? `AR · ${detail.payment_status}` : (detail.payment_method ? paymentLabel[detail.payment_method as PosPaymentMethod] ?? "-" : "-")}{detail.payment_method === "CASH" && Number(detail.change_amount) > 0 ? ` (change ${money(detail.change_amount)})` : ""}</div>
                     <div><div className="text-xs uppercase tracking-wide text-slate-500">Cashier</div>{detail.created_by_name || "-"}</div>
-                    <div><div className="text-xs uppercase tracking-wide text-slate-500">Journal</div>{detail.journal_number || "-"}</div>
+                    <div><div className="text-xs uppercase tracking-wide text-slate-500">Journal</div>{detail.journal_number || <span className="text-slate-400">Not posted to journal (draft)</span>}</div>
+                    {detail.account_receivable_id && <div><div className="text-xs uppercase tracking-wide text-slate-500">Receivable (AR)</div>#{detail.account_receivable_id} · {detail.payment_status || "UNPAID"} {detail.outstanding_amount != null ? `(outstanding ${money(detail.outstanding_amount)})` : ""}</div>}
                     {detail.customer_name && <div className="col-span-2"><div className="text-xs uppercase tracking-wide text-slate-500">Customer</div>{detail.customer_code} - {detail.customer_name}</div>}
                     {detail.notes && <div className="col-span-2"><div className="text-xs uppercase tracking-wide text-slate-500">Notes</div>{detail.notes}</div>}
                     {detail.status === "VOID" && detail.void_reason && <div className="col-span-2"><div className="text-xs uppercase tracking-wide text-slate-500">Void Reason</div>{detail.void_reason}</div>}
