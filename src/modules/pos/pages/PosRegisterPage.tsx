@@ -190,7 +190,10 @@ function PosRegister({existing,defaultLocation,defaultOutlet}:{existing?:any;def
     if (conflict) return setError("This menu belongs to another location, business unit or department. Use a separate order.");
     if (!cart.length) { setOrderLocationId(locationId); setOrderDepartmentId(departmentId ?? (product.catering_shared?undefined:product.department_id)); if(!cateringInvoice)setRevenueAccountId(undefined); }
     const existing = inCart(product.product_id);
-    if (existing) {
+    // Catering/service sales: allow same service as a separate line (different price/period/description).
+    // Hotel quick-POS keeps merge-by-product for speed.
+    const allowSeparateLine = cateringMode || cateringInvoice;
+    if (existing && !allowSeparateLine) {
       setCart((rows) => rows.map((line) => line.line_key === existing.line_key ? { ...line, quantity: line.quantity + 1 } : line));
       return;
     }
@@ -367,6 +370,7 @@ function PosRegister({existing,defaultLocation,defaultOutlet}:{existing?:any;def
         </Card>
         <Card className="h-fit p-4">
           <div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2 text-sm font-semibold"><ShoppingCart className="h-4 w-4 text-[#0F6758]" />Order</div>{cart.length > 0 && <button type="button" onClick={clear} className="text-xs text-slate-500">Clear</button>}</div>
+          {cateringInvoice && <div className="mb-2 text-[11px] text-slate-500">Same service, different price/period? Click the menu again to add a separate line, then edit unit price/description.</div>}
           {cart.length > 0 && <div className="mb-3 space-y-2">
             {(cateringInvoice || pendingDraftId || cart.some(line => line.sales_location_id)) ? <div className="text-xs text-slate-600">Sales location: <strong>{locations.find((l: any) => l.id === saleLocationId)?.name || "Item Master location"}</strong></div> : <SearchableSelect label="Order sales location" value={saleLocationId} options={orderLocations} placeholder="Choose order location" onChange={value => { setOrderLocationId(value); setOrderDepartmentId(undefined); setRevenueAccountId(undefined); }} />}
             {(cateringInvoice || pendingDraftId || cart.some(line => line.department_id)) ? <div className="text-xs text-slate-600">Department / outlet: <strong>{orderDepartments.find((d: any) => d.id === saleDepartmentId)?.display_name || orderDepartments.find((d: any) => d.id === saleDepartmentId)?.name || "Item Master department"}</strong></div> : <SearchableSelect label="Order department / outlet" value={saleDepartmentId} options={orderDepartments} placeholder="Choose order department" onChange={setOrderDepartmentId} />}
