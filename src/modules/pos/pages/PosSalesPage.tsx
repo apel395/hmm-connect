@@ -353,7 +353,11 @@ export default function PosSalesPage() {
                     <tbody>
                       {detail.items.map((item: PosSaleItem, index: number) => (
                         <tr key={item.id ?? `${item.product_id}:${index}`} className="border-t">
-                          <td className="px-2 py-2"><span className="font-medium">{item.product_name}</span> <span className="text-slate-400">({item.product_code})</span></td>
+                          <td className="px-2 py-2">
+                            <div className="font-medium">{item.product_name} <span className="text-slate-400">({item.product_code})</span></div>
+                            {item.description && item.description !== item.product_name && <div className="text-xs text-slate-500">{item.description}</div>}
+                            {(item.registration_number || item.service_period_from || item.service_period_to) && <div className="text-[11px] text-slate-500">{item.registration_number ? `Ref ${item.registration_number}` : ""}{(item.registration_number && (item.service_period_from || item.service_period_to)) ? " · " : ""}{item.service_period_from || item.service_period_to ? `Period ${item.service_period_from || "?"} - ${item.service_period_to || "?"}` : ""}</div>}
+                          </td>
                           <td className="px-2 py-2 text-right tabular-nums">
                             {editing ? <input aria-label={`Quantity for ${item.product_name}`} type="number" min="0.0001" step="0.0001" className="w-20 rounded border px-2 py-1 text-right" value={draftLines[index]?.quantity ?? Number(item.quantity)} onChange={(event) => setDraftLines((lines) => lines.map((line, i) => i === index ? { ...line, quantity: Number(event.target.value) } : line))} /> : num(item.quantity)} {item.uom}
                           </td>
