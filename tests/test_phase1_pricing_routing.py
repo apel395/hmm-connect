@@ -8,13 +8,15 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session
 
-from app.api.v1.products import _normalize_item_coa, quick_create_product
+from app.api.v1.products import _apply_system_coa, _normalize_item_coa, quick_create_product
 from app.models import Base
+from app.models.accounting_setting import AccountingSetting
 from app.models.chart_of_account import ChartOfAccount
 from app.models.item_group import ItemGroup
 from app.models.item_subgroup import ItemSubgroup
 from app.models.product import Product
 from app.schemas.product import QuickItemCreate
+from app.services.direct_coa_service import DirectCoaService
 from app.services.goods_receipt_service import GoodsReceiptService as Service
 from app.services.item_category_policy import policy_for
 from app.services.item_reference_cost import location_price_payload
@@ -207,6 +209,101 @@ class QuickCreateTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             quick_create_product(self._payload("  qa   tomato "), self.db, self.user)
         self.assertEqual(raised.exception.status_code, 409)
+
+
+class InventoryFallbackTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine("sqlite://")
+        Base.metadata.create_all(self.engine)
+        self.db = Session(self.engine)
+        self.beverage_inventory = ChartOfAccount(
+            account_number="100-300-500", account_name="Inv Minuman",
+            account_type="ASSET", normal_balance="DEBIT", is_posting=True, is_active=True,
+        )
+        self.food_inventory = ChartOfAccount(
+            account_number="100-300-100", account_name="Inv Makanan",
+            account_type="ASSET", normal_balance="DEBIT", is_posting=True, is_active=True,
+        )
+        self.food_expense = ChartOfAccount(
+            account_number="500-100-100", account_name="Beban Pokok Makanan",
+            account_type="EXPENSE", normal_balance="DEBIT", is_posting=True, is_active=True,
+        )
+        self.db.add_all([
+            self.beverage_inventory, self.food_inventory, self.food_expense,
+        ])
+        self.db.flush()
+        self.db.add(AccountingSetting(
+            setting_key="INVENTORY_BEVERAGE_ACCOUNT", account_id=self.beverage_inventory.id,
+        ))
+        self.db.flush()
+
+    def tearDown(self):
+        self.db.close()
+        self.engine.dispose()
+
+    @staticmethod
+    def beverage(**extra):
+        values = dict(
+            code="2-700063", inventory_account_id=None, purchase_account_id=None,
+            group_code="2", group_name="BEVERAGE",
+            subgroup_code="2-7", subgroup_name="PACKAGED BEVERAGE",
+            name="COFFEEMATE 450 GR NESTLE",
+        )
+        values.update(extra)
+        return SimpleNamespace(**values)
+
+    def test_global_fallback_resolves_for_a_location_without_mapping(self):
+        account = DirectCoaService(self.db).inventory_account(self.beverage(), 6)
+        self.assertEqual(account.id, self.beverage_inventory.id)
+
+    def test_item_mapping_still_wins_over_the_fallback(self):
+        other = ChartOfAccount(
+            account_number="100-300-999", account_name="Item-specific inventory",
+            account_type="ASSET", normal_balance="DEBIT", is_posting=True, is_active=True,
+        )
+        self.db.add(other)
+        self.db.flush()
+        item = self.beverage(inventory_account_id=other.id)
+        self.assertEqual(DirectCoaService(self.db).inventory_account(item, 6).id, other.id)
+
+    def test_missing_everywhere_still_asks_for_a_mapping(self):
+        self.db.query(AccountingSetting).delete()
+        self.db.flush()
+        with self.assertRaises(HTTPException):
+            DirectCoaService(self.db).inventory_account(self.beverage(), 6)
+
+    def test_expense_category_wins_over_the_item_name(self):
+        # COFFEEMATE is grouped as a beverage, but its direct expense account is
+        # Makanan. The system must follow the posted expense classification.
+        item = self.beverage(purchase_account_id=self.food_expense.id)
+        account = DirectCoaService(self.db).inventory_account(item, 6)
+        self.assertEqual(account.id, self.food_inventory.id)
+
+    def test_explicit_inventory_mapping_wins_over_the_expense_pair(self):
+        item = self.beverage(
+            purchase_account_id=self.food_expense.id,
+            inventory_account_id=self.beverage_inventory.id,
+        )
+        account = DirectCoaService(self.db).inventory_account(item, 6)
+        self.assertEqual(account.id, self.beverage_inventory.id)
+
+    def test_item_save_fills_the_inventory_mapping(self):
+        payload = {
+            "item_type": "BUY", "inventory_treatment": "STOCK",
+            "inventory_account_id": None, "purchase_account_id": self.food_expense.id,
+        }
+        _apply_system_coa(self.db, payload)
+        self.assertEqual(payload["inventory_account_id"], self.food_inventory.id)
+
+    def test_item_save_never_replaces_an_explicit_mapping(self):
+        payload = {
+            "item_type": "BUY", "inventory_treatment": "STOCK",
+            "inventory_account_id": self.beverage_inventory.id,
+            "purchase_account_id": self.food_expense.id,
+        }
+        _apply_system_coa(self.db, payload)
+        self.assertEqual(payload["inventory_account_id"], self.beverage_inventory.id)
+        self.assertEqual(payload["purchase_account_id"], self.food_expense.id)
 
 
 if __name__ == "__main__":

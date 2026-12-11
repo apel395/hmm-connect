@@ -25,6 +25,29 @@ Status: additive, opt-in release. Existing documents are not reinterpreted.
   `409`. The document continues through approval; the AP invoice remains the
   final VAT authority. `GET /market-lists/tax-exceptions` lists the queue.
 
+## Inventory COA fallback (follow-up, 2026-12-11)
+
+Receiving a stock line at a location without `LOCATION_<id>_INVENTORY_*`
+settings failed with "requires an Inventory Asset COA in Item Master", even
+when the item category was known (for example Rumin/Beverage).
+
+The direct expense account is now the system's category signal: the account
+pair is matched by category name (`Beban Pokok Makanan` → `Inv Makanan`,
+`Beban Pokok Minuman` → `Inv Minuman`, and so on). `inventory_account` resolves
+in this order: item `inventory_account_id` → expense-account category pair →
+location inventory mapping → global `INVENTORY_<ROLE>_ACCOUNT` → error. An
+explicit Item Master mapping always wins, and the item name never overrides the
+posted expense category.
+
+Saving a STOCK or PER_RECEIPT item fills a missing `inventory_account_id` from
+its expense account. Existing rows are not rewritten; the pair is applied when
+the receipt posts.
+
+Revision `20261211_inventory_coa_fallback` seeds the three global mappings from
+the existing location settings (Beverage, Food, Material). It is a plain data
+insert and does not touch receipts, stock, journals or products. Apply it before
+the backend code that reads those keys.
+
 ## Migration
 
 Revision: `20261210_phase1_pricing_routing` (down revision
@@ -67,6 +90,8 @@ bypasses permission checks.
 
 ## Rollback
 
-`alembic downgrade -1` removes the two columns, both indexes and the permission
-(only when it has not been assigned to a role). Application code can be redeployed
-without these features; old documents keep their recorded destinations.
+Head is `20261211_inventory_coa_fallback`, so `alembic downgrade -1` removes only
+the three global inventory keys. `alembic downgrade 20261202_receiving_photo_import`
+additionally removes the two columns, both indexes and the permission (the
+permission only when it has not been assigned to a role). Application code can be
+redeployed without these features; old documents keep their recorded destinations.

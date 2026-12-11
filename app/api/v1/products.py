@@ -72,6 +72,33 @@ def _normalize_item_coa(payload: dict, product: Product | None = None) -> None:
             payload[field] = None
 
 
+def _apply_system_coa(db: Session, payload: dict, product: Product | None = None) -> None:
+    """Fill a missing receiving COA from the chart's category pair.
+
+    The direct expense account already identifies the category (for example
+    Beban Pokok Makanan -> Inv Makanan), so finance should not have to map the
+    same pair on every item. Explicit Item Master values are never replaced.
+    REVIEW_REQUIRED stays dynamic: a receipt resolves the pair from its line
+    destination, which keeps the item review flag for later cleanup.
+    """
+    if payload.get("item_type", getattr(product, "item_type", "BUY")) == "SELL":
+        return
+    resolver = DirectCoaService(db)
+    treatment = payload.get("inventory_treatment", getattr(product, "inventory_treatment", None))
+    inventory_id = payload.get(
+        "inventory_account_id",
+        getattr(product, "inventory_account_id", None) if product else None,
+    )
+    expense_id = payload.get(
+        "purchase_account_id",
+        getattr(product, "purchase_account_id", None) if product else None,
+    )
+    if not inventory_id and expense_id and treatment in {"STOCK", "PER_RECEIPT"}:
+        pair = resolver.inventory_for_expense(expense_id)
+        if pair:
+            payload["inventory_account_id"] = pair.id
+
+
 def _validate_coa_mappings(db: Session, payload: dict, product: Product | None = None) -> None:
     resolver = DirectCoaService(db)
     values = {
@@ -90,7 +117,7 @@ def _validate_coa_mappings(db: Session, payload: dict, product: Product | None =
         if values[field]:
             account = resolver.account(values[field], f"Item {label}")
             treatment = payload.get("inventory_treatment", getattr(product, "inventory_treatment", None))
-            allow_operating_equipment = field == "purchase_account_id" and treatment in {"DIRECT_USE", "PER_RECEIPT"}
+            allow_operating_equipment = field == "purchase_account_id" and treatment in {"DIRECT_USE", "PER_RECEIPT", "REVIEW_REQUIRED"}
             if not resolver.is_purchase_debit_account(account, allow_operating_equipment=allow_operating_equipment):
                 allowed = "expense or operating equipment COA" if allow_operating_equipment else "expense COA"
                 raise HTTPException(422, f"Item {label} requires a debit-balance {allowed}")
@@ -391,6 +418,7 @@ def quick_create_product(
         payload["subgroup_name"] = "GROCERIES"
     payload["is_market_item"] = _is_market_subgroup(payload.get("subgroup_name")) and payload.get("subgroup_name", "").strip().upper() != "MEAT"
     _normalize_item_coa(payload)
+    _apply_system_coa(db, payload)
     _validate_treatment(payload)
     _validate_coa_mappings(db, payload)
     product = Product(**payload)
@@ -542,6 +570,7 @@ def update_product(product_id: int, data: ProductUpdate, db: Session = Depends(g
     if str(payload.get("subgroup_name") or "").strip().upper() == "GRESORIS":
         payload["subgroup_name"] = "GROCERIES"
     _normalize_item_coa(payload, product)
+    _apply_system_coa(db, payload, product)
     _validate_treatment(payload, product)
     _validate_coa_mappings(db, payload, product)
     _validate_sales_profile(db, payload, product)

@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 from fastapi import HTTPException
@@ -18,6 +19,19 @@ class DirectCoaService:
 
     BANK_SUBTYPES = {"BANK", "CASH", "PETTY_CASH", "CASH_AND_BANK"}
     RECEIVABLE_SUBTYPES = {"ACCOUNTS_RECEIVABLE", "RECEIVABLE", "TRADE_RECEIVABLE"}
+    # Words that describe the posting role rather than the category. They are
+    # removed before pairing an expense account with its inventory account.
+    PAIR_STOPWORDS = {
+        "BEBAN", "POKOK", "BIAYA", "INV", "INVENTORY", "PERSEDIAAN", "PERSEDIAN",
+        "STOCK", "COST", "OF", "GOODS", "SOLD", "ACCOUNT", "EXPENSE", "ASSET",
+        "DAN", "AND", "THE", "A", "AN",
+    }
+    # Generic buckets do not identify a category, so they must never win a
+    # pairing. They keep their existing location/global fallback instead.
+    PAIR_GENERIC_WORDS = {
+        "LAINNYA", "LAIN", "OTHER", "OTHERS", "MISC", "MISCELLANEOUS",
+        "LANGSUNG", "DIRECT", "UMUM", "GENERAL",
+    }
 
     def __init__(self, db: Session):
         self.db = db
@@ -51,8 +65,17 @@ class DirectCoaService:
         return self.account(setting.account_id, label)
 
     @staticmethod
-    def inventory_role(product) -> str:
-        text = " ".join(
+    def role_for_text(text: str) -> str:
+        text = str(text or "").upper()
+        if any(token in text for token in ("BEVERAGE", "MINUM", "DRINK")):
+            return "INVENTORY_BEVERAGE"
+        if any(token in text for token in ("FOOD", "MAKAN", "GROC", "SPICE", "VEGETABLE", "MEAT", "SEAFOOD")):
+            return "INVENTORY_FOOD"
+        return "INVENTORY_MATERIAL"
+
+    @classmethod
+    def inventory_role(cls, product) -> str:
+        return cls.role_for_text(" ".join(
             str(value or "")
             for value in (
                 getattr(product, "group_code", None),
@@ -61,23 +84,91 @@ class DirectCoaService:
                 getattr(product, "subgroup_name", None),
                 getattr(product, "name", None),
             )
-        ).upper()
-        if any(token in text for token in ("BEVERAGE", "MINUM", "DRINK")):
-            return "INVENTORY_BEVERAGE"
-        if any(token in text for token in ("FOOD", "MAKAN", "GROC", "SPICE", "VEGETABLE", "MEAT", "SEAFOOD")):
-            return "INVENTORY_FOOD"
-        return "INVENTORY_MATERIAL"
+        ))
+
+    @classmethod
+    def _category_tokens(cls, name: str | None) -> set[str]:
+        text = re.sub(r"[^A-Z0-9 ]", " ", str(name or "").upper())
+        return {
+            word for word in text.split()
+            if word not in cls.PAIR_STOPWORDS and word not in cls.PAIR_GENERIC_WORDS
+        }
+
+    @classmethod
+    def _match_category(cls, name: str | None, accounts: list[ChartOfAccount]) -> ChartOfAccount | None:
+        source = cls._category_tokens(name)
+        if not source:
+            return None
+        best, best_score = None, 0
+        for account in accounts:
+            target = cls._category_tokens(account.account_name)
+            shared = source & target
+            if not shared:
+                continue
+            score = len(shared) * 100 // len(target)
+            if score > best_score:
+                best, best_score = account, score
+        return best
+
+    @staticmethod
+    def _is_inventory_account(account: ChartOfAccount) -> bool:
+        number = str(account.account_number or "")
+        name = str(account.account_name or "").upper()
+        return (
+            number.startswith("100-3")
+            or name.startswith(("INV ", "INVENTORY", "PERSEDIA", "PERSEDIAN"))
+        )
+
+    def _inventory_accounts(self) -> list[ChartOfAccount]:
+        rows = (
+            self.db.query(ChartOfAccount)
+            .filter(
+                ChartOfAccount.is_active.is_(True),
+                ChartOfAccount.is_posting.is_(True),
+                ChartOfAccount.account_type == "ASSET",
+                ChartOfAccount.normal_balance == "DEBIT",
+            )
+            .order_by(ChartOfAccount.account_number)
+            .all()
+        )
+        return [
+            row for row in rows
+            if row.account_subtype not in self.BANK_SUBTYPES and self._is_inventory_account(row)
+        ]
+
+    def inventory_for_expense(self, expense_account_id: int | None) -> ChartOfAccount | None:
+        """Derive the stock asset from the item's direct expense category.
+
+        Finance already classifies purchasing with the expense account (for
+        example Beban Pokok Makanan). The same category names the inventory
+        account (Inv Makanan), so the system can pair them instead of asking for
+        a second manual mapping on every item.
+        """
+        if not expense_account_id:
+            return None
+        expense = self.db.get(ChartOfAccount, expense_account_id)
+        if expense is None or expense.account_type != "EXPENSE":
+            return None
+        return self._match_category(expense.account_name, self._inventory_accounts())
 
     def inventory_account(self, product, location_id: int | None = None) -> ChartOfAccount:
-        # Item Master is authoritative for stock accounting. Location mappings
-        # remain a legacy fallback only for records not yet migrated.
+        # Item Master is authoritative for stock accounting. When it has no
+        # mapping, derive the asset from the item's direct expense category,
+        # then fall back to the location and global role mappings.
         account_id = getattr(product, "inventory_account_id", None)
         account = self.account(account_id, f"Item {product.code} inventory") if account_id else None
+        if account is None:
+            account = self.inventory_for_expense(getattr(product, "purchase_account_id", None))
         if account is None:
             account = self.location_account(
                 location_id,
                 self.inventory_role(product),
                 f"Item {product.code} inventory for location {location_id}",
+            )
+        if account is None:
+            account = self.setting_account(
+                f"{self.inventory_role(product)}_ACCOUNT",
+                f"Item {product.code} inventory fallback",
             )
         if account is None:
             raise HTTPException(409, f"Item {product.code} requires an Inventory Asset COA in Item Master")
