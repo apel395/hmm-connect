@@ -8,6 +8,9 @@ Status: additive, opt-in release. Existing documents are not reinterpreted.
   receiving line chooses `WAREHOUSE` or `DIRECT_USE`. Both an Inventory Asset and
   an Expense COA are required, but no override reason is needed because there is
   no default to deviate from.
+- `REVIEW_REQUIRED` (and a blank or unknown legacy treatment) no longer stops a
+  receipt. The line must still choose Warehouse or Direct Use, but that choice is
+  enough to post and the Item Master keeps its review flag for cleanup.
 - Item COA mappings are no longer erased on an unrelated edit or a treatment
   change. Production already has STOCK items with both inventory and expense
   mappings; those records now stay intact.

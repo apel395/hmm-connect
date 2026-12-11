@@ -124,12 +124,16 @@ class GoodsReceiptService:
     def _receiving_debit_account(resolver, receipt, product, expense_account_id=None, destination_type=None):
         destination = destination_type or receipt.destination_type
         treatment = str(getattr(product, "inventory_treatment", "REVIEW_REQUIRED") or "REVIEW_REQUIRED").upper()
+        # REVIEW_REQUIRED has no master default, but an explicit line choice is a
+        # complete instruction: route the receipt by that destination instead of
+        # stopping the document for an Item Master edit.
+        direct_capable = treatment in {"STOCK", "DIRECT_USE", "NON_STOCK", "PER_RECEIPT", "REVIEW_REQUIRED"}
         if expense_account_id:
-            if destination != "DIRECT_USE" or treatment not in {"STOCK", "DIRECT_USE", "NON_STOCK", "PER_RECEIPT"}:
+            if destination != "DIRECT_USE" or not direct_capable:
                 raise HTTPException(422, "Expense destination is only available for Direct Use receiving")
             account = resolver.account(expense_account_id, "Direct Use expense destination")
             allow_operating_equipment = (
-                treatment in {"DIRECT_USE", "PER_RECEIPT"}
+                treatment in {"DIRECT_USE", "PER_RECEIPT", "REVIEW_REQUIRED"}
                 and expense_account_id == getattr(product, "purchase_account_id", None)
             )
             if not DirectCoaService.is_purchase_debit_account(
@@ -137,9 +141,9 @@ class GoodsReceiptService:
             ):
                 raise HTTPException(422, "Direct Use destination must be an expense or the item's operating equipment account")
             return account
-        if treatment in {"STOCK", "DIRECT_USE", "PER_RECEIPT"} and destination == "WAREHOUSE":
+        if treatment in {"STOCK", "DIRECT_USE", "PER_RECEIPT", "REVIEW_REQUIRED"} and destination == "WAREHOUSE":
             return resolver.inventory_account(product, receipt.location_id)
-        if treatment in {"STOCK", "DIRECT_USE", "NON_STOCK", "PER_RECEIPT"} and destination == "DIRECT_USE":
+        if direct_capable and destination == "DIRECT_USE":
             return resolver.expense_account(product)
         if treatment == "FIXED_ASSET" and destination == "DIRECT_USE":
             return resolver.fixed_asset_account(product)

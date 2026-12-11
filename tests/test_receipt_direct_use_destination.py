@@ -44,9 +44,25 @@ class DestinationTests(unittest.TestCase):
         self.assertEqual(Service._receiving_debit_account(Resolver(),doc,doc.items[0].product),'fixed_asset')
         Service._validate_item_treatments(receipt('DIRECT_USE','FIXED_ASSET','STOCK'))
 
-    def test_unreviewed_items_still_require_mapping(self):
+    def test_unreviewed_items_route_by_the_receipt_line(self):
+        doc=receipt(None,'REVIEW_REQUIRED')
+        doc.items[0].destination_type='DIRECT_USE'
+        Service._validate_item_treatments(doc)
+        self.assertEqual(Service._receiving_debit_account(
+            Resolver(),doc,doc.items[0].product,None,doc.items[0].destination_type),'expense')
+        doc.items[0].destination_type='WAREHOUSE'
+        self.assertEqual(Service._receiving_debit_account(
+            Resolver(),doc,doc.items[0].product,None,doc.items[0].destination_type),'inventory')
+        # Without a line choice there is still nothing to post against.
         with self.assertRaises(HTTPException):
-            Service._validate_item_treatments(receipt('DIRECT_USE','REVIEW_REQUIRED'))
+            Service._validate_item_treatments(receipt(None,'REVIEW_REQUIRED'))
+
+    def test_unreviewed_item_resolver_accepts_either_destination(self):
+        product=SimpleNamespace(code="HAIRNET",inventory_treatment="REVIEW_REQUIRED")
+        with self.assertRaises(HTTPException):
+            resolve_destination(product)
+        self.assertEqual(resolve_destination(product,"DIRECT_USE"),("DIRECT_USE",None))
+        self.assertEqual(resolve_destination(product,"WAREHOUSE"),("WAREHOUSE",None))
 
     def test_routing_rejects_invalid_destinations(self):
         doc=receipt('UNKNOWN','STOCK')

@@ -114,7 +114,9 @@ class DirectCoaService:
             getattr(product, "purchase_account_id", None),
             f"Item {product.code} consumption/expense",
         )
-        direct_use = getattr(product, "inventory_treatment", None) in {"DIRECT_USE", "PER_RECEIPT"}
+        direct_use = getattr(product, "inventory_treatment", None) in {
+            "DIRECT_USE", "PER_RECEIPT", "REVIEW_REQUIRED",
+        }
         if not self.is_purchase_debit_account(account, allow_operating_equipment=direct_use):
             label = "expense or operating equipment COA" if direct_use else "expense COA"
             raise HTTPException(409, f"Item {product.code} requires a debit-balance {label}")

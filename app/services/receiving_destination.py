@@ -9,18 +9,18 @@ PER_RECEIPT = "PER_RECEIPT"
 def master_destination(product):
     """Return the Item Master default destination.
 
-    ``PER_RECEIPT`` intentionally has no default: the receiving line must choose.
-    Returning ``None`` (instead of raising) keeps old callers that only validate
-    the master treatment working while new lines opt in explicitly.
+    ``PER_RECEIPT`` and ``REVIEW_REQUIRED`` intentionally have no default: the
+    receiving line must choose. Returning ``None`` (instead of raising) keeps the
+    receipt moving; the line records the actual routing and the Item Master keeps
+    its review flag for later cleanup. Unknown legacy values behave the same way
+    so a missing master field can never stop an otherwise valid receipt.
     """
     treatment = str(getattr(product, "inventory_treatment", "") or "").upper()
     if treatment == "STOCK":
         return WAREHOUSE
-    if treatment == PER_RECEIPT:
-        return None
     if treatment in {"DIRECT_USE", "NON_STOCK", "FIXED_ASSET"}:
         return DIRECT_USE
-    raise HTTPException(409, f"Item {product.code} requires Item Master treatment review")
+    return None
 
 
 def line_destination(receipt, item):
@@ -43,14 +43,15 @@ def resolve_destination(product, requested=None, reason=None, legacy_header=None
         if default is None:
             raise HTTPException(
                 422,
-                f"Choose Warehouse or Direct Use for per-receipt item {product.code}",
+                f"Choose Warehouse or Direct Use for item {product.code}",
             )
         raise HTTPException(422, "Choose Warehouse or Direct Use for the receiving line")
     if destination == WAREHOUSE and product.inventory_treatment in {"NON_STOCK", "FIXED_ASSET"}:
         raise HTTPException(422, f"Item {product.code} cannot be received into warehouse stock")
     explanation = (reason or "").strip() or None
-    # A per-receipt item has no default to deviate from, so choosing is normal.
-    # Only an explicit override of a real Item Master default needs a reason.
+    # An item without a master default (per-receipt or still under review) has
+    # nothing to deviate from, so choosing is normal. Only an explicit override
+    # of a real Item Master default needs a reason.
     if default is not None and requested and destination != default and (not explanation or len(explanation) < 3):
         raise HTTPException(422, f"Enter a reason for the destination exception on item {product.code}")
     return destination, explanation if default is not None and destination != default else None
