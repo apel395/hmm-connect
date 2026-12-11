@@ -10,6 +10,7 @@ import ItemNumberInput from "./ItemNumberInput";
 import SearchableSelect from "@/components/form/SearchableSelect";
 import type { InventoryTreatment, ItemType, Product, ProductGroup, TaxCategory } from "../types";
 import { getAllAccountLookup } from "@/modules/master/chart-of-accounts/api";
+import { pairedAccount } from "../coaPairing";
 import { filterBusinessUnits, listLocations } from "@/modules/admin/organization/api";
 import api from "@/api/client";
 import { useAuthStore } from "@/store/auth";
@@ -167,6 +168,12 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
       )
     : expenseAccounts;
 
+  // Finance classifies purchasing with the direct expense account (Beban Pokok
+  // Makanan). The same category names the inventory account (Inv Makanan), so
+  // the pair is filled automatically; an explicit choice always wins.
+  const pairedInventory = (expenseId?: number | null) =>
+    pairedAccount(allAccounts.find((account) => account.id === expenseId), inventoryAccounts);
+
   const coaOptions = (rows: typeof allAccounts) => rows.map((account) => ({
     id: account.id,
     label: `${account.account_code} — ${account.account_name}`,
@@ -250,16 +257,21 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
   };
 
   const changeTreatment = (value: InventoryTreatment) => {
-    setForm((current) => ({
-      ...current,
-      inventory_treatment: value,
-      inventory_account_id: value === "STOCK" || value === "PER_RECEIPT" ? current.inventory_account_id : null,
-      purchase_account_id: value === "DIRECT_USE" || value === "PER_RECEIPT" || (
-        value === "NON_STOCK" && expenseAccounts.some((account) => account.id === current.purchase_account_id)
-      ) ? current.purchase_account_id : null,
-      asset_account_id: value === "FIXED_ASSET" ? current.asset_account_id : null,
-      cogs_account_id: value === "STOCK" || value === "PER_RECEIPT" ? current.cogs_account_id : null,
-    }));
+    setForm((current) => {
+      const inventoryId = current.inventory_account_id ?? pairedInventory(current.purchase_account_id)?.id ?? null;
+      const keepExpense = value === "DIRECT_USE" || value === "PER_RECEIPT" || (
+        (value === "STOCK" || value === "NON_STOCK") &&
+        expenseAccounts.some((account) => account.id === current.purchase_account_id)
+      );
+      return {
+        ...current,
+        inventory_treatment: value,
+        inventory_account_id: value === "STOCK" || value === "PER_RECEIPT" ? inventoryId : null,
+        purchase_account_id: keepExpense ? current.purchase_account_id : null,
+        asset_account_id: value === "FIXED_ASSET" ? current.asset_account_id : null,
+        cogs_account_id: value === "STOCK" || value === "PER_RECEIPT" ? current.cogs_account_id : null,
+      };
+    });
   };
 
   const changeTaxCategory = (value: TaxCategory) => {
@@ -477,7 +489,14 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
                 required={form.item_type === "BUY"}
                 placeholder="Type expense COA..."
                 options={coaOptions(purchaseAccounts)}
-                onChange={(value) => update("purchase_account_id", value ? Number(value) : null)}
+                onChange={(value) => setForm((current) => {
+                  const id = value ? Number(value) : null;
+                  return {
+                    ...current,
+                    purchase_account_id: id,
+                    inventory_account_id: current.inventory_account_id ?? pairedInventory(id)?.id ?? null,
+                  };
+                })}
               />}
               {form.inventory_treatment === "FIXED_ASSET" && <SearchableSelect
                 label="Posting COA — Fixed Asset"
