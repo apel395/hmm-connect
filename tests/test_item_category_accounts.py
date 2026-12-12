@@ -171,6 +171,22 @@ class CategoryAccountRuleTests(unittest.TestCase):
         self.assertEqual(policy["suggested_expense_account"]["id"], self.food_expense.id)
         self.assertEqual(policy["suggested_inventory_account"]["id"], self.food_inventory.id)
 
+    def test_accounting_preview_explains_the_source(self):
+        preview = DirectCoaService(self.db).accounting_preview(
+            self.item(purchase_account_id=self.beverage_expense.id), 6,
+        )
+        self.assertEqual(preview["warehouse"]["source"], "expense_pair")
+        self.assertEqual(preview["warehouse"]["account"]["account_code"], "100-300-500")
+        self.assertEqual(preview["direct_use"]["source"], "item")
+        self.assertEqual(preview["category"]["group_name"], "FOOD")
+
+    def test_accounting_preview_reports_a_missing_mapping(self):
+        self.db.query(ItemCategoryAccountRule).delete()
+        self.db.flush()
+        preview = DirectCoaService(self.db).accounting_preview(self.item(), 6)
+        self.assertIsNone(preview["warehouse"]["account"])
+        self.assertIn("Inventory Asset COA", preview["warehouse"]["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

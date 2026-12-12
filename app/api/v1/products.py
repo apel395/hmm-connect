@@ -419,6 +419,27 @@ def product_price_suggestions(
     } for product in products]}
 
 
+@router.get("/accounting-preview")
+def product_accounting_preview(
+    ids: Annotated[str, Query()] = "",
+    location_id: Annotated[int | None, Query(gt=0)] = None,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Explain the resolved receiving account without posting anything."""
+    try:
+        product_ids = sorted({int(value) for value in ids.split(",") if value.strip()})
+    except ValueError:
+        raise HTTPException(422, "Item ids must be a comma-separated list of integers")
+    if len(product_ids) > 200:
+        raise HTTPException(422, "Preview at most 200 items")
+    if not product_ids:
+        return {"items": []}
+    rows = scoped_items(db.query(Product), db, user).filter(Product.id.in_(product_ids)).all()
+    resolver = DirectCoaService(db)
+    return {"items": [resolver.accounting_preview(row, location_id) for row in rows]}
+
+
 @router.post("/quick-create", status_code=201)
 def quick_create_product(
     data: QuickItemCreate,

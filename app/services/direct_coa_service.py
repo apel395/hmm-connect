@@ -181,6 +181,51 @@ class DirectCoaService:
             "asset_account_id": rule.asset_account_id,
         }
 
+    @staticmethod
+    def _account_preview(account: ChartOfAccount | None) -> dict | None:
+        if account is None:
+            return None
+        return {
+            "id": account.id,
+            "account_code": account.account_number,
+            "account_name": account.account_name,
+        }
+
+    def accounting_preview(self, product, location_id: int | None = None) -> dict:
+        """Explain the account each receiving destination would post to.
+
+        Read-only: it resolves exactly like posting, but never mutates a
+        document. Operators see a plain account label and why it was chosen;
+        Finance keeps the same resolver as the journal.
+        """
+        def attempt(resolver):
+            try:
+                account, source = resolver()
+                return {"account": self._account_preview(account), "source": source, "error": None}
+            except HTTPException as exc:
+                return {"account": None, "source": None, "error": str(exc.detail)}
+
+        rule = self.category_rule(product)
+        category = None
+        if rule is not None:
+            category = {
+                "group_name": rule.group_name,
+                "subgroup_name": rule.subgroup_name,
+                "inventory_treatment": rule.inventory_treatment,
+                "expense_account": self._account_preview(rule.expense_account),
+                "inventory_account": self._account_preview(rule.inventory_account),
+                "asset_account": self._account_preview(rule.asset_account),
+            }
+        return {
+            "product_id": getattr(product, "id", None),
+            "code": getattr(product, "code", None),
+            "inventory_treatment": getattr(product, "inventory_treatment", None),
+            "category": category,
+            "warehouse": attempt(lambda: self._resolve_inventory(product, location_id)),
+            "direct_use": attempt(lambda: self._resolve_expense(product)),
+            "fixed_asset": attempt(lambda: self._resolve_fixed_asset(product)),
+        }
+
     def inventory_for_expense(self, expense_account_id: int | None) -> ChartOfAccount | None:
         """Derive the stock asset from the item's direct expense category.
 
@@ -198,58 +243,65 @@ class DirectCoaService:
 
     def inventory_account(self, product, location_id: int | None = None) -> ChartOfAccount:
         # Item Master is authoritative for stock accounting. When it has no
-        # mapping, derive the asset from the item's direct expense category,
-        # then fall back to the location and global role mappings.
-        account_id = getattr(product, "inventory_account_id", None)
-        account = self.account(account_id, f"Item {product.code} inventory") if account_id else None
-        expense_id = getattr(product, "purchase_account_id", None)
-        if account is None:
-            rule = self.category_rule(product)
-            # The category rule supplies the asset unless the item deliberately
-            # uses a different expense classification. In that exception the
-            # item's own expense account remains the signal, so COFFEEMATE
-            # expensed as Makanan still maps to Inv Makanan.
-            if (
-                rule is not None
-                and rule.inventory_account_id
-                and (
-                    not expense_id
-                    or not rule.expense_account_id
-                    or expense_id == rule.expense_account_id
-                )
-            ):
-                account = self.account(rule.inventory_account_id, f"Category inventory for {product.code}")
-        if account is None:
-            account = self.inventory_for_expense(expense_id)
-        if account is None:
-            account = self.location_account(
-                location_id,
-                self.inventory_role(product),
-                f"Item {product.code} inventory for location {location_id}",
-            )
-        if account is None:
-            account = self.setting_account(
-                f"{self.inventory_role(product)}_ACCOUNT",
-                f"Item {product.code} inventory fallback",
-            )
-        if account is None:
-            raise HTTPException(409, f"Item {product.code} requires an Inventory Asset COA in Item Master")
+        # mapping, derive the asset from the item's own expense classification,
+        # then the category rule, then the location and global role mappings.
+        account, _source = self._resolve_inventory(product, location_id)
         if account.account_type != "ASSET" or account.normal_balance != "DEBIT" or account.account_subtype in self.BANK_SUBTYPES:
             raise HTTPException(409, f"Item {product.code} inventory COA must be a debit-balance non-cash asset")
         return account
 
+    def _resolve_inventory(self, product, location_id: int | None = None) -> tuple[ChartOfAccount, str]:
+        account_id = getattr(product, "inventory_account_id", None)
+        if account_id:
+            return self.account(account_id, f"Item {product.code} inventory"), "item"
+        expense_id = getattr(product, "purchase_account_id", None)
+        rule = self.category_rule(product)
+        # The category rule supplies the asset unless the item deliberately
+        # uses a different expense classification. In that exception the
+        # item's own expense account remains the signal, so COFFEEMATE
+        # expensed as Makanan still maps to Inv Makanan.
+        if (
+            rule is not None
+            and rule.inventory_account_id
+            and (
+                not expense_id
+                or not rule.expense_account_id
+                or expense_id == rule.expense_account_id
+            )
+        ):
+            return self.account(rule.inventory_account_id, f"Category inventory for {product.code}"), "category"
+        pair = self.inventory_for_expense(expense_id)
+        if pair is not None:
+            return pair, "expense_pair"
+        location_account = self.location_account(
+            location_id,
+            self.inventory_role(product),
+            f"Item {product.code} inventory for location {location_id}",
+        )
+        if location_account is not None:
+            return location_account, "location"
+        global_account = self.setting_account(
+            f"{self.inventory_role(product)}_ACCOUNT",
+            f"Item {product.code} inventory fallback",
+        )
+        if global_account is not None:
+            return global_account, "global"
+        raise HTTPException(409, f"Item {product.code} requires an Inventory Asset COA in Item Master")
+
     def fixed_asset_account(self, product) -> ChartOfAccount:
-        account_id = getattr(product, "asset_account_id", None)
-        account = self.account(account_id, f"Item {product.code} fixed asset") if account_id else None
-        if account is None:
-            rule = self.category_rule(product)
-            if rule is not None and rule.asset_account_id:
-                account = self.account(rule.asset_account_id, f"Category fixed asset for {product.code}")
-        if account is None:
-            raise HTTPException(409, f"Item {product.code} requires a Fixed Asset COA in Item Master")
+        account, _source = self._resolve_fixed_asset(product)
         if account.account_type != "ASSET" or account.normal_balance != "DEBIT" or account.account_subtype in self.BANK_SUBTYPES:
             raise HTTPException(409, f"Item {product.code} fixed asset COA must be a debit-balance non-cash asset")
         return account
+
+    def _resolve_fixed_asset(self, product) -> tuple[ChartOfAccount, str]:
+        account_id = getattr(product, "asset_account_id", None)
+        if account_id:
+            return self.account(account_id, f"Item {product.code} fixed asset"), "item"
+        rule = self.category_rule(product)
+        if rule is not None and rule.asset_account_id:
+            return self.account(rule.asset_account_id, f"Category fixed asset for {product.code}"), "category"
+        raise HTTPException(409, f"Item {product.code} requires a Fixed Asset COA in Item Master")
 
     @classmethod
     def is_purchase_debit_account(
@@ -267,14 +319,7 @@ class DirectCoaService:
         )
 
     def expense_account(self, product) -> ChartOfAccount:
-        account_id = getattr(product, "purchase_account_id", None)
-        account = self.account(account_id, f"Item {product.code} consumption/expense") if account_id else None
-        if account is None:
-            rule = self.category_rule(product)
-            if rule is not None and rule.expense_account_id:
-                account = self.account(rule.expense_account_id, f"Category expense for {product.code}")
-        if account is None:
-            raise HTTPException(409, f"Item {product.code} requires a Consumption/Expense COA in Item Master")
+        account, _source = self._resolve_expense(product)
         direct_use = getattr(product, "inventory_treatment", None) in {
             "DIRECT_USE", "PER_RECEIPT", "REVIEW_REQUIRED",
         }
@@ -282,6 +327,15 @@ class DirectCoaService:
             label = "expense or operating equipment COA" if direct_use else "expense COA"
             raise HTTPException(409, f"Item {product.code} requires a debit-balance {label}")
         return account
+
+    def _resolve_expense(self, product) -> tuple[ChartOfAccount, str]:
+        account_id = getattr(product, "purchase_account_id", None)
+        if account_id:
+            return self.account(account_id, f"Item {product.code} consumption/expense"), "item"
+        rule = self.category_rule(product)
+        if rule is not None and rule.expense_account_id:
+            return self.account(rule.expense_account_id, f"Category expense for {product.code}"), "category"
+        raise HTTPException(409, f"Item {product.code} requires a Consumption/Expense COA in Item Master")
 
     def cogs_account(self, product) -> ChartOfAccount:
         account = self.account(getattr(product, "cogs_account_id", None), f"Item {product.code} COGS")
