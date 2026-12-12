@@ -115,10 +115,17 @@ def _apply_system_coa(db: Session, payload: dict, product: Product | None = None
     )
     if not inventory_id and treatment in {"STOCK", "PER_RECEIPT"}:
         pair = None
-        if rule and rule.inventory_account_id:
+        aligned = (
+            rule is not None
+            and rule.inventory_account_id
+            and (not expense_id or not rule.expense_account_id or expense_id == rule.expense_account_id)
+        )
+        if aligned:
             pair = resolver.account(rule.inventory_account_id, f"Category inventory for {probe.code}")
-        elif expense_id:
+        if pair is None and expense_id:
             pair = resolver.inventory_for_expense(expense_id)
+        if pair is None and rule is not None and rule.inventory_account_id:
+            pair = resolver.account(rule.inventory_account_id, f"Category inventory for {probe.code}")
         if pair:
             payload["inventory_account_id"] = pair.id
 

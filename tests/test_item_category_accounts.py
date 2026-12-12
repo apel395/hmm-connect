@@ -154,6 +154,16 @@ class CategoryAccountRuleTests(unittest.TestCase):
         self.assertEqual(payload["inventory_account_id"], self.beverage_inventory.id)
         self.assertEqual(payload["purchase_account_id"], self.beverage_expense.id)
 
+    def test_conflicting_expense_uses_its_own_inventory_pair_on_save(self):
+        payload = {
+            "item_type": "BUY", "inventory_treatment": "STOCK",
+            "group_code": "1", "subgroup_code": "1-1",
+            "inventory_account_id": None,
+            "purchase_account_id": self.beverage_expense.id,
+        }
+        _apply_system_coa(self.db, payload)
+        self.assertEqual(payload["inventory_account_id"], self.beverage_inventory.id)
+
     def test_category_policy_returns_the_rule_and_accounts(self):
         policy = policy_for(self.db, group_name="FOOD", subgroup_name="GROCERIES")
         self.assertEqual(policy["source"], "category")
