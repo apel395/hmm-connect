@@ -115,10 +115,13 @@ the same model and must be migrated too.
 
 ## Permission
 
-`products.quick_create` is inserted by the migration but granted to no role by
-default. Grant it through Administrator → Roles to the operational roles that
-should create restricted items while receiving. `SYSTEM_ADMINISTRATOR` already
-bypasses permission checks.
+`products.quick_create` is inserted by the phase 1 migration and granted to
+`PURCHASING`, `WAREHOUSE` and `STORE` by `20261213_quick_create_roles`. Those
+are the three standard roles that already hold `receiving.create`. Administrators
+can grant or revoke it on the Roles screen; `SYSTEM_ADMINISTRATOR` bypasses
+permission checks. The in-receiving quick-create dialog now applies the item
+category treatment and accounts, so the operator only confirms the item name,
+category and unit.
 
 ## Verification performed before release
 
@@ -142,6 +145,9 @@ bypasses permission checks.
   account.
 - Backend suite after the category work: 1,169 passed, 21 skipped; the same six
   pre-existing approval fixtures fail unchanged.
+- Quick-create permission granted to PURCHASING, WAREHOUSE and STORE on both
+  databases; the Roles screen has a read-only permission matrix that flags any
+  permission granted to no role.
 
 ## Rollback
 
