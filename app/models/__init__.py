@@ -23,6 +23,7 @@ from app.models.goods_receipt import GoodsReceipt, GoodsReceiptItem
 from app.models.import_batch import ImportBatch, ImportRow
 from app.models.purchasing_document import PurchasingDocument
 from app.models.inventory import Inventory
+from app.models.item_category_account_rule import ItemCategoryAccountRule
 from app.models.item_group import ItemGroup
 from app.models.item_subgroup import ItemSubgroup
 from app.models.journal_entry import JournalEntry

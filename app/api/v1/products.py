@@ -73,30 +73,61 @@ def _normalize_item_coa(payload: dict, product: Product | None = None) -> None:
 
 
 def _apply_system_coa(db: Session, payload: dict, product: Product | None = None) -> None:
-    """Fill a missing receiving COA from the chart's category pair.
+    """Fill missing receiving COAs from the item category.
 
-    The direct expense account already identifies the category (for example
-    Beban Pokok Makanan -> Inv Makanan), so finance should not have to map the
-    same pair on every item. Explicit Item Master values are never replaced.
-    REVIEW_REQUIRED stays dynamic: a receipt resolves the pair from its line
-    destination, which keeps the item review flag for later cleanup.
+    Finance owns one rule per Item Master category (group, optionally split by
+    subgroup): treatment, expense account, inventory asset and fixed asset. New
+    items inherit those defaults, and any missing mapping is filled on save.
+    Explicit Item Master values are never replaced. Old items are not rewritten;
+    the posting resolver reads the same category rule when a mapping is absent.
     """
     if payload.get("item_type", getattr(product, "item_type", "BUY")) == "SELL":
         return
     resolver = DirectCoaService(db)
-    treatment = payload.get("inventory_treatment", getattr(product, "inventory_treatment", None))
-    inventory_id = payload.get(
-        "inventory_account_id",
-        getattr(product, "inventory_account_id", None) if product else None,
+    probe = type("ProductProbe", (), {
+        "code": payload.get("code") or (product.code if product else "new"),
+        "group_code": payload.get("group_code", getattr(product, "group_code", None) if product else None),
+        "subgroup_code": payload.get("subgroup_code", getattr(product, "subgroup_code", None) if product else None),
+    })()
+    rule = resolver.category_rule(probe)
+
+    treatment = payload.get(
+        "inventory_treatment",
+        getattr(product, "inventory_treatment", None) if product else None,
     )
+    # A new item starts REVIEW_REQUIRED only as a placeholder. The category's
+    # treatment is its default; an explicit caller choice always wins.
+    if product is None and treatment in {None, "REVIEW_REQUIRED"} and rule and rule.inventory_treatment:
+        treatment = rule.inventory_treatment
+        payload["inventory_treatment"] = treatment
+
     expense_id = payload.get(
         "purchase_account_id",
         getattr(product, "purchase_account_id", None) if product else None,
     )
-    if not inventory_id and expense_id and treatment in {"STOCK", "PER_RECEIPT"}:
-        pair = resolver.inventory_for_expense(expense_id)
+    if not expense_id and treatment != "FIXED_ASSET" and rule and rule.expense_account_id:
+        expense_id = rule.expense_account_id
+        payload["purchase_account_id"] = expense_id
+
+    inventory_id = payload.get(
+        "inventory_account_id",
+        getattr(product, "inventory_account_id", None) if product else None,
+    )
+    if not inventory_id and treatment in {"STOCK", "PER_RECEIPT"}:
+        pair = None
+        if rule and rule.inventory_account_id:
+            pair = resolver.account(rule.inventory_account_id, f"Category inventory for {probe.code}")
+        elif expense_id:
+            pair = resolver.inventory_for_expense(expense_id)
         if pair:
             payload["inventory_account_id"] = pair.id
+
+    asset_id = payload.get(
+        "asset_account_id",
+        getattr(product, "asset_account_id", None) if product else None,
+    )
+    if not asset_id and treatment == "FIXED_ASSET" and rule and rule.asset_account_id:
+        payload["asset_account_id"] = rule.asset_account_id
 
 
 def _validate_coa_mappings(db: Session, payload: dict, product: Product | None = None) -> None:
@@ -507,6 +538,7 @@ def create_product(data: ProductCreate, db: Session = Depends(get_db), user=Depe
         payload["subgroup_name"] = "GROCERIES"
     payload["is_market_item"] = data.is_market_item if "is_market_item" in data.model_fields_set else (_is_market_subgroup(payload.get("subgroup_name")) and payload.get("subgroup_name", "").strip().upper() != "MEAT")
     _normalize_item_coa(payload)
+    _apply_system_coa(db, payload)
     _validate_treatment(payload)
     _validate_coa_mappings(db, payload)
     _validate_sales_profile(db, payload)

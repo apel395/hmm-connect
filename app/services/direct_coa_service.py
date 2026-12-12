@@ -136,6 +136,51 @@ class DirectCoaService:
             if row.account_subtype not in self.BANK_SUBTYPES and self._is_inventory_account(row)
         ]
 
+    def category_rule(self, product):
+        """Return the active category rule for an item, subgroup first."""
+        if product is None:
+            return None
+        from app.models.item_category_account_rule import ItemCategoryAccountRule
+
+        group_code = str(getattr(product, "group_code", "") or "").strip()
+        subgroup_code = str(getattr(product, "subgroup_code", "") or "").strip()
+        if not group_code and not subgroup_code:
+            return None
+        query = self.db.query(ItemCategoryAccountRule).filter(
+            ItemCategoryAccountRule.is_active.is_(True),
+        )
+        if subgroup_code:
+            rule = query.filter(
+                ItemCategoryAccountRule.group_code == group_code,
+                ItemCategoryAccountRule.subgroup_code == subgroup_code,
+            ).first()
+            if isinstance(rule, ItemCategoryAccountRule):
+                return rule
+        rule = query.filter(
+            ItemCategoryAccountRule.group_code == group_code,
+            ItemCategoryAccountRule.subgroup_code == "",
+        ).first()
+        return rule if isinstance(rule, ItemCategoryAccountRule) else None
+
+    def category_defaults(self, product) -> dict:
+        """Expose the category rule in a shape shared by forms and resolvers."""
+        rule = self.category_rule(product)
+        if rule is None:
+            return {
+                "source": None,
+                "inventory_treatment": None,
+                "expense_account_id": None,
+                "inventory_account_id": None,
+                "asset_account_id": None,
+            }
+        return {
+            "source": "subgroup" if (rule.subgroup_code or "").strip() else "group",
+            "inventory_treatment": rule.inventory_treatment,
+            "expense_account_id": rule.expense_account_id,
+            "inventory_account_id": rule.inventory_account_id,
+            "asset_account_id": rule.asset_account_id,
+        }
+
     def inventory_for_expense(self, expense_account_id: int | None) -> ChartOfAccount | None:
         """Derive the stock asset from the item's direct expense category.
 
@@ -158,6 +203,10 @@ class DirectCoaService:
         account_id = getattr(product, "inventory_account_id", None)
         account = self.account(account_id, f"Item {product.code} inventory") if account_id else None
         if account is None:
+            rule = self.category_rule(product)
+            if rule is not None and rule.inventory_account_id:
+                account = self.account(rule.inventory_account_id, f"Category inventory for {product.code}")
+        if account is None:
             account = self.inventory_for_expense(getattr(product, "purchase_account_id", None))
         if account is None:
             account = self.location_account(
@@ -177,10 +226,14 @@ class DirectCoaService:
         return account
 
     def fixed_asset_account(self, product) -> ChartOfAccount:
-        account = self.account(
-            getattr(product, "asset_account_id", None),
-            f"Item {product.code} fixed asset",
-        )
+        account_id = getattr(product, "asset_account_id", None)
+        account = self.account(account_id, f"Item {product.code} fixed asset") if account_id else None
+        if account is None:
+            rule = self.category_rule(product)
+            if rule is not None and rule.asset_account_id:
+                account = self.account(rule.asset_account_id, f"Category fixed asset for {product.code}")
+        if account is None:
+            raise HTTPException(409, f"Item {product.code} requires a Fixed Asset COA in Item Master")
         if account.account_type != "ASSET" or account.normal_balance != "DEBIT" or account.account_subtype in self.BANK_SUBTYPES:
             raise HTTPException(409, f"Item {product.code} fixed asset COA must be a debit-balance non-cash asset")
         return account
@@ -201,10 +254,14 @@ class DirectCoaService:
         )
 
     def expense_account(self, product) -> ChartOfAccount:
-        account = self.account(
-            getattr(product, "purchase_account_id", None),
-            f"Item {product.code} consumption/expense",
-        )
+        account_id = getattr(product, "purchase_account_id", None)
+        account = self.account(account_id, f"Item {product.code} consumption/expense") if account_id else None
+        if account is None:
+            rule = self.category_rule(product)
+            if rule is not None and rule.expense_account_id:
+                account = self.account(rule.expense_account_id, f"Category expense for {product.code}")
+        if account is None:
+            raise HTTPException(409, f"Item {product.code} requires a Consumption/Expense COA in Item Master")
         direct_use = getattr(product, "inventory_treatment", None) in {
             "DIRECT_USE", "PER_RECEIPT", "REVIEW_REQUIRED",
         }

@@ -48,6 +48,36 @@ the existing location settings (Beverage, Food, Material). It is a plain data
 insert and does not touch receipts, stock, journals or products. Apply it before
 the backend code that reads those keys.
 
+## Item category accounting rules (follow-up, 2026-12-12)
+
+Category is now the system source for accounting defaults. Finance owns one
+rule per Item Master group, optionally split per subgroup:
+
+- default inventory treatment (stock, direct use, fixed asset, non-stock,
+  per receipt or review required),
+- expense / consumption account,
+- inventory asset account,
+- fixed asset account.
+
+The rule is stored in `item_category_account_rules` and seeded from the
+categories and accounts already used in production (Food, Beverage, Material,
+Asset). A subgroup rule overrides its group rule. Explicit Item Master values
+always win. Resolution order for a Warehouse line is: item
+`inventory_account_id` → category inventory account → expense-account pair →
+location mapping → global `INVENTORY_<ROLE>_ACCOUNT` → error. Direct-use lines
+resolve the item expense account, then the category expense account.
+
+New items inherit the category treatment and missing accounts on save; existing
+items are not rewritten. Finance and Admin manage the rules in **Finance Setup →
+Item Categories**, which also shows a setup-health summary (categories without
+mappings, items missing expense/inventory, items still in review, and locations
+without an inventory mapping).
+
+Revision `20261212_item_category_accounts` creates the table and seeds the 21
+existing group/subgroup rules. It is additive and creates no product, receipt,
+stock or journal change. Apply it before deploying the backend code that reads
+the table.
+
 ## Migration
 
 Revision: `20261210_phase1_pricing_routing` (down revision
