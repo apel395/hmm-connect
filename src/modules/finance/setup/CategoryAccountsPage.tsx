@@ -58,6 +58,42 @@ type Health = {
 
 type Response = { groups: Group[]; health: Health };
 
+type BackfillChange = {
+  field: "expense" | "inventory" | "asset";
+  account: { id: number; account_code: string; account_name: string };
+};
+
+type BackfillPlan = {
+  items_considered: number;
+  items_planned: number;
+  fields: { expense: number; inventory: number; asset: number };
+  by_account: Array<{
+    field: "expense" | "inventory" | "asset";
+    account: { id: number; account_code: string; account_name: string } | null;
+    count: number;
+  }>;
+  sample: Array<{
+    product_id: number;
+    code: string;
+    name: string;
+    category: string;
+    changes: BackfillChange[];
+  }>;
+  truncated: boolean;
+};
+
+type BackfillResult = BackfillPlan & {
+  items_updated: number;
+  fields_updated: { expense: number; inventory: number; asset: number };
+  health: Health;
+};
+
+const FIELD_LABEL: Record<string, string> = {
+  expense: "Expense",
+  inventory: "Inventory",
+  asset: "Fixed asset",
+};
+
 type Draft = {
   inventory_treatment: Treatment;
   expense_account_id: number | null;
@@ -119,6 +155,32 @@ export default function CategoryAccountsPage() {
 
   const accounts = useMemo(() => config.data?.accounts ?? [], [config.data]);
   const health = config.data?.health;
+  const backfill = useQuery({
+    queryKey: ["item-category-backfill"],
+    queryFn: async () =>
+      (await api.get<BackfillPlan>("/accounting/category-accounts/backfill", {
+        params: { sample_limit: 8 },
+      })).data,
+  });
+  const [confirmingBackfill, setConfirmingBackfill] = useState(false);
+
+  const applyBackfill = useMutation({
+    mutationFn: async () =>
+      (await api.post<BackfillResult>("/accounting/category-accounts/backfill", { max_items: 20000 })).data,
+    onSuccess: async (result) => {
+      setConfirmingBackfill(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["item-category-accounts"] }),
+        queryClient.invalidateQueries({ queryKey: ["item-category-backfill"] }),
+      ]);
+      toast.success(
+        result.items_updated
+          ? `Filled mappings on ${result.items_updated.toLocaleString("en-US")} items`
+          : "No missing mappings to fill",
+      );
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, "Category defaults could not be filled")),
+  });
 
   const expenseOptions = useMemo(
     () =>
@@ -416,6 +478,112 @@ export default function CategoryAccountsPage() {
                   </tbody>
                 </table>
               </div>
+            </Card>
+
+            <Card className="space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-semibold text-slate-900">Fill missing Item Master mappings</h2>
+                  <p className="mt-1 max-w-2xl text-sm text-slate-600">
+                    Copy the category defaults onto existing items that have no explicit account.
+                    Empty fields only; explicit choices and treatments are never changed.
+                  </p>
+                </div>
+                {backfill.data ? (
+                  <Badge variant={backfill.data.items_planned ? "warning" : "success"}>
+                    {backfill.data.items_planned
+                      ? `${backfill.data.items_planned.toLocaleString("en-US")} items to fill`
+                      : "Nothing to fill"}
+                  </Badge>
+                ) : null}
+              </div>
+
+              {backfill.isLoading ? (
+                <p className="text-sm text-slate-500">Checking item mappings…</p>
+              ) : backfill.isError ? (
+                <p className="text-sm text-red-700">
+                  {apiErrorMessage(backfill.error, "The backfill preview could not be loaded.")}
+                </p>
+              ) : backfill.data && backfill.data.items_planned > 0 ? (
+                <>
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {(["expense", "inventory", "asset"] as const).map((field) =>
+                      backfill.data.fields[field] ? (
+                        <span key={field} className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">
+                          {FIELD_LABEL[field]}: {backfill.data.fields[field].toLocaleString("en-US")}
+                        </span>
+                      ) : null,
+                    )}
+                  </div>
+                  {backfill.data.by_account.length > 0 ? (
+                    <div className="flex flex-wrap gap-2 text-xs text-slate-600">
+                      {backfill.data.by_account.map((row, index) => (
+                        <span key={`${row.field}-${row.account?.id ?? index}`} className="rounded border border-slate-200 px-2 py-1">
+                          {FIELD_LABEL[row.field]} → {row.account ? accountLabel(row.account as AccountLookup) : "Not set"} ×{" "}
+                          {row.count.toLocaleString("en-US")}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  {backfill.data.sample.length > 0 ? (
+                    <div className="overflow-x-auto rounded border border-slate-200">
+                      <table className="w-full min-w-[640px] text-sm">
+                        <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                          <tr>
+                            <th className="p-2">Item</th>
+                            <th className="p-2">Category</th>
+                            <th className="p-2">Will set</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {backfill.data.sample.map((item) => (
+                            <tr key={item.product_id} className="border-t">
+                              <td className="p-2">
+                                <div className="font-medium text-slate-800">{item.name}</div>
+                                <div className="text-xs text-slate-500">{item.code}</div>
+                              </td>
+                              <td className="p-2 text-slate-600">{item.category}</td>
+                              <td className="p-2 text-slate-600">
+                                {item.changes
+                                  .map((change) => `${FIELD_LABEL[change.field]} ${change.account.account_code}`)
+                                  .join(" · ")}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : null}
+                  {backfill.data.truncated ? (
+                    <p className="text-xs text-slate-500">Showing the first items only.</p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {confirmingBackfill ? (
+                      <>
+                        <Button
+                          variant="warning"
+                          loading={applyBackfill.isPending}
+                          onClick={() => applyBackfill.mutate()}
+                        >
+                          Confirm fill {backfill.data.items_planned.toLocaleString("en-US")} items
+                        </Button>
+                        <Button variant="ghost" onClick={() => setConfirmingBackfill(false)}>
+                          Cancel
+                        </Button>
+                      </>
+                    ) : (
+                      <Button variant="outline" onClick={() => setConfirmingBackfill(true)}>
+                        Review and fill
+                      </Button>
+                    )}
+                    <span className="text-xs text-slate-500">A copy is recorded in the audit log.</span>
+                  </div>
+                </>
+              ) : backfill.data ? (
+                <p className="text-sm text-slate-500">
+                  Every item already has the mappings its category can supply.
+                </p>
+              ) : null}
             </Card>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
