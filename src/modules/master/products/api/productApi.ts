@@ -1,7 +1,6 @@
 import api from "@/api/client";
 
 import type { InventoryTreatment, ItemType, TaxCategory } from "../types";
-import type { ReceivingAccountPreview } from "@/modules/purchasing/goods-receipts/useReceivingAccountPreview";
 
 import type {
   CategoryPolicy,
@@ -66,11 +65,6 @@ export const productApi = {
   priceSuggestions: (ids: number[], locationId?: number, businessUnitId?: number) =>
     api.get<{ items: PriceSuggestion[] }>("/products/price-suggestions", {
       params: { ids: ids.join(","), location_id: locationId, business_unit_id: businessUnitId },
-    }),
-
-  accountingPreview: (ids: number[], locationId?: number | null) =>
-    api.get<{ items: ReceivingAccountPreview[] }>("/products/accounting-preview", {
-      params: { ids: ids.join(","), location_id: locationId ?? undefined },
     }),
 
   categoryPolicy: (params: { subgroup_name: string; group_name?: string; catalog_type?: "CATERING" | "HOTEL" }) =>

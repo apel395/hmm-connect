@@ -20,7 +20,24 @@ import { apiErrorMessage } from "@/utils/apiError";
 import { roleApi, type ManagedPermission, type ManagedRole } from "./roleApi";
 
 const PAGE_SIZE = 20;
-const CORE_ROLES = new Set(["SYSTEM_ADMINISTRATOR", "GENERAL_MANAGER", "PURCHASING", "WAREHOUSE", "FINANCE", "DEPARTMENT", "AUDITOR", "VIEWER"]);
+const CORE_ROLES = new Set([
+  "SYSTEM_ADMINISTRATOR",
+  "GENERAL_MANAGER",
+  "GENERAL MANAGER",
+  "PURCHASING",
+  "HO PURCHASING",
+  "HO_PURCHASING",
+  "WAREHOUSE",
+  "STORE",
+  "CHEF",
+  "PM/CAMP BOSS",
+  "PM/CAMP_BOSS",
+  "FINANCE",
+  "AP",
+  "DEPARTMENT",
+  "AUDITOR",
+  "VIEWER",
+]);
 
 function errorMessage(error: any, fallback: string) {
   const detail = error?.response?.data?.detail;

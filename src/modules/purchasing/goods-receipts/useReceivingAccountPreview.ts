@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { productApi } from "@/modules/master/products/api/productApi";
+import api from "@/api/client";
 
 export type PreviewAccount = {
   id: number;
@@ -52,7 +52,11 @@ export function useReceivingAccountPreview(
   const query = useQuery({
     queryKey: ["receiving-account-preview", ids.join(","), locationId ?? null],
     queryFn: async () =>
-      (await productApi.accountingPreview(ids, locationId ?? null)).data.items as ReceivingAccountPreview[],
+      (
+        await api.get<{ items: ReceivingAccountPreview[] }>("/products/accounting-preview", {
+          params: { ids: ids.join(","), location_id: locationId ?? undefined },
+        })
+      ).data.items,
     enabled: enabled && ids.length > 0,
     staleTime: 60_000,
   });
