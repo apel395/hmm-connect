@@ -49,7 +49,7 @@ export default function ReceivingDestinationField({ name, line, onChange, previe
           {account.account_name} · {account.account_code}{reason ? ` · ${reason}` : ""}
         </span>
       : resolution?.error
-        ? <span className="block max-w-56 truncate text-[11px] font-medium text-amber-700" title={resolution.error}>Finance must map this category</span>
+        ? <span className="block max-w-56 truncate text-[11px] font-medium text-amber-700" title={resolution.error}>No posting account — check item setup</span>
         : null}
     {expanded && canOverride && <div className="space-y-1">
       <select aria-label={`Destination for ${name}`} className={PURCHASING_LINE_INPUT} value={line.destination_type ?? ""} onChange={event => onChange({ destination_type: (event.target.value || null) as ReceivingDestination | null, destination_override_reason: null })}>
