@@ -258,6 +258,7 @@ const router = createBrowserRouter([
       { path: "finance-setup/opening-balances/print", element: <FinanceSetupPrintPage section="opening-balances" /> },
       { path: "finance-setup/accounting-periods/print", element: <FinanceSetupPrintPage section="accounting-periods" /> },
       { path: "finance-setup/posting-rules", element: <FinanceSetupWorkspacePage section="posting-rules" /> },
+      { path: "finance-setup/category-accounts", element: <FinanceSetupWorkspacePage section="category-accounts" /> },
       { path: "finance-setup/fiscal-periods", element: <Navigate to="/finance-setup/accounting-periods" replace /> },
       { path: "finance-setup/accounting-periods", element: <FinanceSetupWorkspacePage section="accounting-periods" /> },
       { path: "finance-setup/bank-accounts", element: <FinanceSetupWorkspacePage section="bank-accounts" /> },

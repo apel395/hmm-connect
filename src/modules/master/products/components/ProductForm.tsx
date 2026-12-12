@@ -224,11 +224,29 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
   useEffect(() => {
     const policy = categoryPolicy.data;
     if (!open || product || !policy) return;
-    if (policy.suggested_treatment === "DIRECT_USE" && policy.suggested_expense_account) {
-      setForm((current) => current.inventory_treatment === "REVIEW_REQUIRED" && !current.purchase_account_id
-        ? { ...current, inventory_treatment: "DIRECT_USE", purchase_account_id: policy.suggested_expense_account!.id }
-        : current);
-    }
+    setForm((current) => {
+      const next = { ...current };
+      const treatment = policy.suggested_treatment;
+      const appliedTreatment =
+        current.inventory_treatment === "REVIEW_REQUIRED" && treatment && treatment !== "REVIEW_REQUIRED"
+          ? treatment
+          : current.inventory_treatment;
+      next.inventory_treatment = appliedTreatment;
+      if (!next.purchase_account_id && policy.suggested_expense_account && appliedTreatment !== "FIXED_ASSET") {
+        next.purchase_account_id = policy.suggested_expense_account.id;
+      }
+      if (
+        !next.inventory_account_id &&
+        policy.suggested_inventory_account &&
+        ["STOCK", "PER_RECEIPT"].includes(appliedTreatment)
+      ) {
+        next.inventory_account_id = policy.suggested_inventory_account.id;
+      }
+      if (!next.asset_account_id && policy.suggested_asset_account && appliedTreatment === "FIXED_ASSET") {
+        next.asset_account_id = policy.suggested_asset_account.id;
+      }
+      return next;
+    });
   }, [open, product, categoryPolicy.data]);
 
   const update = (key: string, value: unknown) => setForm((current) => ({ ...current, [key]: value }));

@@ -126,8 +126,11 @@ export interface CategoryPolicy {
   subgroup_name?: string | null;
   group_name?: string | null;
   catalog_type?: string | null;
+  source?: "category" | "history" | null;
   suggested_treatment?: InventoryTreatment | null;
   suggested_expense_account?: { id: number; account_code: string; account_name: string } | null;
+  suggested_inventory_account?: { id: number; account_code: string; account_name: string } | null;
+  suggested_asset_account?: { id: number; account_code: string; account_name: string } | null;
   requires_choice: boolean;
   options: Array<{ id: number; account_code: string; account_name: string }>;
   note: string;
