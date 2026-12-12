@@ -276,7 +276,15 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
 
   const changeTreatment = (value: InventoryTreatment) => {
     setForm((current) => {
-      const inventoryId = current.inventory_account_id ?? pairedInventory(current.purchase_account_id)?.id ?? null;
+      const policy = categoryPolicy.data;
+      const categoryInventoryId =
+        policy?.suggested_inventory_account?.id &&
+        (!current.purchase_account_id ||
+          !policy.suggested_expense_account ||
+          current.purchase_account_id === policy.suggested_expense_account.id)
+          ? policy.suggested_inventory_account.id
+          : undefined;
+      const inventoryId = current.inventory_account_id ?? categoryInventoryId ?? pairedInventory(current.purchase_account_id)?.id ?? null;
       const keepExpense = value === "DIRECT_USE" || value === "PER_RECEIPT" || (
         (value === "STOCK" || value === "NON_STOCK") &&
         expenseAccounts.some((account) => account.id === current.purchase_account_id)
@@ -509,10 +517,16 @@ export default function ProductForm({ catalogType = "CATERING", itemType, open, 
                 options={coaOptions(purchaseAccounts)}
                 onChange={(value) => setForm((current) => {
                   const id = value ? Number(value) : null;
+                  const policy = categoryPolicy.data;
+                  const categoryInventoryId =
+                    policy?.suggested_inventory_account?.id &&
+                    (!policy.suggested_expense_account || id === policy.suggested_expense_account.id)
+                      ? policy.suggested_inventory_account.id
+                      : null;
                   return {
                     ...current,
                     purchase_account_id: id,
-                    inventory_account_id: current.inventory_account_id ?? pairedInventory(id)?.id ?? null,
+                    inventory_account_id: current.inventory_account_id ?? categoryInventoryId ?? pairedInventory(id)?.id ?? null,
                   };
                 })}
               />}
