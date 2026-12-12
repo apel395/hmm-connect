@@ -17,6 +17,7 @@ import { useUpdateGoodsReceipt, useCorrectHistoricalReceipt } from "../hooks/use
 import type { GoodsReceipt } from "../types";
 import ReceivingDestinationField from "./ReceivingDestinationField";
 import ReceivingBillingFields from "./ReceivingBillingFields";
+import { useReceivingAccountPreview } from "../useReceivingAccountPreview";
 import { emptyReceivingBilling, fromReceiptBilling, receivingBillingPayload, validateReceivingBilling, type ReceivingBilling } from "../billing";
 import { destinationFor, destinationError } from "../destination";
 import { mapPurchasingFieldPaths, readPurchasingError, usePurchasingFieldErrors } from "../../fieldErrors";
@@ -46,6 +47,7 @@ export default function EditReceivingDialog({ open, receipt, onClose }:{ open:bo
   const [billing,setBilling]=useState(emptyReceivingBilling);
   const fieldErrors=usePurchasingFieldErrors(open);
   const [items,setItems]=useState<any[]>([]);
+  const accountPreviews = useReceivingAccountPreview(items.map(item => item.product_id), locationId, open);
   const [productRows,setProductRows]=useState<ProductComboboxOption[]>([]);
   const nextNewId=useRef(0);
   const directReceipt=!receipt.purchase_order_id && !receipt.market_list_id;
@@ -284,7 +286,7 @@ export default function EditReceivingDialog({ open, receipt, onClose }:{ open:bo
             <thead className="bg-slate-50"><tr><th className="p-2 text-left">Product</th><th>Destination</th><th>UOM</th><th>Qty</th><th className="whitespace-nowrap">Unit Cost</th><th title="Provisional PPN rate; confirmed in AP">PPN %</th><th>PPN</th><th>Line Total</th><th/></tr></thead>
             <tbody>{items.map(item=><tr key={item.row_key} className="border-t">
               <td className="p-2">{!directReceipt?<><div className="font-medium">{item.product_name}</div><div className="text-xs text-slate-500">{item.product_code}</div></>:<ProductCombobox remote catalogType={catalogType==="ALL"?undefined:catalogType} products={productRows} value={item.product_id||undefined} onChange={id=>patch(item.row_key,{product_id:id||0,...!id?{item_id:undefined}:{}})} onSelect={product=>{setProductRows(current=>current.some(row=>row.id===product.id)?current:[...current,product]);patch(item.row_key,{item_id:product.id===item.original_product_id?item.original_item_id:undefined,product_id:product.id,product_name:product.name,product_code:product.code,uom:product.uom,catalog_type:product.catalog_type,inventory_treatment:product.inventory_treatment,expense_account_id:product.purchase_account_id??null,unit_cost:Number(product.reference_cost??product.last_purchase_price??0),destination_type:null,destination_override_reason:null,is_taxable:!!product.is_taxable,tax_rate:Number(product.tax_rate??0)});}}/>}</td>
-              <td className="p-2"><ReceivingDestinationField name={item.product_name??"New item"} line={item} onChange={value => patch(item.row_key, value)}/></td>
+              <td className="p-2"><ReceivingDestinationField name={item.product_name??"New item"} line={item} preview={accountPreviews.byProduct.get(Number(item.product_id))} onChange={value => patch(item.row_key, value)}/></td>
               <td className="text-center">{item.uom??"—"}</td>
               <td className="p-2"><QuantityInput value={item.quantity} dataField={`items[${items.indexOf(item)}].quantity`} invalid={Boolean(fieldErrors.errors[`items[${items.indexOf(item)}].quantity`])} onValueChange={value=>patch(item.row_key,{quantity:value})}/></td>
               <td className="p-2"><CurrencyInput value={item.unit_cost} dataField={`items[${items.indexOf(item)}].unit_cost`} invalid={Boolean(fieldErrors.errors[`items[${items.indexOf(item)}].unit_cost`])} onValueChange={value=>patch(item.row_key,{unit_cost:value})}/>{destinationFor(item)==="DIRECT_USE" && item.inventory_treatment!=="FIXED_ASSET" && <label className="block text-xs">Expense destination<select aria-label={`Expense destination for ${item.product_name??"new item"}`} className="w-full rounded border p-1" value={item.expense_account_id??""} onChange={e=>patch(item.row_key,{expense_account_id:Number(e.target.value)||null})}><option value="">{item.catalog_type==="HOTEL"?"Choose department expense":"Item expense mapping"}</option>{expenses.data?.map(account=><option key={account.id} value={account.id}>{account.account_code} — {account.account_name}</option>)}</select></label>}</td>

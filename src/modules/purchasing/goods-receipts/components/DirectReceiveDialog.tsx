@@ -32,6 +32,7 @@ import { isBeforeToday, nowLocal } from "@/utils/dateConstraints";
 import { useReceiveGoods } from "../hooks/useGoodsReceipts";
 import ReceivingDestinationField from "./ReceivingDestinationField";
 import ReceivingBillingFields from "./ReceivingBillingFields";
+import { useReceivingAccountPreview } from "../useReceivingAccountPreview";
 import { emptyReceivingBilling, receivingBillingPayload, validateReceivingBilling } from "../billing";
 import { destinationFor, destinationError, type LineRouting } from "../destination";
 import { mapPurchasingFieldPaths, readPurchasingError, usePurchasingFieldErrors } from "../../fieldErrors";
@@ -90,6 +91,7 @@ export default function DirectReceiveDialog({
     { product_id: 0, quantity: 1, unit_cost: 0 },
   ]);
   const [productRows, setProductRows] = useState<ProductComboboxOption[]>([]);
+  const accountPreviews = useReceivingAccountPreview(lines.map(line => line.product_id), locationId, open);
   const routingFor = (line: Line) => ({...line, inventory_treatment: productRows.find(product => product.id === line.product_id)?.inventory_treatment});
   const hasWarehouse = lines.some(line => line.product_id && line.quantity > 0 && destinationFor(routingFor(line)) === "WAREHOUSE");
   const hasDirectUse = lines.some(line => line.product_id && destinationFor(routingFor(line)) === "DIRECT_USE");
@@ -368,7 +370,7 @@ export default function DirectReceiveDialog({
                         />
 
                       </td>
-                      <td className="p-2"><div data-field={`items[${index}].destination_type`}><ReceivingDestinationField name={product?.name ?? `item ${index+1}`} line={routingFor(line)} onChange={value => patch(index, value)}/>{fieldErrors.fieldError(`items[${index}].destination_type`)}</div></td>
+                      <td className="p-2"><div data-field={`items[${index}].destination_type`}><ReceivingDestinationField name={product?.name ?? `item ${index+1}`} line={routingFor(line)} preview={accountPreviews.byProduct.get(line.product_id)} onChange={value => patch(index, value)}/>{fieldErrors.fieldError(`items[${index}].destination_type`)}</div></td>
                       <td>{product?.uom ?? "—"}</td>
                       <td className="p-2">
                         <QuantityInput

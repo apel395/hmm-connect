@@ -22,6 +22,7 @@ import { findPhotoCostDifferences, photoLineDpp } from "../photoCostReview";
 import { destinationError, destinationFor, type LineRouting } from "../destination";
 import ReceivingDestinationField from "./ReceivingDestinationField";
 import PhotoItemMatchPicker from "./PhotoItemMatchPicker";
+import { useReceivingAccountPreview } from "../useReceivingAccountPreview";
 import { receivingPhotoImportPath as path, usePhotoItemMatches } from "../hooks/useReceivingPhotoImport";
 
 type Extraction = {
@@ -203,6 +204,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
       expenseAccount: line.expenseAccount === undefined ? product.purchase_account_id : line.expenseAccount } : line;
   });
   const taxReviewCount = lines.filter(line => line.taxNeedsReview && !line.taxRate).length;
+  const accountPreviews = useReceivingAccountPreview(lines.map(line => line.product?.id), location, true);
   function changeCatalog(value: PurchaseCatalog | "") {
     if (value === catalog) return;
     setCatalog(value);
@@ -583,7 +585,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
                           Master unit {line.product.uom || "—"}
                           {line.unit && line.unit.toLowerCase() !== line.product.uom?.toLowerCase() ? " · Verify quantity and unit cost conversion" : ""}
                         </span>
-                        <ReceivingDestinationField name={line.product.name ?? `row ${index + 1}`} line={line} onChange={value => patch(line.id, value)} />
+                        <ReceivingDestinationField name={line.product.name ?? `row ${index + 1}`} line={line} preview={accountPreviews.byProduct.get(Number(line.product.id))} onChange={value => patch(line.id, value)} />
                         {destinationFor(line) === "DIRECT_USE" && line.inventory_treatment !== "FIXED_ASSET" && (
                           <select aria-label={`Expense account for row ${index + 1}`} className={PURCHASING_FIELD}
                             value={line.expenseAccount ?? ""} onChange={event => patch(line.id, { expenseAccount: Number(event.target.value) || null })}>
