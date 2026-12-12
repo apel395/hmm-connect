@@ -77,6 +77,14 @@ Item Categories**, which also shows a setup-health summary (categories without
 mappings, items missing expense/inventory, items still in review, and locations
 without an inventory mapping).
 
+The same screen has a **Fill missing Item Master mappings** tool. It previews the
+items and accounts, then copies category defaults onto items that have an empty
+expense, inventory or fixed-asset field. It never overwrites an explicit mapping
+or changes a treatment, records the number of items changed in the audit log, and
+is idempotent. Items whose expense account conflicts with the category keep their
+own expense classification and receive the inventory account paired with that
+expense instead.
+
 Revision `20261212_item_category_accounts` creates the table and seeds the 21
 existing group/subgroup rules. It is additive and creates no product, receipt,
 stock or journal change. Apply it before deploying the backend code that reads

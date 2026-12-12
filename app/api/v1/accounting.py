@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
@@ -15,6 +15,7 @@ from app.models.location import Location
 from app.models.product import Product
 from app.schemas.product import InventoryTreatment
 from app.services.audit import record_audit
+from app.services.item_category_backfill import apply_category_backfill, plan_category_backfill
 
 class DirectCoaSettingsInput(BaseModel):
     input_vat_account_id: int | None = None
@@ -377,6 +378,41 @@ def category_accounts_health(
     current_user=Depends(require_permission("finance.manage")),
 ):
     return _category_health(db)
+
+
+class CategoryBackfillInput(BaseModel):
+    max_items: int | None = Field(default=None, ge=1, le=20000)
+
+
+@router.get("/category-accounts/backfill")
+def category_accounts_backfill_preview(
+    sample_limit: int = Query(default=50, ge=0, le=200),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("finance.manage")),
+):
+    """Show what the bulk fill would copy onto items, without writing."""
+    return plan_category_backfill(db, sample_limit=sample_limit)
+
+
+@router.post("/category-accounts/backfill")
+def category_accounts_backfill(
+    data: CategoryBackfillInput,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("finance.manage")),
+):
+    """Copy category defaults onto items that have no explicit mapping."""
+    result = apply_category_backfill(db, max_items=data.max_items)
+    record_audit(
+        db, current_user, "ITEM_CATEGORY_BACKFILL", "PRODUCT",
+        f"Filled category accounting defaults on {result['items_updated']} items",
+        after_data={
+            "items_updated": result["items_updated"],
+            "fields_updated": result["fields_updated"],
+            "product_ids": result.pop("updated_product_ids", []),
+        },
+    )
+    db.commit()
+    return {**result, "health": _category_health(db)}
 
 
 def _validate_category_account(kind: str, account: ChartOfAccount | None) -> None:
