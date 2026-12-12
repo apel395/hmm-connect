@@ -158,20 +158,30 @@ export default function CategoryAccountsPage() {
   const save = useMutation({
     mutationFn: async () => {
       if (!config.data) throw new Error("Category rules are not loaded");
+      const worthSaving = (draft: Draft, rule: Rule) =>
+        Boolean(rule.id) ||
+        draft.inventory_treatment !== "PER_RECEIPT" ||
+        draft.expense_account_id != null ||
+        draft.inventory_account_id != null ||
+        draft.asset_account_id != null ||
+        !draft.is_active;
       const rules: Record<string, unknown>[] = [];
       for (const group of config.data.groups) {
         const groupDraft = drafts[`${group.code}:`] ?? emptyDraft(group.rule);
-        rules.push({
-          group_code: group.code,
-          subgroup_code: "",
-          inventory_treatment: groupDraft.inventory_treatment,
-          expense_account_id: groupDraft.expense_account_id,
-          inventory_account_id: groupDraft.inventory_account_id,
-          asset_account_id: groupDraft.asset_account_id,
-          is_active: groupDraft.is_active,
-        });
+        if (worthSaving(groupDraft, group.rule)) {
+          rules.push({
+            group_code: group.code,
+            subgroup_code: "",
+            inventory_treatment: groupDraft.inventory_treatment,
+            expense_account_id: groupDraft.expense_account_id,
+            inventory_account_id: groupDraft.inventory_account_id,
+            asset_account_id: groupDraft.asset_account_id,
+            is_active: groupDraft.is_active,
+          });
+        }
         for (const subgroup of group.subgroups) {
           const draft = drafts[`${group.code}:${subgroup.code}`] ?? emptyDraft(subgroup.rule);
+          if (!worthSaving(draft, subgroup.rule)) continue;
           rules.push({
             group_code: group.code,
             subgroup_code: subgroup.code,
