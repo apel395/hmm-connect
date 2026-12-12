@@ -202,12 +202,25 @@ class DirectCoaService:
         # then fall back to the location and global role mappings.
         account_id = getattr(product, "inventory_account_id", None)
         account = self.account(account_id, f"Item {product.code} inventory") if account_id else None
+        expense_id = getattr(product, "purchase_account_id", None)
         if account is None:
             rule = self.category_rule(product)
-            if rule is not None and rule.inventory_account_id:
+            # The category rule supplies the asset unless the item deliberately
+            # uses a different expense classification. In that exception the
+            # item's own expense account remains the signal, so COFFEEMATE
+            # expensed as Makanan still maps to Inv Makanan.
+            if (
+                rule is not None
+                and rule.inventory_account_id
+                and (
+                    not expense_id
+                    or not rule.expense_account_id
+                    or expense_id == rule.expense_account_id
+                )
+            ):
                 account = self.account(rule.inventory_account_id, f"Category inventory for {product.code}")
         if account is None:
-            account = self.inventory_for_expense(getattr(product, "purchase_account_id", None))
+            account = self.inventory_for_expense(expense_id)
         if account is None:
             account = self.location_account(
                 location_id,

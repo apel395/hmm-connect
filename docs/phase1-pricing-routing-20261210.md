@@ -64,8 +64,12 @@ categories and accounts already used in production (Food, Beverage, Material,
 Asset). A subgroup rule overrides its group rule. Explicit Item Master values
 always win. Resolution order for a Warehouse line is: item
 `inventory_account_id` → category inventory account → expense-account pair →
-location mapping → global `INVENTORY_<ROLE>_ACCOUNT` → error. Direct-use lines
-resolve the item expense account, then the category expense account.
+location mapping → global `INVENTORY_<ROLE>_ACCOUNT` → error. If an item
+deliberately uses a different expense account from its category, that item's
+own expense account is the signal instead of the category asset, so an item
+classified as Beverage but expensed as Makanan still posts to Inv Makanan.
+Direct-use lines resolve the item expense account, then the category expense
+account.
 
 New items inherit the category treatment and missing accounts on save; existing
 items are not rewritten. Finance and Admin manage the rules in **Finance Setup →

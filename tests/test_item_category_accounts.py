@@ -93,6 +93,13 @@ class CategoryAccountRuleTests(unittest.TestCase):
         account = DirectCoaService(self.db).inventory_account(item, 6)
         self.assertEqual(account.id, self.beverage_inventory.id)
 
+    def test_item_expense_classification_beats_a_conflicting_category(self):
+        # COFFEEMATE is grouped as Beverage but expensed as Makanan. The item's
+        # own expense classification remains the signal for its inventory asset.
+        item = self.item(purchase_account_id=self.beverage_expense.id)
+        account = DirectCoaService(self.db).inventory_account(item, 6)
+        self.assertEqual(account.id, self.beverage_inventory.id)
+
     def test_category_supplies_the_expense_account(self):
         account = DirectCoaService(self.db).expense_account(self.item())
         self.assertEqual(account.id, self.food_expense.id)
