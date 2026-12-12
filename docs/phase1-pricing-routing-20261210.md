@@ -130,6 +130,19 @@ bypasses permission checks.
 - Production and demo databases migrated to `20261210_phase1_pricing_routing`;
   existing Market Lists remain unflagged.
 
+## Post-release verification (2026-12-12)
+
+- Category rules applied to `erp_db` and `erp_demo` (21 rules each).
+- All 971 draft receipts (12,619 lines) resolve a receiving debit account with
+  the production posting resolver: 3,948 warehouse lines and 8,671 direct-use
+  lines, with zero COA gaps. This includes fixed-asset lines that use the fixed
+  asset account rather than an expense account.
+- A production item grouped as Beverage but expensed as Makanan still posts to
+  Inv Makanan, and a category-only expense mapping resolves without an item
+  account.
+- Backend suite after the category work: 1,169 passed, 21 skipped; the same six
+  pre-existing approval fixtures fail unchanged.
+
 ## Rollback
 
 Head is `20261211_inventory_coa_fallback`, so `alembic downgrade -1` removes only
