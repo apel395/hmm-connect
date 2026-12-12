@@ -119,6 +119,7 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
     inventory_treatment: "REVIEW_REQUIRED",
     inventory_account_id: null as number | null,
     purchase_account_id: null as number | null,
+    asset_account_id: null as number | null,
   });
   const quickGroups = useQuery({
     queryKey: ["product-quick-classification", catalogType],
@@ -295,22 +296,44 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
   useEffect(() => {
     const policy = quickPolicy.data;
     if (!quickOpen || !policy) return;
-    if (policy.suggested_treatment === "DIRECT_USE" && policy.suggested_expense_account) {
-      setQuickForm((current) => current.inventory_treatment === "REVIEW_REQUIRED"
-        ? { ...current, inventory_treatment: "DIRECT_USE", purchase_account_id: policy.suggested_expense_account!.id }
-        : current);
-    }
+    setQuickForm((current) => {
+      const suggested = policy.suggested_treatment && policy.suggested_treatment !== "REVIEW_REQUIRED"
+        ? policy.suggested_treatment
+        : current.inventory_treatment;
+      const treatment = current.inventory_treatment === "REVIEW_REQUIRED" ? suggested : current.inventory_treatment;
+      return {
+        ...current,
+        inventory_treatment: treatment,
+        purchase_account_id:
+          current.purchase_account_id ??
+          (treatment === "FIXED_ASSET" ? null : policy.suggested_expense_account?.id ?? null),
+        inventory_account_id:
+          current.inventory_account_id ??
+          (["STOCK", "PER_RECEIPT"].includes(treatment)
+            ? policy.suggested_inventory_account?.id ?? null
+            : null),
+        asset_account_id:
+          current.asset_account_id ??
+          (treatment === "FIXED_ASSET" ? policy.suggested_asset_account?.id ?? null : null),
+      };
+    });
   }, [quickOpen, quickPolicy.data]);
 
   const quickInventoryAccounts = (quickAccounts.data ?? []).filter((account) =>
     account.account_type === "ASSET" && account.normal_balance === "DEBIT" &&
     (account.account_code.startsWith("100-300-") || account.account_code === "100-900-100"));
   const quickExpenseAccounts = (quickAccounts.data ?? []).filter((account) =>
-    account.account_type === "EXPENSE" && account.normal_balance === "DEBIT");
+    (account.account_type === "EXPENSE" && account.normal_balance === "DEBIT") ||
+    (account.account_type === "ASSET" && account.normal_balance === "DEBIT" &&
+      account.account_code.startsWith("100-900-")));
+  const quickAssetAccounts = (quickAccounts.data ?? []).filter((account) =>
+    account.account_type === "ASSET" && account.normal_balance === "DEBIT" &&
+    account.account_code.startsWith("100-600-"));
   const startQuickCreate = () => {
     setQuickForm({
       name: query.trim(), group_code: "", subgroup_code: "", uom: "Pcs",
       inventory_treatment: "REVIEW_REQUIRED", inventory_account_id: null, purchase_account_id: null,
+      asset_account_id: null,
     });
     setQuickError("");
     setOpen(false);
@@ -331,6 +354,9 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
     if (quickForm.inventory_treatment === "PER_RECEIPT" && (!quickForm.inventory_account_id || !quickForm.purchase_account_id)) {
       setQuickError("Per-receipt items need both Inventory Asset and Expense mappings."); return;
     }
+    if (quickForm.inventory_treatment === "FIXED_ASSET" && !quickForm.asset_account_id) {
+      setQuickError("Fixed asset items need a Fixed Asset COA."); return;
+    }
     setQuickSaving(true); setQuickError("");
     try {
       const response = await productApi.quickCreate({
@@ -343,6 +369,7 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
         inventory_treatment: quickForm.inventory_treatment as any,
         inventory_account_id: quickForm.inventory_account_id,
         purchase_account_id: quickForm.purchase_account_id,
+        asset_account_id: quickForm.asset_account_id,
       });
       const created = response.data;
       const option: ProductComboboxOption = {
@@ -392,7 +419,7 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
             </select>
           </label>
           <label className="block text-xs font-medium text-slate-700">Subgroup
-            <select className="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 text-sm" value={quickForm.subgroup_code} onChange={(event) => setQuickForm((current) => ({ ...current, subgroup_code: event.target.value }))} disabled={!quickGroup}>
+            <select className="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 text-sm" value={quickForm.subgroup_code} onChange={(event) => setQuickForm((current) => ({ ...current, subgroup_code: event.target.value, inventory_treatment: "REVIEW_REQUIRED", inventory_account_id: null, purchase_account_id: null, asset_account_id: null }))} disabled={!quickGroup}>
               <option value="">Choose subgroup</option>
               {(quickGroup?.subgroups ?? []).map((sub) => <option key={sub.code} value={sub.code}>{sub.name}</option>)}
             </select>
@@ -408,6 +435,7 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
               <option value="DIRECT_USE">Direct Use</option>
               <option value="STOCK">Stock / Warehouse</option>
               <option value="PER_RECEIPT">Per receipt (choose each time)</option>
+              <option value="FIXED_ASSET">Fixed Asset</option>
             </select>
           </label>
         </div>
@@ -421,6 +449,12 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
           <select className="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 text-sm" value={quickForm.purchase_account_id ?? ""} onChange={(event) => setQuickForm((current) => ({ ...current, purchase_account_id: Number(event.target.value) || null }))}>
             <option value="">Choose expense account</option>
             {quickExpenseAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_code} — {account.account_name}</option>)}
+          </select>
+        </label>}
+        {quickForm.inventory_treatment === "FIXED_ASSET" && <label className="block text-xs font-medium text-slate-700">Fixed Asset COA
+          <select className="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 text-sm" value={quickForm.asset_account_id ?? ""} onChange={(event) => setQuickForm((current) => ({ ...current, asset_account_id: Number(event.target.value) || null }))}>
+            <option value="">Choose fixed asset account</option>
+            {quickAssetAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_code} — {account.account_name}</option>)}
           </select>
         </label>}
         {quickPolicy.data?.note && <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] leading-4 text-blue-900">{quickPolicy.data.note}</div>}

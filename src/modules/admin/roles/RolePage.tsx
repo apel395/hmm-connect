@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {KeyRound, Pencil, Plus, Search, Trash2, Printer} from "lucide-react";
 import { toast } from "sonner";
@@ -17,7 +17,7 @@ import Loading from "@/components/ui/Loading";
 import { Table, TBody, TD, TH, THead, TR, TableCellStack } from "@/components/ui/Table";
 import DataWorkspace, { WorkspaceFilters } from "@/components/workspace/DataWorkspace";
 import { apiErrorMessage } from "@/utils/apiError";
-import { roleApi, type ManagedRole } from "./roleApi";
+import { roleApi, type ManagedPermission, type ManagedRole } from "./roleApi";
 
 const PAGE_SIZE = 20;
 const CORE_ROLES = new Set(["SYSTEM_ADMINISTRATOR", "GENERAL_MANAGER", "PURCHASING", "WAREHOUSE", "FINANCE", "DEPARTMENT", "AUDITOR", "VIEWER"]);
@@ -34,6 +34,7 @@ export default function RolePage() {
   const roles = useQuery({ queryKey: ["managed-roles"], queryFn: roleApi.list });
   const permissions = useQuery({ queryKey: ["managed-permissions"], queryFn: roleApi.permissions });
   const [search, setSearch] = useState("");
+  const [view, setView] = useState<"roles" | "matrix">("roles");
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<ManagedRole | null | "new">(null);
   const [name, setName] = useState("");
@@ -72,6 +73,25 @@ export default function RolePage() {
   const visibleRoles = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   useEffect(() => { setPage(1); }, [search]);
   useEffect(() => { if (page > pages) setPage(pages); }, [page, pages]);
+
+  const matrix = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const roleList = [...(roles.data ?? [])].sort((left, right) => left.name.localeCompare(right.name));
+    const visible = (permissions.data ?? []).filter((permission) =>
+      !term || `${permission.code} ${permission.description ?? ""}`.toLowerCase().includes(term),
+    );
+    const modules = new Map<string, ManagedPermission[]>();
+    for (const permission of visible) {
+      const module = permission.code.split(".")[0];
+      modules.set(module, [...(modules.get(module) ?? []), permission]);
+    }
+    return {
+      roles: roleList,
+      modules: [...modules.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([module, rows]) => [module, rows.sort((a, b) => a.code.localeCompare(b.code))] as const),
+    };
+  }, [roles.data, permissions.data, search]);
 
   function openRole(role?: ManagedRole) {
     if (role) {
@@ -115,7 +135,11 @@ export default function RolePage() {
         </div>
       </WorkspaceFilters>
       {roles.isError && <div role="alert" className="mb-3 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">Roles could not be loaded. {apiErrorMessage(roles.error, "Retry the failed request.")}</div>}
-      <Card>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant={view === "roles" ? "primary" : "outline"} onClick={() => setView("roles")}>Roles</Button>
+        <Button size="sm" variant={view === "matrix" ? "primary" : "outline"} onClick={() => setView("matrix")}>Permission matrix</Button>
+      </div>
+      {view === "roles" ? <Card>
         {roles.isLoading ? <div className="py-12"><Loading message="Loading roles..."/></div>
           : roles.isError ? null
           : filtered.length === 0 ? <Empty icon={<KeyRound className="h-8 w-8"/>} title="No roles found." description="Adjust the search or create a new role."/>
@@ -132,6 +156,60 @@ export default function RolePage() {
             <Pagination page={page} pages={pages} total={filtered.length} pageSize={PAGE_SIZE} noun="roles" onChange={setPage}/>
           </>}
       </Card>
+        : (
+        <Card className="overflow-hidden">
+          {permissions.isLoading || roles.isLoading ? <div className="py-12"><Loading message="Loading permission matrix..."/></div>
+            : permissions.isError || roles.isError ? <div role="alert" className="m-3 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">The permission matrix could not be loaded. {apiErrorMessage(permissions.error ?? roles.error, "Retry the failed request.")}</div>
+            : matrix.modules.length === 0 ? <Empty icon={<KeyRound className="h-8 w-8"/>} title="No permissions match." description="Adjust the search to see the matrix."/>
+            : <>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[900px] text-sm">
+                  <THead>
+                    <TR className="whitespace-nowrap">
+                      <TH className="sticky left-0 z-10 bg-white">Permission</TH>
+                      {matrix.roles.map((role) => (
+                        <TH key={role.id} numeric title={role.name}>
+                          <span className="block max-w-[72px] truncate text-[11px]">{role.name}</span>
+                        </TH>
+                      ))}
+                    </TR>
+                  </THead>
+                  <TBody>
+                    {matrix.modules.map(([module, rows]) => (
+                      <Fragment key={module}>
+                        <TR>
+                          <TD colSpan={matrix.roles.length + 1} className="bg-slate-100 text-[11px] font-semibold uppercase tracking-wide text-slate-600">{module}</TD>
+                        </TR>
+                        {rows.map((permission) => {
+                          const holders = matrix.roles.filter((role) => role.permissions.some((item) => item.code === permission.code));
+                          return (
+                            <TR key={permission.code} className="border-t">
+                              <TD className="sticky left-0 z-10 min-w-[260px] bg-white">
+                                <div className="font-mono text-xs text-slate-800">{permission.code}</div>
+                                {permission.description && <div className="text-[11px] text-slate-500">{permission.description}</div>}
+                                {holders.length === 0 && <Badge variant="warning">No role</Badge>}
+                              </TD>
+                              {matrix.roles.map((role) => (
+                                <TD key={role.id} numeric>
+                                  {role.permissions.some((item) => item.code === permission.code)
+                                    ? <span className="font-semibold text-emerald-700" title={`${role.name} has ${permission.code}`}>✓</span>
+                                    : <span className="text-slate-300" aria-label={`${role.name} does not have ${permission.code}`}>·</span>}
+                                </TD>
+                              ))}
+                            </TR>
+                          );
+                        })}
+                      </Fragment>
+                    ))}
+                  </TBody>
+                </table>
+              </div>
+              <p className="border-t p-3 text-xs text-slate-500">
+                System administrators bypass permission checks. An amber “No role” badge means the permission is defined but not granted to any role.
+              </p>
+            </>}
+        </Card>
+        )}
       <Dialog open={editing!==null} onOpenChange={(open)=>!open&&setEditing(null)}>
         <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
           <DialogHeader><DialogTitle>{editing==="new"?"Create Role":"Edit Role"}</DialogTitle></DialogHeader>
