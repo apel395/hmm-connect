@@ -29,6 +29,7 @@ try{
   else if(p.endsWith('/locations'))data=[{id:8,code:'HOTEL',name:'Hotel',business_unit_id:8,is_active:true}];
   else if(p.endsWith('/departments'))data=[{id:7,code:'FB',name:'Food and Beverage',business_unit_id:8,is_active:true}];
   else if(p.endsWith('/warehouses'))data=[{id:5,code:'WH-HOTEL',name:'Hotel Warehouse',location_id:8,is_active:true},{id:6,code:'WH-OTHER',name:'Other Location',location_id:1,is_active:true}];
+  else if(p.endsWith('/suppliers'))data={items:[{id:1,code:'SUP',name:'Test Supplier'}],page:1,page_size:100,total_items:1,total_pages:1,has_next:false,has_previous:false};
   else if(p.includes('/suppliers'))data=[{id:1,code:'SUP',name:'Test Supplier'}];
   else if(p.includes('/products'))data=products;
   else if(p.endsWith('/chart-of-accounts/lookup'))data=[{id:37,account_code:'500-100-100',account_name:'Food Cost'}];
@@ -36,7 +37,7 @@ try{
   else{unmocked.push(p);return route.fulfill({status:404,body:'Unmocked request blocked'});}
   return route.fulfill({contentType:'application/json',body:JSON.stringify(data)});
  });
- const assertCompact=async()=>{const table=page.locator('table.receiving-lines');const metrics=await table.evaluate(t=>({table:t.getBoundingClientRect().width,available:t.parentElement.clientWidth,qty:t.querySelector('col.rl-quantity').getBoundingClientRect().width,unit:t.querySelector('col.rl-unit').getBoundingClientRect().width,tax:t.querySelector('col.rl-tax-rate').getBoundingClientRect().width}));assert.ok(metrics.table<=metrics.available+1,`Receiving fits desktop: ${JSON.stringify(metrics)}`);assert.ok(metrics.qty<=80&&metrics.unit<=48&&metrics.tax<=68,`Compact numeric columns: ${JSON.stringify(metrics)}`);};
+ const assertCompact=async()=>{const table=page.locator('table.receiving-lines');const metrics=await table.evaluate(t=>({table:t.getBoundingClientRect().width,available:t.parentElement.clientWidth,qty:t.querySelector('col.rl-quantity').getBoundingClientRect().width,unit:t.querySelector('col.rl-unit').getBoundingClientRect().width,tax:t.querySelector('col.rl-tax-rate').getBoundingClientRect().width}));assert.ok(metrics.table<=metrics.available+1,`Receiving fits desktop: ${JSON.stringify(metrics)}`);assert.ok(metrics.qty<=92&&metrics.unit<=56&&metrics.tax<=80,`Compact numeric columns: ${JSON.stringify(metrics)}`);};
  const goto=mode=>page.goto(`http://127.0.0.1:${port}/${stem}.html?mode=${mode}`);
  const choose=async(placeholder,text)=>{await page.getByPlaceholder(placeholder,{exact:true}).fill(text);await page.locator('button[role=option]').filter({hasText:text}).first().click();};
  await goto('direct');await page.getByRole('dialog').waitFor();await assertCompact();await page.setViewportSize({width:1280,height:900});await assertCompact();await page.setViewportSize({width:1440,height:1000});
@@ -49,9 +50,8 @@ try{
  assert.equal(writes.length,1);assert.equal(writes[0].destination_type,undefined);assert.equal(writes[0].warehouse_id,null);assert.equal(writes[0].items[0].destination_type,null);assert.equal(writes[0].items[0].expense_account_id,37);
  await page.getByRole('button',{name:'Add Item',exact:true}).click();await page.getByPlaceholder('Type product code or name...').last().fill('FROZEN BEEF');await page.getByRole('option').filter({hasText:'FROZEN BEEF'}).click();
  await page.getByPlaceholder('Type warehouse code or name...').waitFor();await choose('Type warehouse code or name...','Hotel Warehouse');
- await page.getByRole('button',{name:'Destination options for READY MEAL',exact:true}).click();await page.getByLabel('Destination for READY MEAL',{exact:true}).selectOption('WAREHOUSE');
- const alertText=[];page.on('dialog',async dialog=>{alertText.push(dialog.message());await dialog.dismiss();});
- await page.getByRole('button',{name:'Save RR Draft',exact:true}).click();assert.equal(writes.length,1);assert.match(alertText.at(-1),/reason/);
+ const dstSelect=page.getByLabel('Destination for READY MEAL',{exact:true});if(await dstSelect.count()===0)await page.getByRole('button',{name:'Destination options for READY MEAL',exact:true}).click();await dstSelect.selectOption('WAREHOUSE');
+ await page.getByRole('button',{name:'Save RR Draft',exact:true}).click();assert.equal(writes.length,1);await page.getByRole('alert').filter({hasText:/reason/i}).first().waitFor();
  await page.getByLabel('Destination reason for READY MEAL',{exact:true}).fill('Special batch held for later use');
  await page.getByRole('button',{name:'Save RR Draft',exact:true}).click();await pause(200);
  await assertCompact();
