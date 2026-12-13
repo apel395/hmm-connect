@@ -191,3 +191,4 @@ def test_role_guards_validation_and_custom_lifecycle(master_db):
         require_admin(non_admin)
     assert forbidden.value.status_code == 403
     assert set(CORE_ROLE_NAMES) >= {"SYSTEM_ADMINISTRATOR", "PURCHASING", "WAREHOUSE"}
+    assert CORE_ROLE_NAMES.isdisjoint({"GENERAL MANAGER", "HO PURCHASING", "PM/CAMP BOSS"})

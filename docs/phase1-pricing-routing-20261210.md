@@ -123,6 +123,13 @@ permission checks. The in-receiving quick-create dialog now applies the item
 category treatment and accounts, so the operator only confirms the item name,
 category and unit.
 
+`20261214_merge_duplicate_core_roles` unions the legacy space-named approval
+roles (`GENERAL MANAGER`, `HO PURCHASING`, `PM/CAMP BOSS`) into the canonical
+underscore roles and deletes the duplicate rows. Users, permission grants and any
+workflow-step reference move to the canonical role first, so nobody loses access.
+Approval matching already normalized the two spellings; the merge only makes the
+Roles screen and the permission matrix unambiguous.
+
 ## Verification performed before release
 
 - Migration upgraded and downgraded on a copy of the production schema.
@@ -148,11 +155,18 @@ category and unit.
 - Quick-create permission granted to PURCHASING, WAREHOUSE and STORE on both
   databases; the Roles screen has a read-only permission matrix that flags any
   permission granted to no role.
+- Duplicate legacy approval roles merged into the canonical underscore roles on
+  both databases; the migrated users keep every permission they had before.
 
 ## Rollback
 
-Head is `20261211_inventory_coa_fallback`, so `alembic downgrade -1` removes only
-the three global inventory keys. `alembic downgrade 20261202_receiving_photo_import`
-additionally removes the two columns, both indexes and the permission (the
-permission only when it has not been assigned to a role). Application code can be
-redeployed without these features; old documents keep their recorded destinations.
+Head is `20261214_merge_duplicate_core_roles`. That migration is additive for
+users and permissions and only removes the empty duplicate role rows; its
+downgrade is intentionally a no-op because role membership is live administrator
+configuration. `alembic downgrade 20261213_quick_create_roles` removes the
+quick-create grants, `20261212_item_category_accounts` removes the category
+rules, and `20261211_inventory_coa_fallback` removes only the three global
+inventory keys. `alembic downgrade 20261202_receiving_photo_import` additionally
+removes the two columns, both indexes and the permission (the permission only
+when it has not been assigned to a role). Application code can be redeployed
+without these features; old documents keep their recorded destinations.
