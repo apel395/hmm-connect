@@ -130,7 +130,12 @@ class GoodsReceiptService:
         direct_capable = treatment in {"STOCK", "DIRECT_USE", "NON_STOCK", "PER_RECEIPT", "REVIEW_REQUIRED"}
         if expense_account_id:
             if destination != "DIRECT_USE" or not direct_capable:
-                raise HTTPException(422, "Expense destination is only available for Direct Use receiving")
+                item = f"{product.code} ({product.name})"
+                if treatment == "FIXED_ASSET":
+                    raise HTTPException(422, f"Item {item} is a Fixed Asset and uses its asset account. Remove the expense account from this line.")
+                if destination == "WAREHOUSE":
+                    raise HTTPException(422, f"Item {item} uses Warehouse receiving. Remove the expense account from this line.")
+                raise HTTPException(422, f"Item {item} does not support an expense account for its current receiving treatment.")
             account = resolver.account(expense_account_id, "Direct Use expense destination")
             allow_operating_equipment = (
                 treatment in {"DIRECT_USE", "PER_RECEIPT", "REVIEW_REQUIRED"}
