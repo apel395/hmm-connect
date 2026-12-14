@@ -110,6 +110,10 @@ const options = (rows: { id: number; name: string; code?: string }[]) =>
 const money = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 });
 const unitCostFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 });
 
+function allowsExpenseAccount(line: LineRouting): boolean {
+  return destinationFor(line) === "DIRECT_USE" && line.inventory_treatment !== "FIXED_ASSET";
+}
+
 function PhotoPreview({ file, jobId, page, compact }: { file?: File; jobId?: string; page?: number; compact?: boolean }) {
   const [url, setUrl] = useState("");
   const storedPhoto = useQuery({
@@ -198,13 +202,17 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
   ));
   const itemMatches = usePhotoItemMatches(job.id, catalog);
   const matchFor = (line: ReviewLine) => line.sourceLine === undefined ? undefined : itemMatches.data?.[line.sourceLine];
-  const lines = sourceLines.map(line => {
+  const matchedLines = sourceLines.map(line => {
     const product = line.matchOverride ? undefined : matchFor(line)?.product;
     return product ? { ...line, product, inventory_treatment: product.inventory_treatment,
       expenseAccount: line.expenseAccount === undefined ? product.purchase_account_id : line.expenseAccount } : line;
   });
+  const accountPreviews = useReceivingAccountPreview(matchedLines.map(line => line.product?.id), location, true);
+  const lines = matchedLines.map(line => {
+    const treatment = accountPreviews.byProduct.get(Number(line.product?.id))?.inventory_treatment;
+    return treatment ? { ...line, inventory_treatment: treatment } : line;
+  });
   const taxReviewCount = lines.filter(line => line.taxNeedsReview && !line.taxRate).length;
-  const accountPreviews = useReceivingAccountPreview(lines.map(line => line.product?.id), location, true);
   function changeCatalog(value: PurchaseCatalog | "") {
     if (value === catalog) return;
     setCatalog(value);
@@ -232,7 +240,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
   });
   const { data: warehouses = [] } = useWarehouses();
   const needsWarehouse = lines.some(line => destinationFor(line) === "WAREHOUSE");
-  const needsExpenses = lines.some(line => destinationFor(line) === "DIRECT_USE" && line.inventory_treatment !== "FIXED_ASSET");
+  const needsExpenses = lines.some(allowsExpenseAccount);
   const expenses = useQuery({
     queryKey: ["receiving-expense-accounts"],
     queryFn: () => getAllAccountLookup({ account_type: "EXPENSE", is_active: true, is_posting: true }),
@@ -348,7 +356,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
           is_taxable: Number(line.taxRate) > 0, tax_rate: line.taxRate || "0",
           destination_type: line.destination_type ?? null,
           destination_override_reason: line.destination_override_reason ?? null,
-          expense_account_id: destinationFor(line) === "DIRECT_USE" ? line.expenseAccount : null,
+          expense_account_id: allowsExpenseAccount(line) ? line.expenseAccount ?? null : null,
         })),
       }],
     });
@@ -586,7 +594,7 @@ function ReceivingPhotoReview({ job, files, onSaved, onSaving, onProgressSaved, 
                           {line.unit && line.unit.toLowerCase() !== line.product.uom?.toLowerCase() ? " · Verify quantity and unit cost conversion" : ""}
                         </span>
                         <ReceivingDestinationField name={line.product.name ?? `row ${index + 1}`} line={line} preview={accountPreviews.byProduct.get(Number(line.product.id))} onChange={value => patch(line.id, value)} />
-                        {destinationFor(line) === "DIRECT_USE" && line.inventory_treatment !== "FIXED_ASSET" && (
+                        {allowsExpenseAccount(line) && (
                           <select aria-label={`Expense account for row ${index + 1}`} className={PURCHASING_FIELD}
                             value={line.expenseAccount ?? ""} onChange={event => patch(line.id, { expenseAccount: Number(event.target.value) || null })}>
                             <option value="">Item expense mapping</option>
