@@ -13,6 +13,7 @@ import pytest
 from fastapi import HTTPException, UploadFile
 
 from app.api.v1 import receiving_photo_imports as api
+from app.models.chart_of_account import ChartOfAccount
 from app.models.document_attachment import DocumentAttachment
 from app.models.fiscal_period import FiscalPeriod
 from app.models.goods_receipt import GoodsReceipt
@@ -658,3 +659,36 @@ def test_worker_identifies_incomplete_provider_output(monkeypatch):
     message, detail = worker._failure_message(result.value)
     assert "Page 1 reached the model's output limit" in message
     assert "status=incomplete reason=max_output_tokens" in detail
+
+
+@pytest.mark.parametrize(
+    ("treatment", "destination", "message"),
+    [
+        ("STOCK", "WAREHOUSE", "uses Warehouse receiving"),
+        ("FIXED_ASSET", "DIRECT_USE", "is a Fixed Asset"),
+    ],
+)
+def test_photo_draft_names_item_with_incompatible_expense_account(photo_import, treatment, destination, message):
+    db, user, job_id, payload = photo_import
+    product = db.get(Product, payload["deliveries"][0]["items"][0]["product_id"])
+    if treatment == "FIXED_ASSET":
+        asset = ChartOfAccount(account_number="100-600-999", account_name="Test equipment",
+                               account_type="ASSET", normal_balance="DEBIT", is_posting=True, is_active=True)
+        db.add(asset)
+        db.flush()
+        product.asset_account_id = asset.id
+    product.inventory_treatment = treatment
+    db.commit()
+    payload["deliveries"][0]["items"][0].update(
+        destination_type=destination,
+        expense_account_id=product.purchase_account_id,
+    )
+
+    with pytest.raises(HTTPException) as error:
+        api.save_receiving_photo_drafts(job_id, SaveReceivingPhotoImport.model_validate(payload), db, user)
+    assert error.value.status_code == 422
+    assert f"{product.code} ({product.name})" in error.value.detail
+    assert message in error.value.detail
+    db.rollback()
+    assert api.get_receiving_photo_import(job_id, db, user)["status"] == "READY"
+    assert db.query(GoodsReceipt).count() == 0
