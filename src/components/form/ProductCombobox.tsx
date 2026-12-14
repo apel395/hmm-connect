@@ -430,7 +430,23 @@ export default function ProductCombobox({ catalogType, value, products = [], dis
             <input className="mt-1 h-9 w-full rounded-md border border-slate-300 px-3 text-sm" value={quickForm.uom} onChange={(event) => setQuickForm((current) => ({ ...current, uom: event.target.value }))} />
           </label>
           <label className="block text-xs font-medium text-slate-700">Treatment
-            <select className="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 text-sm" value={quickForm.inventory_treatment} onChange={(event) => setQuickForm((current) => ({ ...current, inventory_treatment: event.target.value }))}>
+            <select className="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 text-sm" value={quickForm.inventory_treatment} onChange={(event) => setQuickForm((current) => {
+              const treatment = event.target.value;
+              const policy = quickPolicy.data;
+              return {
+                ...current,
+                inventory_treatment: treatment,
+                inventory_account_id: ["STOCK", "PER_RECEIPT"].includes(treatment)
+                  ? current.inventory_account_id ?? policy?.suggested_inventory_account?.id ?? null
+                  : current.inventory_account_id,
+                purchase_account_id: ["DIRECT_USE", "PER_RECEIPT"].includes(treatment)
+                  ? current.purchase_account_id ?? policy?.suggested_expense_account?.id ?? null
+                  : current.purchase_account_id,
+                asset_account_id: treatment === "FIXED_ASSET"
+                  ? current.asset_account_id ?? policy?.suggested_asset_account?.id ?? null
+                  : current.asset_account_id,
+              };
+            })}>
               <option value="REVIEW_REQUIRED">Review Required</option>
               <option value="DIRECT_USE">Direct Use</option>
               <option value="STOCK">Stock / Warehouse</option>
