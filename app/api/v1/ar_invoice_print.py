@@ -63,10 +63,12 @@ class InvoiceDocument(BaseModel):
     lines: list[ServiceLine] = Field(default_factory=list, max_length=200)
     tax_label: str = Field(default="Tax", max_length=150)
     tax_amount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=18, decimal_places=2)
+    withholding_label: str = Field(default="PPh 23", max_length=150)
+    withholding_amount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=18, decimal_places=2)
     amount_in_words: str = Field(default="", max_length=1000)
 
     def total(self):
-        return sum((line.amount for line in self.lines), Decimal("0")) + self.tax_amount
+        return sum((line.amount for line in self.lines), Decimal("0")) + self.tax_amount - self.withholding_amount
 
 
 def resolved_layout(configuration, customer):
@@ -119,7 +121,7 @@ def invoice_payload(db, row):
                 service_period_to=line.service_period_to,
                 amount=Decimal(line.line_amount)-share+Decimal(line.service_charge_amount or 0),
             ))
-        document=InvoiceDocument(description=source.notes or '', contract_number=(source.billing_details or {}).get("contract_number", ""), contract_date=(source.billing_details or {}).get("contract_date"), lines=lines,tax_label='PBJT' if any(line.tax_type=='PBJT' for line in source_lines) else 'Tax',tax_amount=source.tax_amount)
+        document=InvoiceDocument(description=source.notes or '', contract_number=(source.billing_details or {}).get("contract_number", ""), contract_date=(source.billing_details or {}).get("contract_date"), lines=lines,tax_label='PBJT' if any(line.tax_type=='PBJT' for line in source_lines) else 'Tax',tax_amount=source.tax_amount,withholding_amount=source.pph23_amount)
     else:
         document = InvoiceDocument(**(saved or {}))
     layout_config = {**config, **(source.billing_details or {})} if source else config
@@ -133,7 +135,8 @@ def invoice_payload(db, row):
     return dict(receipts=receipts,document=document.model_dump(mode="json"),
         source_sale_id=row.source_sale_id, account_id=row.account_id, location_id=row.location_id,
         print_ready=(document.total() == Decimal(str(row.amount)) and bool(document.lines)
-                     and (source is None or document.tax_amount == Decimal(source.tax_amount or 0))),
+                     and (source is None or (document.tax_amount == Decimal(source.tax_amount or 0)
+                         and document.withholding_amount == Decimal(source.pph23_amount or 0)))),
         id=row.id, invoice_number=row.invoice_number, invoice_date=row.invoice_date,
         due_date=row.due_date, amount=row.amount, received_amount=row.received_amount,
         outstanding_amount=row.outstanding_amount, customer_id=row.customer_id,
@@ -171,6 +174,8 @@ def update_document(invoice_id: int, data: InvoiceDocument, db: Session = Depend
         # POS tax liability while keeping the same grand total.
         if data.tax_amount != Decimal(source.tax_amount or 0):
             raise HTTPException(422, "Printed invoice tax must match the posted Catering tax amount")
+        if data.withholding_amount != Decimal(source.pph23_amount or 0):
+            raise HTTPException(422, "Printed withholding must match the posted PPh 23 amount")
         source_line_ids = {line.id for line in source.lines}
         if any(line.source_line_id is not None and line.source_line_id not in source_line_ids
                for line in data.lines):

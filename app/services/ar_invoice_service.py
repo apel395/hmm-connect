@@ -65,7 +65,7 @@ def create_receivable(db,transaction,account):
     if db.query(AccountReceivable).filter(or_(AccountReceivable.source_sale_id==transaction.id,AccountReceivable.invoice_number==transaction.transaction_number)).first():
         raise HTTPException(409,'This invoice already has an AR entry')
     ar=AccountReceivable(source_sale_id=transaction.id,account_id=account.id,customer_id=transaction.customer_id,
-        invoice_number=transaction.transaction_number,invoice_date=transaction.sale_date,due_date=transaction.invoice_due_date,
+        invoice_number=transaction.transaction_number,invoice_date=transaction.invoice_date or transaction.sale_date,due_date=transaction.invoice_due_date,
         amount=transaction.total_amount,received_amount=ZERO,outstanding_amount=transaction.total_amount,status='UNPAID',
         location_id=transaction.location_id,business_unit_id=transaction.business_unit_id,department_id=transaction.department_id)
     db.add(ar);db.flush();return ar
