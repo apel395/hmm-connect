@@ -20,7 +20,7 @@ from app.schemas.sales_transaction import (
     SalesTransactionVoid,
 )
 from app.services.ar_invoice_service import invoice_party, create_receivable
-from app.services.pos_tax import pbjt_account, tax_profile
+from app.services.pos_tax import pbjt_account, pph23_account, pph23_profile, tax_profile
 from app.services.pos_revenue import validate_revenue
 from app.services.activity_service import ActivityService
 from app.services.direct_coa_service import DirectCoaService
@@ -165,6 +165,9 @@ class SalesTransactionService:
             if not catering_invoice and any(getattr(line, f) is not None for f in ("description", "registration_number", "service_period_from", "service_period_to", "uom")):
                 raise HTTPException(422, "Custom service details are supported for Catering invoices only")
             tax_type, tax_rate = tax_profile(product)
+            withholding_rate = pph23_profile(product)
+            if transaction.transaction_type != "INVOICE" and withholding_rate > 0:
+                raise HTTPException(422, "PPh 23 withholding applies to customer invoices only")
             tax_account = pbjt_account(db) if tax_type == "PBJT" else None
             quantity = Decimal(line.quantity)
             unit_price = (
@@ -183,6 +186,7 @@ class SalesTransactionService:
             seen.setdefault(line.product_id, set()).add(comparison)
             gross = (quantity * unit_price).quantize(MONEY, rounding=ROUND_HALF_UP)
             tax_amount = (gross * tax_rate / Decimal("100")).quantize(MONEY, rounding=ROUND_HALF_UP) if tax_rate > 0 else ZERO
+            withholding_amount = (gross * withholding_rate / Decimal("100")).quantize(MONEY, rounding=ROUND_HALF_UP) if withholding_rate > 0 else ZERO
             materialized.append(
                 SalesTransactionLine(
                     product_id=product.id,
@@ -195,6 +199,8 @@ class SalesTransactionService:
                     tax_account_id=tax_account.id if tax_account else None,
                     tax_rate=tax_rate,
                     tax_amount=tax_amount,
+                    pph23_rate=withholding_rate,
+                    pph23_amount=withholding_amount,
                     line_amount=gross,
                     unit_cost=ZERO,
                     uom=line.uom if catering_invoice and line.uom else product.uom,
@@ -207,12 +213,14 @@ class SalesTransactionService:
         return materialized
 
     @staticmethod
-    def _totals(lines: list[SalesTransactionLine], discount: Decimal) -> dict:
+    def _totals(lines: list[SalesTransactionLine], discount: Decimal, is_invoice: bool = False) -> dict:
         subtotal = sum((Decimal(line.line_amount or 0) for line in lines), ZERO)
         discount = min(discount, subtotal)
         # PBJT follows the amount charged: item value after allocated discount,
         # plus service charge. The saved rate/account are never read from the
         # current Item Master when an existing draft is posted.
+        # PPh 23 is customer withholding on the same discounted service value;
+        # it reduces the receivable, never the revenue or the tax charged.
         allocated = ZERO
         for index, line in enumerate(lines):
             share = ((discount * Decimal(line.line_amount or 0) / subtotal).quantize(MONEY, rounding=ROUND_HALF_UP)
@@ -221,23 +229,39 @@ class SalesTransactionService:
             if index == len(lines) - 1:
                 share = discount - allocated
             allocated += share
+            withheld_base = max(ZERO, Decimal(line.line_amount or 0) - share)
             if line.tax_type == "PBJT":
-                base = max(ZERO, Decimal(line.line_amount or 0) - share + Decimal(line.service_charge_amount or 0))
+                base = withheld_base + Decimal(line.service_charge_amount or 0)
                 line.tax_amount = (base * Decimal(line.tax_rate or 0) / 100).quantize(MONEY, rounding=ROUND_HALF_UP)
+            if is_invoice:
+                line.pph23_amount = (withheld_base * Decimal(line.pph23_rate or 0) / 100).quantize(MONEY, rounding=ROUND_HALF_UP)
+            else:
+                line.pph23_amount = ZERO
         tax_amount = sum((Decimal(line.tax_amount or 0) for line in lines), ZERO)
+        pph23_amount = sum((Decimal(line.pph23_amount or 0) for line in lines), ZERO)
         service_charge = sum((Decimal(getattr(line, "service_charge_amount", 0) or 0) for line in lines), ZERO)
-        total = (subtotal - discount + tax_amount + service_charge).quantize(MONEY)
+        total = (subtotal - discount + tax_amount + service_charge - pph23_amount).quantize(MONEY)
         return {
             "subtotal": subtotal,
             "discount": discount,
             "service_charge_amount": service_charge,
             "tax_amount": tax_amount,
+            "pph23_amount": pph23_amount,
             "total": total,
         }
 
     @classmethod
-    def create(cls, db: Session, *, data: SalesTransactionCreate, user: User) -> SalesTransaction:
+    def create(cls, db: Session, *, data: SalesTransactionCreate, user: User,
+               document_number: str | None = None) -> SalesTransaction:
         cls._require(user, "pos.sell")
+        if document_number is not None:
+            document_number = document_number.strip()
+            if not document_number or len(document_number) > 50:
+                raise HTTPException(422, "Document number must be 1-50 characters")
+            if db.query(SalesTransaction).filter_by(transaction_number=document_number).first():
+                raise HTTPException(409, "Document number already exists")
+        if data.invoice_date and data.transaction_type != "INVOICE":
+            raise HTTPException(422, "Invoice date applies to customer invoices only")
         if data.cashier_session_id:
             from app.services.pos_operations import shift_access
             shift_access(db, data.cashier_session_id, user, lock=True, owner=True)
@@ -283,11 +307,12 @@ class SalesTransactionService:
             revenue_account_id=revenue.id if revenue else None,
             invoice_due_date=data.invoice_due_date,
             receivable_account_id=data.receivable_account_id,
-            transaction_number=next_document_number(db, "INV" if data.transaction_type == "INVOICE" else "POS", digits=5, day=True),
+            transaction_number=document_number or next_document_number(db, "INV" if data.transaction_type == "INVOICE" else "POS", digits=5, day=True),
             status="DRAFT",
             transaction_type=data.transaction_type,
             table_number=data.table_number if data.transaction_type == "POS" else None,
             sale_date=data.sale_date or date.today(),
+            invoice_date=data.invoice_date if data.transaction_type == "INVOICE" else None,
             warehouse_id=warehouse.id if warehouse else None,
             customer_id=data.customer_id,
             business_unit_id=business_unit_id,
@@ -305,10 +330,11 @@ class SalesTransactionService:
             from app.services.pos_checkout import draft_discount
             discount = draft_discount(db,transaction,data,sum((Decimal(line.line_amount) for line in transaction.lines),ZERO))
             transaction.discount_amount = discount
-            totals = cls._totals(transaction.lines, discount)
+            totals = cls._totals(transaction.lines, discount, transaction.transaction_type == "INVOICE")
             transaction.subtotal = totals["subtotal"]
             transaction.service_charge_amount = totals["service_charge_amount"]
             transaction.tax_amount = totals["tax_amount"]
+            transaction.pph23_amount = totals["pph23_amount"]
             transaction.total_amount = totals["total"]
         db.add(transaction)
         db.flush()
@@ -371,6 +397,8 @@ class SalesTransactionService:
             transaction.revenue_account_id = validate_revenue(db, db.get(ChartOfAccount, data.revenue_account_id), transaction.business_unit_id).id
         if data.sale_date is not None:
             transaction.sale_date = data.sale_date
+        if data.invoice_date is not None and transaction.transaction_type == "INVOICE":
+            transaction.invoice_date = data.invoice_date
         if data.customer_id is not None:
             transaction.customer_id = data.customer_id
         if data.notes is not None:
@@ -389,10 +417,11 @@ class SalesTransactionService:
         from app.services.pos_checkout import draft_discount
         discount = draft_discount(db,transaction,data,sum((Decimal(line.line_amount) for line in transaction.lines),ZERO))
         transaction.discount_amount = discount
-        totals = cls._totals(transaction.lines, discount)
+        totals = cls._totals(transaction.lines, discount, transaction.transaction_type == "INVOICE")
         transaction.subtotal = totals["subtotal"]
         transaction.service_charge_amount = totals["service_charge_amount"]
         transaction.tax_amount = totals["tax_amount"]
+        transaction.pph23_amount = totals["pph23_amount"]
         transaction.total_amount = totals["total"]
         ActivityService.log(
             db=db,
@@ -485,10 +514,13 @@ class SalesTransactionService:
             if data.discount_preset_id is not None or data.checkout_version is not None:
                 raise HTTPException(422,"Outlet checkout settings apply only to Hotel F&B POS")
             discount = cls._discount(subtotal, data.discount_amount or ZERO)
-        totals = cls._totals(transaction.lines, discount)
+        totals = cls._totals(transaction.lines, discount, transaction.transaction_type == "INVOICE")
         tax_amount, service_charge, total = totals["tax_amount"], totals["service_charge_amount"], totals["total"]
+        pph23_amount = totals["pph23_amount"]
 
         is_invoice = transaction.transaction_type == "INVOICE"
+        if not is_invoice and pph23_amount > ZERO:
+            raise HTTPException(422, "PPh 23 withholding applies to customer invoices only")
         previous_customer = transaction.customer_id
         ar_account = invoice_party(db, transaction, data.customer_id, data.invoice_due_date, data.receivable_account_id) if is_invoice else None
         if is_invoice and (transaction.billing_details is None or transaction.customer_id != previous_customer):
@@ -527,6 +559,7 @@ class SalesTransactionService:
             else resolver.setting_account("POS_SALES_REVENUE_ACCOUNT", "POS Revenue"))
         validate_revenue(db, revenue_account, transaction.business_unit_id)
         transaction.revenue_account_id = revenue_account.id
+        withholding_account = pph23_account(db) if pph23_amount > ZERO else None
         tax_entries = {}
         for line in transaction.lines:
             amount = Decimal(line.tax_amount or 0)
@@ -562,6 +595,8 @@ class SalesTransactionService:
         line_number = 1
         lines: list[tuple[int, Decimal, Decimal, str]] = []
         lines.append((cash_account.id, total, ZERO, f"{'Customer invoice receivable' if is_invoice else 'Payment received'} {transaction.transaction_number}"))
+        if withholding_account is not None:
+            lines.append((withholding_account.id, pph23_amount, ZERO, f"PPh 23 withholding {transaction.transaction_number}"))
         for (account_id, label), amount in tax_entries.items():
             lines.append((account_id, ZERO, amount, f"{label} {transaction.transaction_number}"))
         lines.append((revenue_account.id, ZERO, subtotal - discount + service_charge, f"Sales revenue {transaction.transaction_number}"))
@@ -601,6 +636,7 @@ class SalesTransactionService:
         transaction.subtotal = subtotal
         transaction.discount_amount = discount
         transaction.tax_amount = tax_amount
+        transaction.pph23_amount = pph23_amount
         transaction.service_charge_amount = service_charge
         transaction.total_amount = total
         transaction.payment_method = None if is_invoice else data.payment_method

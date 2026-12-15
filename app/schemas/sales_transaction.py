@@ -41,6 +41,7 @@ class SalesTransactionCreate(BaseModel):
     table_number: str | None = Field(default=None, max_length=30)
     queue_number: str | None = Field(default=None, max_length=50)
     sale_date: date | None = None
+    invoice_date: date | None = None
     customer_id: int | None = None
     business_unit_id: int | None = None
     location_id: int | None = None
@@ -63,6 +64,7 @@ class SalesTransactionUpdate(BaseModel):
     table_number: str | None = Field(default=None, max_length=30)
     queue_number: str | None = Field(default=None, max_length=50)
     sale_date: date | None = None
+    invoice_date: date | None = None
     customer_id: int | None = None
     notes: str | None = None
     items: list[SalesTransactionItemIn] = Field(default_factory=list)
@@ -99,6 +101,8 @@ class SalesTransactionItemOut(BaseModel):
     unit_price: Decimal
     tax_rate: Decimal
     tax_amount: Decimal
+    pph23_rate: Decimal = Decimal("0")
+    pph23_amount: Decimal = Decimal("0")
     line_amount: Decimal
     unit_cost: Decimal
     uom: str

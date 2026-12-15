@@ -27,6 +27,9 @@ class SalesTransaction(Base, TimestampMixin):
     queue_number: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(20), default="DRAFT", nullable=False, index=True)
     sale_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    # Legal invoice document date; posting stays on sale_date. Null keeps the
+    # historical behaviour where the invoice date equals the sale date.
+    invoice_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     warehouse_id: Mapped[int | None] = mapped_column(
         ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=True, index=True
     )
@@ -53,6 +56,8 @@ class SalesTransaction(Base, TimestampMixin):
     subtotal: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
     service_charge_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
     tax_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    # Customer withholding deducted from the receivable (PPh 23), never revenue.
+    pph23_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, server_default="0", nullable=False)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
     checkout_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     billing_details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -106,6 +111,8 @@ class SalesTransactionLine(Base):
     tax_rate: Mapped[Decimal] = mapped_column(Numeric(7, 4), default=0, nullable=False)
     service_charge_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
     tax_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    pph23_rate: Mapped[Decimal] = mapped_column(Numeric(7, 4), default=0, nullable=False)
+    pph23_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, server_default="0", nullable=False)
     line_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), default=0, nullable=False)
     uom: Mapped[str] = mapped_column(String(30), default="", nullable=False)
