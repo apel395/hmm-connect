@@ -95,10 +95,12 @@ export default function ARInvoicePage() {
   const data = invoice.data;
   const subtotalCents = document?.lines.reduce((total, line) => total + cents(line.amount), 0) ?? 0;
   const taxCents = cents(document?.tax_amount ?? "0");
-  const grandCents = subtotalCents + taxCents;
+  const withholdingCents = cents(document?.withholding_amount ?? "0");
+  const grandCents = subtotalCents + taxCents - withholdingCents;
   const expectedCents = cents(data?.amount ?? "0");
   const documentInvalid = !document || !document.lines.length || grandCents !== expectedCents
     || !Number.isFinite(grandCents) || !Number.isFinite(taxCents) || taxCents < 0
+    || !Number.isFinite(withholdingCents) || withholdingCents < 0
     || document.lines.some(line => !line.description.trim() || !Number.isFinite(Number(line.amount))
       || Number(line.amount) < 0
       || Boolean(line.service_period_from && line.service_period_to
@@ -317,6 +319,7 @@ export default function ARInvoicePage() {
                 <div role="status" className={`rounded border p-3 text-xs ${documentInvalid ? "border-amber-200 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}>
                   <div className="flex justify-between"><span>Service subtotal</span><strong>Rp {money(subtotalCents / 100)}</strong></div>
                   <div className="flex justify-between"><span>Tax</span><strong>Rp {money(taxCents / 100)}</strong></div>
+                  {withholdingCents > 0 && <div className="flex justify-between"><span>PPh 23 withholding</span><strong>− Rp {money(withholdingCents / 100)}</strong></div>}
                   <div className="flex justify-between"><span>Printed total</span><strong>Rp {money(grandCents / 100)}</strong></div>
                   <div className="flex justify-between"><span>Posted AR total</span><strong>Rp {money(data.amount)}</strong></div>
                   <p className="mt-2">{documentInvalid ? "Complete each line and balance printed total against the existing AR invoice before saving." : "Balanced with posted AR. This changes print details only."}</p>
@@ -505,6 +508,20 @@ export default function ARInvoicePage() {
                     disabled={Boolean(data.source_sale_id)}
                     onChange={(e) =>
                       setDocument({ ...document, tax_amount: e.target.value })
+                    }
+                  />
+                </label>
+                <label className="text-xs">
+                  PPh 23 withholding {data.source_sale_id ? "(posted — read only)" : ""}
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className="w-full border p-2"
+                    value={document.withholding_amount ?? "0"}
+                    disabled={Boolean(data.source_sale_id)}
+                    onChange={(e) =>
+                      setDocument({ ...document, withholding_amount: e.target.value })
                     }
                   />
                 </label>

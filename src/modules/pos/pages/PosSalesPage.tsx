@@ -331,6 +331,7 @@ export default function PosSalesPage() {
                   <div className="grid grid-cols-2 gap-3 text-sm">
                     <div><div className="text-xs uppercase tracking-wide text-slate-500">Status</div><Badge variant={statusVariant[detail.status]}>{detail.status}</Badge></div>
                     <div><div className="text-xs uppercase tracking-wide text-slate-500">Date</div>{fmtDate(detail.sale_date)}</div>
+                    {detail.transaction_type === "INVOICE" && <div><div className="text-xs uppercase tracking-wide text-slate-500">Invoice date</div>{fmtDate(detail.invoice_date || detail.sale_date)}</div>}
                     <div><div className="text-xs uppercase tracking-wide text-slate-500">Sales location</div>{detail.location_name || detail.warehouse_name || "—"}</div>
                     {detail.department_name && <div><div className="text-xs uppercase tracking-wide text-slate-500">Department / outlet</div>{detail.department_name}</div>}
                     {detail.guest_count != null && <div><div className="text-xs uppercase tracking-wide text-slate-500">Guests</div>{detail.guest_count}</div>}
@@ -374,6 +375,7 @@ export default function PosSalesPage() {
                       {Number(detail.discount_amount) > 0 && <tr className="text-slate-600"><td className="px-2 py-2" colSpan={4}>Discount</td><td className="px-2 py-2 text-right tabular-nums">-{money(detail.discount_amount)}</td></tr>}
                       <tr className="text-slate-600"><td className="px-2 py-2" colSpan={4}>Service charge</td><td className="px-2 py-2 text-right tabular-nums">{money(detail.service_charge_amount)}</td></tr>
                       <tr className="text-slate-600"><td className="px-2 py-2" colSpan={4}>Tax</td><td className="px-2 py-2 text-right tabular-nums">{money(detail.tax_amount)}</td></tr>
+                      {Number(detail.pph23_amount) > 0 && <tr className="text-slate-600"><td className="px-2 py-2" colSpan={4}>PPh 23 withholding</td><td className="px-2 py-2 text-right tabular-nums">-{money(detail.pph23_amount)}</td></tr>}
                       <tr className="font-bold"><td className="px-2 py-2" colSpan={4}>Total</td><td className="px-2 py-2 text-right tabular-nums">{money(detail.total_amount)}</td></tr>
                       {Number(detail.payment_received) > 0 && <tr className="text-slate-600"><td className="px-2 py-2" colSpan={4}>Received</td><td className="px-2 py-2 text-right tabular-nums">{money(detail.payment_received)}</td></tr>}
                     </tfoot>

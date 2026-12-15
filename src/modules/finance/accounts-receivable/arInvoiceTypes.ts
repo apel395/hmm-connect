@@ -14,6 +14,8 @@ export type InvoiceDocument = {
   lines: ServiceLine[];
   tax_label: string;
   tax_amount: string;
+  withholding_label: string;
+  withholding_amount: string;
   amount_in_words: string;
 };
 export type Layout = {

@@ -81,6 +81,8 @@ export type PosSaleItem = {
   tax_type?: string;
   tax_rate: PosAmount;
   tax_amount: PosAmount;
+  pph23_rate?: PosAmount;
+  pph23_amount?: PosAmount;
   service_charge_rate?: PosAmount;
   service_charge_amount?: PosAmount;
   line_amount: PosAmount;
@@ -94,6 +96,7 @@ export type PosSale = {
   status: PosStatus;
   transaction_type: "POS" | "INVOICE";
   sale_date?: string | null;
+  invoice_date?: string | null;
   guest_count?: number | null;
   pos_table_id?: number | null;
   cashier_session_id?: number | null;
@@ -125,6 +128,7 @@ export type PosSale = {
   subtotal?: PosAmount;
   service_charge_amount?: PosAmount;
   tax_amount?: PosAmount;
+  pph23_amount?: PosAmount;
   total_amount?: PosAmount;
   checkout_snapshot?: Record<string, unknown> | null;
   billing_details?: Record<string, unknown> | null;

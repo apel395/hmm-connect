@@ -28,6 +28,8 @@ export default function PHRInvoice({ data }: { data: Invoice }) {
     0,
   );
   const taxAmount = Number(doc.tax_amount || 0);
+  const withholdingAmount = Number(doc.withholding_amount || 0);
+  const withholdingTitle = (doc.withholding_label || "PPh 23").trim() || "PPh 23";
   const taxRate = subtotal > 0 ? Math.round((taxAmount / subtotal) * 100) : 0;
   // Client standard labels the catering PBJT line explicitly with its rate.
   const taxTitle = (() => {
@@ -83,7 +85,7 @@ export default function PHRInvoice({ data }: { data: Invoice }) {
       {!data.print_ready && (
         <p className="phr-warning" role="alert">
           Complete invoice service details before printing. Service amounts plus
-          tax must equal the AR invoice amount.
+          tax less any withholding must equal the AR invoice amount.
         </p>
       )}
       <header className="phr-letterhead">
@@ -182,6 +184,15 @@ export default function PHRInvoice({ data }: { data: Invoice }) {
                 {amount(taxAmount)}
               </td>
             </tr>
+            {withholdingAmount > 0 && (
+              <tr>
+                <td colSpan={3}>{withholdingTitle}</td>
+                <td className="phr-money">
+                  <span className="phr-currency">− Rp</span>
+                  {amount(withholdingAmount)}
+                </td>
+              </tr>
+            )}
             <tr>
               <td colSpan={3}>Grand Total</td>
               <td className="phr-money">
