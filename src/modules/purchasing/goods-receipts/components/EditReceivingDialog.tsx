@@ -93,26 +93,29 @@ export default function EditReceivingDialog({ open, receipt, onClose }:{ open:bo
     if(receipt.status!=="DRAFT" && !historical)return fail("receiving-action","Posted receiving requires the correction or return workflow");
     if(historical && correctionReason.trim().length<3)return fail("correction_reason","Correction reason is required.");
     if(historical && !supplierId)return fail("supplier_id","Supplier is required.");
-    if(historical && !businessUnitId)return fail("business_unit_id","Business Unit is required.");
-    if(historical && !departmentId)return fail("department_id","Department is required.");
-    if(historical && !locationId)return fail("location_id","Location is required.");
-    if(!items.length)return fail("items","Keep at least one receiving item");
-    if(!receivedAt)return fail("received_at","Receipt date is required");
-    if(receivedAt < "2026-01-01T00:00")return fail("received_at","Receiving dated before 2026 is excluded from stock.");
-    if(hasWarehouse&&!warehouseId)return fail("warehouse_id","Warehouse is required");
-    if(directReceipt&&!locationId)return fail("location_id","Location is required");
-    const missingProduct=items.findIndex(item=>!item.item_id&&!item.product_id);
-    if(missingProduct>=0)return fail(`items[${missingProduct}].product_id`,"Choose an item for every new line");
-    const routingIndex=items.findIndex(item=>Boolean(destinationError(item)));
-    if(routingIndex>=0)return fail(`items[${routingIndex}].destination_type`,destinationError(items[routingIndex])||"Choose a destination for every receiving item");
-    const expenseIndex=items.findIndex(item=>destinationFor(item) === "DIRECT_USE" && item.catalog_type === "HOTEL" && item.inventory_treatment !== "FIXED_ASSET" && !item.expense_account_id);
-    if(expenseIndex>=0)return fail(`items[${expenseIndex}].expense_account_id`,"Choose the department expense destination for each Hotel item");
-    const quantityIndex=items.findIndex(item=>item.quantity<=0);
-    if(quantityIndex>=0)return fail(`items[${quantityIndex}].quantity`,"Quantity must be greater than zero");
-    const costIndex=items.findIndex(item=>item.unit_cost<=0);
-    if(costIndex>=0)return fail(`items[${costIndex}].unit_cost`,"Unit cost must be greater than zero");
-    const billingIssue=validateReceivingBilling(billing,subtotal);
-    if(billingIssue)return fail("billing",billingIssue);
+    const validateReceipt = () => {
+      if(historical && !businessUnitId)return fail("business_unit_id","Business Unit is required.");
+      if(historical && !departmentId)return fail("department_id","Department is required.");
+      if(historical && !locationId)return fail("location_id","Location is required.");
+      if(!items.length)return fail("items","Keep at least one receiving item");
+      if(!receivedAt)return fail("received_at","Receipt date is required");
+      if(receivedAt < "2026-01-01T00:00")return fail("received_at","Receiving dated before 2026 is excluded from stock.");
+      if(hasWarehouse&&!warehouseId)return fail("warehouse_id","Warehouse is required");
+      if(directReceipt&&!locationId)return fail("location_id","Location is required");
+      const missingProduct=items.findIndex(item=>!item.item_id&&!item.product_id);
+      if(missingProduct>=0)return fail(`items[${missingProduct}].product_id`,"Choose an item for every new line");
+      const routingIndex=items.findIndex(item=>Boolean(destinationError(item)));
+      if(routingIndex>=0)return fail(`items[${routingIndex}].destination_type`,destinationError(items[routingIndex])||"Choose a destination for every receiving item");
+      const expenseIndex=items.findIndex(item=>destinationFor(item) === "DIRECT_USE" && item.catalog_type === "HOTEL" && item.inventory_treatment !== "FIXED_ASSET" && !item.expense_account_id);
+      if(expenseIndex>=0)return fail(`items[${expenseIndex}].expense_account_id`,"Choose the department expense destination for each Hotel item");
+      const quantityIndex=items.findIndex(item=>item.quantity<=0);
+      if(quantityIndex>=0)return fail(`items[${quantityIndex}].quantity`,"Quantity must be greater than zero");
+      const costIndex=items.findIndex(item=>item.unit_cost<=0);
+      if(costIndex>=0)return fail(`items[${costIndex}].unit_cost`,"Unit cost must be greater than zero");
+      const billingIssue=validateReceivingBilling(billing,subtotal);
+      if(billingIssue)return fail("billing",billingIssue);
+      return true;
+    };
     fieldErrors.clear();
     const changedDisplayIndexes: number[] = [];
     const addedDisplayIndexes: number[] = [];
@@ -149,7 +152,7 @@ export default function EditReceivingDialog({ open, receipt, onClose }:{ open:bo
           if(Number(item.unit_cost)!==Number(original.unit_cost))changed.unit_cost=Number(item.unit_cost);
           if(currentDestination && currentDestination!==originalDestination)changed.destination_type=currentDestination;
           if(currentOverride!==originalOverride)changed.destination_override_reason=currentOverride;
-          if(currentExpense!==originalExpense)changed.expense_account_id=currentExpense;
+          if((currentDestination!==originalDestination || item.expense_account_id!==originalExpense) && currentExpense!==originalExpense)changed.expense_account_id=currentExpense;
           if(currentTaxable!==originalTaxable)changed.is_taxable=currentTaxable;
           if(currentRate!==originalRate)changed.tax_rate=currentRate;
           if(Object.keys(changed).length>1){changedDisplayIndexes.push(displayIndex);return [changed]}
@@ -178,9 +181,9 @@ export default function EditReceivingDialog({ open, receipt, onClose }:{ open:bo
         if(proposedWarehouse!==(receipt.warehouse_id??null))changedHeader.warehouse_id=proposedWarehouse;
         if(receivedAt!==localDateTime(receipt.received_at))changedHeader.received_at=new Date(receivedAt).toISOString();
         const proposedReference=reference.trim()||null;
-        if(proposedReference!==(receipt.external_reference??null))changedHeader.external_reference=proposedReference;
+        if(proposedReference!==((receipt.external_reference??receipt.delivery_note_number??"").trim()||null))changedHeader.external_reference=proposedReference;
         const proposedNotes=notes.trim()||null;
-        if(proposedNotes!==(receipt.notes??null))changedHeader.notes=proposedNotes;
+        if(proposedNotes!==(receipt.notes?.trim()||null))changedHeader.notes=proposedNotes;
         const initialBilling=fromReceiptBilling(receipt);
         const changedBilling:Record<string,string|number|null>={};
         (Object.keys(billing) as Array<keyof ReceivingBilling>).forEach(key=>{
@@ -192,6 +195,9 @@ export default function EditReceivingDialog({ open, receipt, onClose }:{ open:bo
            !Object.keys(changedHeader).length&&!Object.keys(changedBilling).length){
           return toast.error("No Receiving changes detected.");
         }
+        const supplierOnly = changedHeader.supplier_id != null && Object.keys(changedHeader).length === 1 &&
+          !Object.keys(changedBilling).length && !changedLines.length && !addedLines.length && !removedIds.length;
+        if(!supplierOnly && !validateReceipt())return;
         await historicalCorrection.mutateAsync({
           id:receipt.id,
           payload:{
@@ -204,6 +210,7 @@ export default function EditReceivingDialog({ open, receipt, onClose }:{ open:bo
           },
         });
       }else{
+        if(!validateReceipt())return;
         await update.mutateAsync({
           id:receipt.id,
           payload:{
@@ -227,7 +234,7 @@ export default function EditReceivingDialog({ open, receipt, onClose }:{ open:bo
         if(added)return `items[${addedDisplayIndexes[Number(added[1])]??Number(added[1])}]${path.slice(added[0].length)}`;
         return path;
       }));
-      toast.error("Receiving could not be updated");
+      toast.error(info.message);
     }
   };
 
