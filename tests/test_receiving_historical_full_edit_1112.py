@@ -12,6 +12,7 @@ from app.models.stock_movement import StockMovement
 from app.models.supplier_invoice import SupplierInvoice
 from app.models.warehouse import Warehouse
 from app.schemas.goods_receipt import HistoricalReceiptCorrection
+from app.services.goods_receipt_service import GoodsReceiptService
 from app.services.receiving_historical_correction import correct_historical_receiving
 from app.services.receiving_stock_cycle import active_receipt_stock
 from test_receiving_historical_correction_1110 import sample
@@ -85,7 +86,7 @@ def test_correct_direct_use_destination_removes_only_source_in(stock_db):
     assert db.get(StockMovement, original.id) is None
 
 
-def test_supplier_correction_updates_only_the_linked_draft(stock_db):
+def test_supplier_correction_updates_only_the_linked_draft(stock_db, monkeypatch):
     context, receipt = sample(stock_db)
     db, _, user, _, _, *_ = context
     new_supplier = Supplier(code="SUP-HIST-ALT", name="Correct historical supplier", is_active=True)
@@ -93,11 +94,20 @@ def test_supplier_correction_updates_only_the_linked_draft(stock_db):
     db.flush()
     movement = active_receipt_stock(db, receipt.id)[0]
     count = db.query(StockMovement).count()
+    journal = GoodsReceiptService._accounting_journal(db, receipt.id)
+    journal_lines = [(line.id, line.account_id, line.debit, line.credit) for line in journal.lines]
+
+    def unexpected_rebuild(*args, **kwargs):
+        pytest.fail("Changing supplier must not rebuild existing accounting lines")
+
+    monkeypatch.setattr(GoodsReceiptService, "_sync_accounting_journal", unexpected_rebuild)
     correct_historical_receiving(db, receipt.id, user,
         HistoricalReceiptCorrection(reason="Historical supplier was incorrect",
                                      supplier_id=new_supplier.id))
     invoice = db.query(SupplierInvoice).filter_by(goods_receipt_id=receipt.id).one()
     assert receipt.supplier_id == invoice.supplier_id == new_supplier.id
+    assert {line.supplier_id for line in journal.lines} == {new_supplier.id}
+    assert [(line.id, line.account_id, line.debit, line.credit) for line in journal.lines] == journal_lines
     assert db.query(StockMovement).count() == count
     assert active_receipt_stock(db, receipt.id)[0].id == movement.id
 

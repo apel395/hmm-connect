@@ -11,6 +11,7 @@ from datetime import timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 
 from app.dependencies.authorization import is_superuser
 from app.models.fixed_asset import FixedAsset
@@ -40,9 +41,45 @@ ZERO = Decimal('0')
 def correct_historical_receiving(db, receipt_id, user, data):
     try:
         return _correct(db, receipt_id, user, data)
+    except IntegrityError as exc:
+        db.rollback()
+        constraint = getattr(exc.orig, 'diag', None)
+        if getattr(constraint, 'constraint_name', None) == 'uq_supplier_invoice_supplier_number_ci':
+            raise HTTPException(409, 'Supplier invoice number already exists for the selected supplier') from exc
+        raise
     except Exception:
         db.rollback()
         raise
+
+
+def _correct_supplier(db, receipt, journal, invoice, supplier_id, user, reason):
+    if not supplier_id or not db.get(Supplier, supplier_id):
+        raise HTTPException(422, 'Choose a valid supplier')
+    old_supplier_id = receipt.supplier_id
+    if old_supplier_id == supplier_id:
+        raise HTTPException(422, 'No historical Receiving fields changed')
+
+    if invoice:
+        invoice.supplier_invoice_number = SupplierInvoiceService(db)._next_receipt_placeholder(
+            receipt, supplier_id
+        )
+        invoice.supplier_id = supplier_id
+    receipt.supplier_id = supplier_id
+    for line in journal.lines:
+        line.supplier_id = supplier_id
+
+    ActivityService.log(
+        db=db, user=user, action='HISTORICAL_RECEIVING_CORRECTION',
+        entity_type='GOODS_RECEIPT', entity_id=receipt.id,
+        summary=f'Corrected supplier for {receipt.receipt_number}',
+        before_data={'header': {'supplier_id': old_supplier_id}},
+        after_data={'header': {'supplier_id': supplier_id}},
+        details={'reason': reason.strip(), 'journal_id': journal.id,
+                 'invoice_id': invoice.id if invoice else None},
+    )
+    db.commit()
+    db.refresh(receipt)
+    return receipt
 
 
 def _correct(db, receipt_id, user, data):
@@ -105,6 +142,10 @@ def _correct(db, receipt_id, user, data):
         'warehouse_id', 'received_at', 'external_reference', 'notes',
         *RECEIVING_BILLING_FIELDS,
     )
+    if (data.model_fields_set.intersection(editable_header) == {'supplier_id'}
+            and not (data.items or data.add_items or data.remove_item_ids)):
+        return _correct_supplier(db, receipt, journal, invoice, data.supplier_id, user, data.reason)
+
     before_header = {field: str(getattr(receipt, field)) if getattr(receipt, field) is not None else None
                      for field in editable_header}
     for field in editable_header:
@@ -436,11 +477,17 @@ def _correct(db, receipt_id, user, data):
         movement.offset_account_id = resolver.ap_suspense_account().id
         movement.journal_entry_id = journal.id
     if invoice:
+        invoice_supplier_changed = invoice.supplier_id != receipt.supplier_id
         invoice.supplier_id = receipt.supplier_id
         # A real supplier invoice number is a financial confirmation: keep
         # the placeholder until the administrator explicitly supplies one.
         if receipt.supplier_invoice_number and receipt.supplier_invoice_number.strip():
             invoice.supplier_invoice_number = receipt.supplier_invoice_number.strip()
+        elif invoice_supplier_changed:
+            with db.no_autoflush:
+                invoice.supplier_invoice_number = SupplierInvoiceService(db)._next_receipt_placeholder(
+                    receipt, receipt.supplier_id
+                )
         invoice.discount_amount = receipt.discount_amount
         invoice.business_unit_id = receipt.business_unit_id
         invoice.location_id = receipt.location_id
