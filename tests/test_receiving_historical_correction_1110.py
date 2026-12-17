@@ -18,10 +18,11 @@ from test_stock_opname_functional import stock_db
 from test_receiving_line_destinations import setup_receiving, create
 
 
-def sample(stock_db):
+def sample(stock_db, *, discount_amount=Decimal("0")):
     context = setup_receiving(stock_db)
     db, warehouse, user, products, inventory, *_ = context
     receipt = create(context, items=[dict(product_id=products[0].id, quantity=2, unit_cost=10)])
+    receipt.discount_amount = discount_amount
     Service.post(db, receipt_id=receipt.id, user=user)
     receipt.source_type = 'HISTORICAL_ENTRY'
     db.commit()

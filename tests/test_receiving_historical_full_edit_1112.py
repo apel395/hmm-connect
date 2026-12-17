@@ -12,6 +12,7 @@ from app.models.stock_movement import StockMovement
 from app.models.supplier_invoice import SupplierInvoice
 from app.models.warehouse import Warehouse
 from app.schemas.goods_receipt import HistoricalReceiptCorrection
+from app.services.goods_receipt_service import GoodsReceiptService
 from app.services.receiving_historical_correction import correct_historical_receiving
 from app.services.receiving_stock_cycle import active_receipt_stock
 from test_receiving_historical_correction_1110 import sample
@@ -85,21 +86,51 @@ def test_correct_direct_use_destination_removes_only_source_in(stock_db):
     assert db.get(StockMovement, original.id) is None
 
 
-def test_supplier_correction_updates_only_the_linked_draft(stock_db):
-    context, receipt = sample(stock_db)
+@pytest.mark.parametrize("discount", [Decimal("0"), Decimal("3.91")])
+def test_supplier_correction_updates_only_the_linked_draft(stock_db, monkeypatch, discount):
+    context, receipt = sample(stock_db, discount_amount=discount)
     db, _, user, _, _, *_ = context
     new_supplier = Supplier(code="SUP-HIST-ALT", name="Correct historical supplier", is_active=True)
     db.add(new_supplier)
     db.flush()
     movement = active_receipt_stock(db, receipt.id)[0]
     count = db.query(StockMovement).count()
+    journal = GoodsReceiptService._accounting_journal(db, receipt.id)
+    journal_lines = [(line.id, line.account_id, line.debit, line.credit) for line in journal.lines]
+
+    def unexpected_rebuild(*args, **kwargs):
+        pytest.fail("Changing supplier must not rebuild existing accounting lines")
+
+    monkeypatch.setattr(GoodsReceiptService, "_sync_accounting_journal", unexpected_rebuild)
     correct_historical_receiving(db, receipt.id, user,
         HistoricalReceiptCorrection(reason="Historical supplier was incorrect",
                                      supplier_id=new_supplier.id))
     invoice = db.query(SupplierInvoice).filter_by(goods_receipt_id=receipt.id).one()
     assert receipt.supplier_id == invoice.supplier_id == new_supplier.id
+    assert invoice.discount_amount == receipt.discount_amount == discount
+    assert invoice.total_amount == Decimal("20") - discount
+    assert {line.supplier_id for line in journal.lines} == {new_supplier.id}
+    assert [(line.id, line.account_id, line.debit, line.credit) for line in journal.lines] == journal_lines
     assert db.query(StockMovement).count() == count
     assert active_receipt_stock(db, receipt.id)[0].id == movement.id
+
+
+def test_supplier_correction_rejects_an_ap_discount_changed_after_posting(stock_db):
+    context, receipt = sample(stock_db, discount_amount=Decimal("3.91"))
+    db, _, user, _, _, _, old_supplier = context
+    new_supplier = Supplier(code="SUP-HIST-ALT", name="Correct historical supplier", is_active=True)
+    db.add(new_supplier)
+    invoice = db.query(SupplierInvoice).filter_by(goods_receipt_id=receipt.id).one()
+    invoice.discount_amount = Decimal("4")
+    db.commit()
+
+    with pytest.raises(HTTPException, match=r"requires AP review") as error:
+        correct_historical_receiving(db, receipt.id, user,
+            HistoricalReceiptCorrection(reason="Historical supplier was incorrect",
+                                        supplier_id=new_supplier.id))
+
+    assert error.value.status_code == 409
+    assert receipt.supplier_id == invoice.supplier_id == old_supplier.id
 
 
 def test_location_and_recorded_warehouse_correct_without_physical_stock_reassignment(stock_db):
