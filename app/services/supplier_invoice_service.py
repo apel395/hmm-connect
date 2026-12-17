@@ -474,14 +474,19 @@ class SupplierInvoiceService:
         return f"{base}-R{revision}"
 
     @classmethod
-    def is_unconfirmed_receipt_draft(cls, invoice: SupplierInvoice, receipt: GoodsReceipt) -> bool:
+    def is_unconfirmed_receipt_draft(
+        cls, invoice: SupplierInvoice, receipt: GoodsReceipt, *,
+        allow_receipt_discount: bool = False,
+    ) -> bool:
         """Only untouched automatic drafts can follow receiving corrections/returns."""
+        expected_discount = Decimal(receipt.discount_amount or 0) if allow_receipt_discount else ZERO
         if not (
             invoice.status == "DRAFT"
             and invoice.goods_receipt_id == receipt.id
             and invoice.external_reference == f"AUTO_RECEIPT:{receipt.id}"
             and cls._is_receipt_placeholder(receipt, invoice.supplier_invoice_number)
-            and Decimal(invoice.discount_amount or 0) == ZERO
+            and Decimal(invoice.discount_amount or 0) == expected_discount
+            and (not allow_receipt_discount or invoice.discount_account_id == receipt.discount_account_id)
             and Decimal(invoice.withholding_tax_amount or 0) == ZERO
         ):
             return False

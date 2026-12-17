@@ -94,6 +94,14 @@ def _correct(db, receipt_id, user, data):
     if receipt.purchase_order_id or receipt.market_list_id:
         raise HTTPException(409, 'Historical Receiving linked to PO/Market List requires source document review')
 
+    editable_header = (
+        'supplier_id', 'business_unit_id', 'department_id', 'location_id',
+        'warehouse_id', 'received_at', 'external_reference', 'notes',
+        *RECEIVING_BILLING_FIELDS,
+    )
+    supplier_only = (data.model_fields_set.intersection(editable_header) == {'supplier_id'}
+                     and not (data.items or data.add_items or data.remove_item_ids))
+
     from app.services.inventory_return_service import guard_receipt
     guard_receipt(db, receipt.id)
     FiscalPeriodService.validate_posting_date(
@@ -122,8 +130,14 @@ def _correct(db, receipt_id, user, data):
         raise HTTPException(409, 'Multiple active invoices require Finance review')
     invoice = invoices[0] if invoices else None
     if invoice:
-        if not SupplierInvoiceService.is_unconfirmed_receipt_draft(invoice, receipt):
-            raise HTTPException(409, 'Only an untouched automatic invoice draft can follow historical correction')
+        if not SupplierInvoiceService.is_unconfirmed_receipt_draft(
+            invoice, receipt, allow_receipt_discount=supplier_only,
+        ):
+            raise HTTPException(
+                409,
+                f'Supplier invoice {invoice.internal_invoice_number} ({invoice.status}) requires AP review. '
+                'Only an untouched automatic invoice draft can follow historical correction.',
+            )
         if (db.query(JournalEntry.id).filter_by(reference_type='SUPPLIER_INVOICE',
                                                reference_id=invoice.id)
                 .filter(JournalEntry.status != 'VOID').first()
@@ -137,13 +151,7 @@ def _correct(db, receipt_id, user, data):
     original_warehouse_id = receipt.warehouse_id
 
     # Only this source and its eligible derived records may change.
-    editable_header = (
-        'supplier_id', 'business_unit_id', 'department_id', 'location_id',
-        'warehouse_id', 'received_at', 'external_reference', 'notes',
-        *RECEIVING_BILLING_FIELDS,
-    )
-    if (data.model_fields_set.intersection(editable_header) == {'supplier_id'}
-            and not (data.items or data.add_items or data.remove_item_ids)):
+    if supplier_only:
         return _correct_supplier(db, receipt, journal, invoice, data.supplier_id, user, data.reason)
 
     before_header = {field: str(getattr(receipt, field)) if getattr(receipt, field) is not None else None
