@@ -128,6 +128,20 @@ async function run(){
  assert.equal(dateCorrection.received_at,new Date('2026-01-14T10:30').toISOString());
  assert.deepEqual(dateCorrection.items,[],'date-only correction leaves item quantities and costs untouched');
  await renderer.act(async()=>v.unmount());
+
+ receipt.delivery_note_number='LEGACY-DELIVERY-NOTE';
+ receipt.items[12].catalog_type='HOTEL';
+ receipt.items[12].expense_account_id=null;
+ await mount();
+ await renderer.act(async()=>{
+   v.root.findByProps({'aria-label':'Supplier'}).props.onChange({target:{value:'2'}});
+   v.root.findAllByType('textarea').find(n=>n.props.maxLength===500).props.onChange({target:{value:'Correct the historical supplier'}});
+ });
+ await renderer.act(async()=>v.root.findAllByType('button').find(n=>text(n)==='Save Historical Correction').props.onClick());
+ assert.deepEqual(global.__saved.at(-1).payload,{
+   reason:'Correct the historical supplier',supplier_id:2,remove_item_ids:[],items:[],add_items:[],
+ });
+ await renderer.act(async()=>v.unmount());
  console.log('Receiving edit PASS: historical GR 1222 reporting Location + recorded Warehouse correction sends 0 stock line changes and no transfers.');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
