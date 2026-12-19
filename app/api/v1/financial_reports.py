@@ -29,6 +29,39 @@ METRIC_NAMES = ("current", "budget", "last_month", "last_year", "variance")
 TYPES = "^(PROFIT_LOSS|BALANCE_SHEET)$"
 
 
+@router.get("/annual-statements")
+def annual_statements(
+    as_of_date: date = Query(), location_id: int | None = None,
+    business_unit_id: int | None = None, department_id: int | None = None,
+    export: bool = False, db: Session = Depends(get_db), user=Depends(view),
+):
+    from app.services.annual_financial_statements import AnnualFinancialStatements
+
+    if as_of_date.year < 2:
+        raise HTTPException(422, "A comparative year is required")
+    scope = resolve_organization_access(db, user, location_id=location_id,
+        business_unit_id=business_unit_id, department_id=department_id)
+    report = AnnualFinancialStatements(db).build(as_of_date, scope)
+    if not export:
+        return serialize(report)
+
+    sheets = []
+    sheet_names = {"position": "Posisi Keuangan", "income": "Penghasilan Komprehensif",
+                   "equity": "Perubahan Ekuitas", "cash": "Arus Kas"}
+    for key, statement in report["reports"].items():
+        header = [statement["title"], report["scope_label"], "Rupiah (IDR)"]
+        rows = [[row["label"], *row["values"]] for row in statement["rows"]]
+        sheets.append((sheet_names[key], [header, ["Keterangan", *statement["columns"]], *rows]))
+    if report["notices"]:
+        sheets.append(("Catatan", [
+            ["Catatan laporan", report["scope_label"]], ["Keterangan"],
+            *[[notice] for notice in report["notices"]],
+        ]))
+    workbook = BytesIO(build_xlsx(sheets, first_column_width=64))
+    return StreamingResponse(workbook, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="laporan-keuangan-{as_of_date}.xlsx"'})
+
+
 def require_report_setup(db: Session):
     if not inspect(db.connection()).has_table("financial_report_settings"):
         raise HTTPException(503, "Report setup is awaiting a database update. Accounting reports remain available.")

@@ -46,14 +46,17 @@ class CashFlowService:
         q=self.db.query(ChartOfAccount).filter(or_(*filters))
         if active_only:q=q.filter(ChartOfAccount.is_active.is_(True),ChartOfAccount.is_posting.is_(True),ChartOfAccount.account_type=="ASSET")
         return q.order_by(ChartOfAccount.account_number).all()
-    def journals(self,date_from=None,date_to=None,account_id=None,subtypes=None,location_id=None,department_id=None,business_unit_id=None):
+    def journals(self,date_from=None,date_to=None,account_id=None,subtypes=None,location_id=None,department_id=None,business_unit_id=None,*,cash_ids=None):
         q=self.db.query(JournalEntry).options(joinedload(JournalEntry.lines).joinedload(JournalLine.account),joinedload(JournalEntry.lines).joinedload(JournalLine.supplier)).filter(recognized_journal_filter(),func.coalesce(JournalEntry.reference_type, 'MANUAL').notin_(("OPENING_BALANCE","OPENING_BALANCE_ADJUSTMENT")))
         if date_from:q=q.filter(JournalEntry.posting_date>=date_from)
         if date_to:q=q.filter(JournalEntry.posting_date<=date_to)
         if account_id:q=q.filter(JournalEntry.lines.any(JournalLine.account_id==account_id))
+        if cash_ids is not None:q=q.filter(JournalEntry.lines.any(JournalLine.account_id.in_(cash_ids)))
         if subtypes:q=q.filter(JournalEntry.lines.any(JournalLine.account.has(ChartOfAccount.account_subtype.in_(subtypes))))
         if location_id:q=q.filter(JournalEntry.lines.any(func.coalesce(JournalLine.location_id,JournalEntry.location_id)==location_id))
-        if department_id:q=q.filter(JournalEntry.lines.any(func.coalesce(JournalLine.department_id,JournalEntry.department_id)==department_id))
+        if department_id is not None:
+            department=func.coalesce(JournalLine.department_id,JournalEntry.department_id)
+            q=q.filter(JournalEntry.lines.any(department.is_(None) if department_id==0 else department==department_id))
         if business_unit_id:
             from app.services.organization_access import effective_business_unit
             q=q.filter(JournalEntry.lines.any(effective_business_unit(func.coalesce(JournalLine.business_unit_id,JournalEntry.business_unit_id),func.coalesce(JournalLine.location_id,JournalEntry.location_id))==business_unit_id))
@@ -72,9 +75,9 @@ class CashFlowService:
             category=line.cash_flow_category or line.account.cash_flow_category
             if category in CATEGORIES:values.add(category)
         return next(iter(values)) if len(values)==1 else "UNCLASSIFIED"
-    def movements(self,date_from=None,date_to=None,account_id=None,subtypes=None,location_id=None,department_id=None,business_unit_id=None):
+    def movements(self,date_from=None,date_to=None,account_id=None,subtypes=None,location_id=None,department_id=None,business_unit_id=None,*,cash_ids=None):
         result=[]
-        for journal in self.journals(date_from,date_to,account_id,subtypes,location_id,department_id,business_unit_id):
+        for journal in self.journals(date_from,date_to,account_id,subtypes,location_id,department_id,business_unit_id,cash_ids=cash_ids):
             transfer=self.is_transfer(journal)
             for line in self.cash_lines(journal):
                 from app.models.location import Location
@@ -83,7 +86,7 @@ class CashFlowService:
                 uid=line.business_unit_id or journal.business_unit_id or (loc.business_unit_id if loc else None)
                 if location_id is not None and loc_id!=location_id:continue
                 if business_unit_id is not None and uid!=business_unit_id:continue
-                if department_id is not None and (line.department_id or journal.department_id)!=department_id:continue
+                if department_id is not None and (line.department_id or journal.department_id or 0)!=department_id:continue
                 if account_id and line.account_id!=account_id:continue
                 if subtypes and line.account.account_subtype not in subtypes:continue
                 debit=Decimal(line.debit);credit=Decimal(line.credit);delta=debit-credit
