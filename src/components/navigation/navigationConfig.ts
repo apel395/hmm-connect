@@ -61,14 +61,7 @@ export const navigationGroups: NavigationGroup[] = [
     { title: "Lampiran 1D", url: "/finance/fiscal/lampiran-1d", permission: "fiscal.view", roles: ["SYSTEM_ADMINISTRATOR", "FINANCE", "GENERAL_MANAGER", "AUDITOR"] },
     { title: "SPT Tahunan 1771", url: "/finance/fiscal/spt-1771", permission: "fiscal.view", roles: ["SYSTEM_ADMINISTRATOR", "FINANCE", "GENERAL_MANAGER", "AUDITOR"] },
   ] },
-  { title: "Reports", icon: FileBarChart, children: [
-    { title: "Purchasing Reports", url: "/reports/purchasing", permission: "reports.purchasing", roles: ["SYSTEM_ADMINISTRATOR", "PURCHASING", "WAREHOUSE", "FINANCE", "GENERAL_MANAGER", "AUDITOR"] },
-    { title: "Inventory Reports", url: "/reports/inventory", permission: "inventory.view", roles: INVENTORY_ROLES },
-    { title: "Laporan Keuangan", url: "/reports/financial-statements", permission: "finance.view", roles: ["SYSTEM_ADMINISTRATOR", "FINANCE", "GENERAL_MANAGER", "AUDITOR", "VIEWER"] },
-    { title: "Cash Flow Statement", url: "/cash-flow-statement", permission: "reports.view", roles: ["SYSTEM_ADMINISTRATOR", "FINANCE", "GENERAL_MANAGER", "AUDITOR", "VIEWER"] },
-    { title: "Balance Sheet", url: "/balance-sheet", permission: "reports.view", roles: ["SYSTEM_ADMINISTRATOR", "FINANCE", "GENERAL_MANAGER", "AUDITOR", "VIEWER"] },
-    { title: "Profit & Loss", url: "/profit-loss", permission: "reports.view", roles: ["SYSTEM_ADMINISTRATOR", "FINANCE", "GENERAL_MANAGER", "AUDITOR", "VIEWER"] },
-  ] },
+  { title: "Reports", url: "/reports", icon: FileBarChart, permissions: ["reports.view", "reports.purchasing", "inventory.view", "journal.view", "finance.view"] },
   { title: "Administration", icon: Settings, roles: ["SYSTEM_ADMINISTRATOR"], children: [
     { title: "Users", url: "/users", permission: "admin.users.manage" },
     { title: "Roles", url: "/roles", permission: "admin.roles.manage" },
@@ -90,6 +83,18 @@ export function visibleNavigation(user: NavigationUser): NavigationGroup[] {
 }
 
 const aliases: Record<string, string[]> = {
+  "/reports": [
+    "/reports/purchasing",
+    "/reports/inventory",
+    "/reports/financial-statements",
+    "/reports/fixed-assets",
+    "/reports/depreciation",
+    "/cash-flow-statement",
+    "/balance-sheet",
+    "/profit-loss",
+    "/trial-balance",
+    "/general-ledger",
+  ],
   "/journal": ["/journal-entries", "/general-ledger", "/trial-balance"],
   "/accounts-payable": [
     "/supplier-invoices",

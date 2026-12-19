@@ -34,12 +34,12 @@ export default function Sidebar({ open = false, onClose }: Props) {
 
   return <>
     <aside aria-label="Module navigation" className="module-icon-rail relative z-40 hidden h-screen w-16 shrink-0 flex-col border-r border-white/10 bg-[#103E36] text-white lg:flex">
-      <Link to="/dashboard" aria-label="MMH dashboard" className="flex h-12 shrink-0 items-center justify-center border-b border-white/10 text-[11px] font-bold text-emerald-50/80">MMH</Link>
-      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
+      <Link to="/dashboard" aria-label="MMH dashboard" className="flex h-10 shrink-0 items-center justify-center border-b border-white/10 text-[11px] font-bold text-emerald-50/80">MMH</Link>
+      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
         {groups.map(group => {
           const Icon = group.icon;
           const selectedGroup = active?.group.title === group.title || flyout === group.title;
-          const className = `flex h-10 w-full items-center justify-center rounded-lg ${selectedGroup ? "bg-[#0F6758] text-white" : "text-emerald-50/75 hover:bg-white/10"}`;
+          const className = `flex h-9 w-full items-center justify-center rounded-lg ${selectedGroup ? "bg-[#0F6758] text-white" : "text-emerald-50/75 hover:bg-white/10"}`;
           const tooltipProps = {
             "aria-describedby": tooltip?.title === group.title ? tooltipId : undefined,
             onMouseEnter: (event: MouseEvent<HTMLElement>) => showTooltip(group.title, event.currentTarget),

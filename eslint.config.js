@@ -25,6 +25,13 @@ export default tseslint.config(
     },
   },
   {
+    files: ["scripts/test-reports-redesign.mjs"],
+    // Node globals plus browser callbacks serialized into Playwright's page context.
+    languageOptions: {
+      globals: { Buffer: "readonly", PopStateEvent: "readonly", URLSearchParams: "readonly", document: "readonly", innerWidth: "readonly", window: "readonly" },
+    },
+  },
+  {
     files: ["scripts/test-*workspace*.mjs"],
     // Browser callbacks are serialized into Playwright's page context.
     languageOptions: {

@@ -44,12 +44,15 @@ async function run(){
  else if(a.path.includes('dateConstraints'))contents="export const todayLocal=()=> '2026-01-01';";
   else if(a.path.includes('formatMoney'))contents="export const formatMoney=v=>String(v??0),moneyNumber=v=>Number(v??0);";
  else if(a.path==='sonner')contents="export const toast={success:()=>{},error:()=>{}};";
- else if(a.path==='lucide-react')contents="export const SlidersHorizontal=()=>null,AlertTriangle=()=>null,MoreHorizontal=()=>null;";
+ else if(a.path==='lucide-react')contents="export const SlidersHorizontal=()=>null,AlertTriangle=()=>null,MoreHorizontal=()=>null,Maximize2=()=>null,Minimize2=()=>null;";
  else if(a.path==='@radix-ui/react-dropdown-menu')contents="import React from 'react';const C=p=>React.createElement('menu',p,p.children);export const Root=C,Trigger=C,Portal=C,Content=C,Item=C;";
  else if(a.path.includes('SearchableSelect'))contents="import React from 'react';export default p=>React.createElement('picker',p);";
  else if(a.path.includes('PageHeader'))contents="import React from 'react';export default p=>React.createElement('header',null,p.actions,p.children);";
  else if(a.path.includes('PrintPreviewButton'))contents="import React from 'react';export default p=>React.createElement('print-preview',p);";
  else if(a.path.includes('reportActionCopy'))contents="export const GENERIC_JOURNAL_PRINT_NOTE='shared document template',GENERIC_REPORT_PRINT_NOTE='shared report layout';";
+ else if(a.path.includes('ReportActions'))contents="import React from 'react';export const ExportButton=p=>React.createElement('button',p,p.label||'Excel');";
+ else if(a.path.includes('excelWorkbook'))contents="export const collectAllPages=async p=>[],excelDate=()=>null,numberOrBlank=()=>null,writeExcelWorkbook=()=>{};";
+ else if(a.path.includes('WorkspaceFullscreenButton'))contents="import React from 'react';export default ()=>React.createElement('button',{type:'button','aria-label':'Fullscreen table view'});";
  else if(a.path.includes('/Table'))contents="import React from 'react';const C=p=>React.createElement('cell',p,p.children);export const Table=C,TBody=C,TD=C,TH=C,THead=C,TR=C,TableCellStack=C;";
  else if(a.path.includes('/Dialog'))contents="import React from 'react';const C=p=>React.createElement('div',null,p.children);export const DialogBody=C,DialogContent=C,DialogFooter=C,DialogHeader=C,DialogTitle=C;export default p=>p.open?React.createElement(C,p):null;";
  else if(a.path.includes('/Button'))contents="import React from 'react';export default p=>React.createElement('button',p,p.children);";

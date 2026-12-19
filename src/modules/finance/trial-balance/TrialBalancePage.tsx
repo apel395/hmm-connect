@@ -20,6 +20,7 @@ import { apiErrorMessage } from "@/utils/apiError";
 import { exportTrialBalanceXlsx, getTrialBalance, TrialBalanceFilters } from "./api";
 import { listBusinessUnits, listLocations, type Location } from "@/modules/admin/organization/api";
 import SearchableSelect from "@/components/form/SearchableSelect";
+import ReportPicker from "@/components/reports/ReportPicker";
 
 const today = todayLocal();
 const yearStart = `${today.slice(0, 4)}-01-01`;
@@ -27,8 +28,19 @@ const money = (value: unknown) => Number(value || 0).toLocaleString("en-US", { m
 const input = `${FORM_UI.controlBase} ${FORM_UI.density.compact.control}`;
 
 export default function TrialBalancePage() {
-  const [draft, setDraft] = useState<TrialBalanceFilters>({ date_from: yearStart, date_to: today, page: 1, page_size: 50, search: "", include_zero_balance: false });
-  const [filters, setFilters] = useState<TrialBalanceFilters>(draft);
+  const [initialFilters] = useState<TrialBalanceFilters>(() => {
+    const defaults: TrialBalanceFilters = { date_from: yearStart, date_to: today, page: 1, page_size: 50, search: "", include_zero_balance: false };
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem("tb-workspace-filters") ?? "null") as Partial<TrialBalanceFilters> | null;
+      if (saved && typeof saved === "object") return { ...defaults, ...saved, page: Math.max(1, Number(saved.page) || 1) };
+    } catch { /* storage unavailable */ }
+    return defaults;
+  });
+  const [draft, setDraft] = useState<TrialBalanceFilters>(initialFilters);
+  const [filters, setFilters] = useState<TrialBalanceFilters>(initialFilters);
+  useEffect(() => {
+    try { window.sessionStorage.setItem("tb-workspace-filters", JSON.stringify(filters)); } catch { /* storage unavailable */ }
+  }, [filters]);
   const [exporting, setExporting] = useState(false);
   const availableYears = Array.from({ length: Math.max(1, Number(today.slice(0, 4)) - 2025) }, (_, i) => 2026 + i);
   const locations = useQuery({
@@ -93,7 +105,7 @@ export default function TrialBalancePage() {
   };
 
   return <DataWorkspace area="Accounting" className="data-first">
-    <PageHeader title="Trial Balance" description="Opening, movement and closing balances for the selected period and scope." />
+    <PageHeader title="Trial Balance" description="Opening, movement and closing balances for the selected period and scope." actions={<ReportPicker />} />
     <div className="df-toolbar print:hidden" aria-label="Trial balance toolbar">
       <label className="flex items-center gap-1 text-[11px] text-slate-600">From<input aria-label="From date" type="date" className="df-field" value={filters.date_from} onChange={e => changeFilters({ date_from: e.target.value })} /></label>
       <label className="flex items-center gap-1 text-[11px] text-slate-600">To<input aria-label="To date" type="date" className="df-field" value={filters.date_to} onChange={e => changeFilters({ date_to: e.target.value })} /></label>
@@ -116,7 +128,7 @@ export default function TrialBalancePage() {
         </form>
       </WorkspaceFilters>
       <div className="ml-auto flex items-center gap-1">
-        <ExportButton scope="filtered" format="excel" disabled={!data} loading={exporting} onClick={downloadExcel} />
+        <ExportButton scope="filtered" format="excel" label="Excel" disabled={!data} loading={exporting} onClick={downloadExcel} />
         <PrintPreviewButton src={printSrc} title="Trial Balance" ariaLabel="Preview trial balance" label="Print" note={GENERIC_REPORT_PRINT_NOTE} />
       </div>
     </div>

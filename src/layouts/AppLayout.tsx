@@ -21,7 +21,7 @@ export default function AppLayout() {
         <Header onMenuClick={() => setSidebarOpen(true)} />
         <div className="print:hidden"><WorkspaceTabs /></div>
         <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-          <div data-workspace-content className="w-full p-2 sm:p-3">
+          <div data-workspace-content className="w-full p-1 sm:p-1.5">
             <Outlet />
           </div>
         </main>

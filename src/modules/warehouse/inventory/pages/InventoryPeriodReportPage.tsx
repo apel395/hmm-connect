@@ -7,6 +7,7 @@ import api from "@/api/client";
 import { ExportButton } from "@/components/common/ReportActions";
 import ModuleSummary from "@/components/common/ModuleSummary";
 import PageHeader from "@/components/common/PageHeader";
+import ReportPicker from "@/components/reports/ReportPicker";
 import Pagination from "@/components/datatable/Pagination";
 import DataWorkspace, { WorkspaceFilters } from "@/components/workspace/DataWorkspace";
 import Card from "@/components/ui/Card";
@@ -338,14 +339,16 @@ export default function InventoryPeriodReportPage() {
   const summary = query.data;
   const filterKey = JSON.stringify(params);
   return (
-    <DataWorkspace area="Inventory">
+    <DataWorkspace area="Inventory" className="data-first">
       <PageHeader
         title="Stock Movement Summary"
         actions={
           <>
+            <ReportPicker />
             <ExportButton
               scope="filtered"
               format="excel"
+              label="Excel"
               disabled={!valid || query.isError || query.isLoading}
               loading={exporting}
               onClick={exportExcel}

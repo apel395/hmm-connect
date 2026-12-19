@@ -1,6 +1,9 @@
 import { journalFilterParams } from "./journalFilters";
 import { journalAllowsBulk } from "./journalState";
 import { GENERIC_REPORT_PRINT_NOTE } from "@/components/common/reportActionCopy";
+import { ExportButton } from "@/components/common/ReportActions";
+import WorkspaceFullscreenButton from "@/components/workspace/WorkspaceFullscreenButton";
+import { exportJournalRegisterXlsx } from "./journalExcel";
 import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,6 +34,15 @@ import FormRecoveryActions from "@/components/form/FormRecoveryActions";
 
 type Line = { account_id: number; debit: number; credit: number; description: string; department_id?: number | null; supplier_id?: number | null };
 const registerReturnKey = "journal-register-return";
+const workspaceFiltersKey = "journal-workspace-filters";
+
+function readWorkspaceFilters() {
+  try {
+    return new URLSearchParams(window.sessionStorage.getItem(workspaceFiltersKey) ?? "");
+  } catch {
+    return new URLSearchParams();
+  }
+}
 
 function restoreRegisterFilters(query: string) {
   try {
@@ -91,6 +103,7 @@ export default function JournalListPage() {
   };
   const discardInput = () => { recovery.clear(); setCopiedFromId(undefined); setOpen(false); setPostingDate(todayLocal()); setDocumentNumber(""); setDescription("Salary journal"); setBusinessUnitId(undefined); setDepartmentId(undefined); setLocationId(undefined); setLines([blankLine(), blankLine()]); };
   const [selected, setSelected] = useState<number[]>([]);
+  const [exporting, setExporting] = useState(false);
 
   const filterParams = journalFilterParams({search,status,business_unit_id:filterUnitId,location_id:filterLocationId,supplier_id:filterSupplierId,
     date_from:dateFrom,date_to:dateTo,account_id:filterAccountId,department_id:filterDepartmentId,reference_type:referenceType,
@@ -109,8 +122,9 @@ export default function JournalListPage() {
     const query = urlFilters.toString();
     if (!scope.data || appliedQuery.current===query) return;
     appliedQuery.current=query;
-    const saved = restoreRegisterFilters(query);
-    const filters = query && !saved.size ? urlFilters : saved;
+    const saved = query ? restoreRegisterFilters(query) : new URLSearchParams();
+    const workspace = query ? new URLSearchParams() : readWorkspaceFilters();
+    const filters = saved.size ? saved : query ? urlFilters : workspace;
     const unit=Number(filters.get("business_unit_id"))||undefined;
     const location=Number(filters.get("location_id"))||undefined;
     setFilterUnitId(!scope.data.location_locked&&filters.get("business_unit_id")==="all"?undefined:unit&&scope.data.units.some(row=>row.id===unit)?unit:scope.data.default_business_unit_id??undefined);
@@ -124,9 +138,24 @@ export default function JournalListPage() {
     setFilterSupplierId(Number(filters.get("supplier_id"))||undefined);
     setReferenceType(filters.get("reference_type")||"");
     setBalanceState(filters.get("balance_state")||"ALL");setDifferenceAmount(filters.get("difference_amount")||"");
-    setShowFilters(saved.size ? filters.get("more_filters") === "1" : Boolean(query));
-    setPage(saved.size ? Math.max(1, Number(filters.get("page")) || 1) : 1);setScopeReady(true);
+    setShowFilters(filters.has("more_filters") ? filters.get("more_filters") === "1" : Boolean(query && !saved.size));
+    if (filters.get("page_size") === "100") setPageSize(100);
+    setPage(filters.size ? Math.max(1, Number(filters.get("page")) || 1) : 1);setScopeReady(true);
   }, [scope.data,urlFilters]);
+  useEffect(() => {
+    if (!scopeReady) return;
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filterParams)) {
+      if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
+    }
+    params.set("business_unit_id", filterUnitId ? String(filterUnitId) : "all");
+    params.set("location_id", filterLocationId ? String(filterLocationId) : "all");
+    params.set("page", String(page));
+    params.set("page_size", String(pageSize));
+    params.set("more_filters", showFilters ? "1" : "0");
+    try { window.sessionStorage.setItem(workspaceFiltersKey, params.toString()); } catch { /* storage unavailable */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeReady, search, status, filterUnitId, filterLocationId, filterSupplierId, dateFrom, dateTo, filterAccountId, filterDepartmentId, referenceType, balanceState, differenceAmount, page, pageSize, showFilters]);
   useEffect(() => { setSelected([]); }, [page,pageSize,search,status,filterUnitId,filterLocationId,filterSupplierId,dateFrom,dateTo,filterAccountId,filterDepartmentId,referenceType,balanceState,differenceAmount]);
   useEffect(() => window.localStorage.setItem("journal-page-size", String(pageSize)), [pageSize]);
   useEffect(() => { if (open && !businessUnitId && businessUnits.data?.length === 1) setBusinessUnitId(businessUnits.data[0].id); }, [open, businessUnitId, businessUnits.data]);
@@ -220,6 +249,17 @@ export default function JournalListPage() {
     differenceAmount && `Difference: ${differenceAmount}`,
   ].filter(Boolean) as string[];
 
+  const exportRegister = async () => {
+    setExporting(true);
+    try {
+      await exportJournalRegisterXlsx(filterParams);
+    } catch {
+      toast.error("Journal register Excel export failed.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return <DataWorkspace area="Accounting" className="journal-register-workspace data-first">
     <div className="df-toolbar print:hidden" aria-label="Journal register toolbar">
       <input className="df-search" placeholder="Journal no., document, or description" aria-label="Find a journal" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
@@ -232,8 +272,10 @@ export default function JournalListPage() {
       </select>
       <Button type="button" size="sm" variant="outline" aria-expanded={showFilters} onClick={() => setShowFilters(value => !value)}><SlidersHorizontal size={14}/> Filters{advancedFilterCount ? ` (${advancedFilterCount})` : ""}</Button>
       <div className="ml-auto flex items-center gap-1">
-        <Button variant="outline" size="sm" onClick={() => setBulkImportOpen(true)}>Import</Button>
+        <ExportButton scope="filtered" format="excel" label="Excel" disabled={!scopeReady || exporting} loading={exporting} onClick={exportRegister} />
         <PrintPreviewButton src={printSrc} title="Journal Register" ariaLabel="Preview journal register" label="Print" note={GENERIC_REPORT_PRINT_NOTE} />
+        <WorkspaceFullscreenButton />
+        <Button variant="outline" size="sm" onClick={() => setBulkImportOpen(true)}>Import</Button>
         <Button size="sm" disabled={!scopeReady} onClick={openCreate}>+ New Journal</Button>
       </div>
     </div>
