@@ -16,6 +16,8 @@ import {
   ChevronRight,
   Columns3,
   ListFilter,
+  Maximize2,
+  Minimize2,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -101,9 +103,20 @@ export default function InventoryPage() {
     [showTotals, setShowTotals] = useState(false),
     [byLocation, setByLocation] = useState(false);
   const [selected, setSelected] = useState<Inventory | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    document.body.classList.toggle("workspace-fullscreen", fullscreen);
+    return () => document.body.classList.remove("workspace-fullscreen");
+  }, [fullscreen]);
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setFullscreen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [fullscreen]);
   const [columns, setColumns] = useState<StockColumn[]>(savedColumns);
   const [compact, setCompact] = useState(
-    () => window.localStorage.getItem("mmh-stock-density") === "dense",
+    () => window.localStorage.getItem("mmh-stock-density") !== "comfortable",
   );
   const searchRef = useRef<HTMLInputElement>(null),
     columnsRef = useRef<HTMLDivElement>(null);
@@ -279,7 +292,7 @@ export default function InventoryPage() {
     setSelected(null);
   };
   return (
-    <section className="inventory-workspace inventory-print-report">
+    <section className={`inventory-workspace inventory-print-report ${fullscreen ? "is-fullscreen" : ""}`.trim()}>
       <InventoryReportHeading
         title="Inventory"
         context={context}
@@ -420,13 +433,13 @@ export default function InventoryPage() {
                       checked={compact}
                       onChange={(e) => setCompact(e.target.checked)}
                     />
-                    Extra compact rows
+                    Excel-dense rows
                   </label>
                   <button
                     className="stock-menu-reset"
                     onClick={() => {
                       setColumns(defaultColumns);
-                      setCompact(false);
+                      setCompact(true);
                     }}
                   >
                     Reset table layout
@@ -442,6 +455,16 @@ export default function InventoryPage() {
               onClick={() => void refresh()}
             >
               <RefreshCw size={15} className={fetching ? "animate-spin" : ""} />
+            </button>
+            <button
+              type="button"
+              className="stock-tool"
+              title={fullscreen ? "Exit fullscreen table view" : "Fullscreen table view"}
+              aria-label={fullscreen ? "Exit fullscreen table view" : "Fullscreen table view"}
+              aria-pressed={fullscreen}
+              onClick={() => setFullscreen((value) => !value)}
+            >
+              {fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </button>
             <InventoryPrintButton
               disabled={invalidRange || !data}

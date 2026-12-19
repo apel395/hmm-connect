@@ -9,6 +9,7 @@ import { ChevronDown, ChevronRight, Info, Layers3, List, RotateCw, Rows3, Slider
 import { ExportButton } from "@/components/common/ReportActions";
 import ModuleSummary, { type SummaryMetric } from "@/components/common/ModuleSummary";
 import PageHeader from "@/components/common/PageHeader";
+import ReportPicker from "@/components/reports/ReportPicker";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import Empty from "@/components/ui/Empty";
@@ -44,14 +45,26 @@ const glMonthStart = `${glToday.slice(0, 7)}-01`;
 
 export default function GeneralLedgerPage() {
   const [searchParams] = useSearchParams();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(() => Number(window.localStorage.getItem("ledger-page-size")) === 100 ? 100 : 50);
+  const [initialState] = useState(() => {
+    let saved: { filters?: Record<string, string>; page?: number; pageSize?: number } | null = null;
+    try { saved = JSON.parse(window.sessionStorage.getItem("gl-workspace-filters") ?? "null"); } catch { /* storage unavailable */ }
+    const hasUrl = searchParams.toString().length > 0;
+    const defaults = { account_ids: searchParams.get("account_ids") || "", search: searchParams.get("search") || "", search_type: searchParams.get("search_type") || "ALL", account_id: searchParams.get("account_id") || "", account_from_id: searchParams.get("account_from_id") || "", account_to_id: searchParams.get("account_to_id") || "", date_from: searchParams.get("date_from") ?? glMonthStart, date_to: searchParams.get("date_to") ?? glToday, reference_type: searchParams.get("reference_type") || "", supplier_id: searchParams.get("supplier_id") || "", department_id: searchParams.get("department_id") || "", location_id: searchParams.get("location_id") || "", business_unit_id: searchParams.get("business_unit_id") || "" };
+    const localPageSize = Number(window.localStorage.getItem("ledger-page-size")) === 100 ? 100 : 50;
+    return {
+      filters: hasUrl ? defaults : { ...defaults, ...(saved?.filters ?? {}) },
+      page: hasUrl ? 1 : Math.max(1, Number(saved?.page) || 1),
+      pageSize: hasUrl ? localPageSize : ([50, 100, 200].includes(Number(saved?.pageSize)) ? Number(saved?.pageSize) : localPageSize),
+    };
+  });
+  const [page, setPage] = useState(initialState.page);
+  const [pageSize, setPageSize] = useState(initialState.pageSize);
   const [showFilters, setShowFilters] = useState(false);
   const [showDisplayTools, setShowDisplayTools] = useState(false);
   const [denseRows, setDenseRows] = useState(() => window.localStorage.getItem("gl-row-density") !== "comfortable");
   const [groupByAccount, setGroupByAccount] = useState(true);
   const [collapsedAccounts, setCollapsedAccounts] = useState<number[]>([]);
-  const [filters, setFilters] = useState<any>({ account_ids: searchParams.get("account_ids") || "", search: searchParams.get("search") || "", search_type: searchParams.get("search_type") || "ALL", account_id: searchParams.get("account_id") || "", account_from_id: searchParams.get("account_from_id") || "", account_to_id: searchParams.get("account_to_id") || "", date_from: searchParams.get("date_from") ?? glMonthStart, date_to: searchParams.get("date_to") ?? glToday, reference_type: searchParams.get("reference_type") || "", supplier_id: searchParams.get("supplier_id") || "", department_id: searchParams.get("department_id") || "", location_id: searchParams.get("location_id") || "", business_unit_id: searchParams.get("business_unit_id") || "" });
+  const [filters, setFilters] = useState<any>(initialState.filters);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const params = Object.fromEntries(Object.entries({ ...filters, page, page_size: pageSize }).filter(([, value]) => value !== ""));
@@ -71,6 +84,9 @@ export default function GeneralLedgerPage() {
   }, [businessUnits.data, filters.business_unit_id]);
   useEffect(() => window.localStorage.setItem("ledger-page-size", String(pageSize)), [pageSize]);
   useEffect(() => window.localStorage.setItem("gl-row-density", denseRows ? "dense" : "comfortable"), [denseRows]);
+  useEffect(() => {
+    try { window.sessionStorage.setItem("gl-workspace-filters", JSON.stringify({ filters, page, pageSize })); } catch { /* storage unavailable */ }
+  }, [filters, page, pageSize]);
   const input = "h-9 rounded border border-slate-300 bg-white px-2 text-[13px] leading-5";
   const activeAdvancedFilters = ["search_type","account_id","account_ids","account_from_id","account_to_id","reference_type","supplier_id","department_id","location_id"].filter(key => filters[key] && (key !== "search_type" || filters[key] !== "ALL")).length;
   const lookupLabel = (rows: any[] | undefined, id: string, fallback: string) => {
@@ -197,6 +213,15 @@ export default function GeneralLedgerPage() {
 
   // Windowing keeps the full, correct grouped dataset in memory without mounting
   // ~19,000 table rows at once — that render cost was the main load-time spike.
+  const [compactDesktop, setCompactDesktop] = useState(() => typeof window === "undefined" || !window.matchMedia || window.matchMedia("(min-width: 768px)").matches);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const media = window.matchMedia("(min-width: 768px)");
+    const update = () => setCompactDesktop(media.matches);
+    update();
+    media.addEventListener?.("change", update);
+    return () => media.removeEventListener?.("change", update);
+  }, []);
   const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
   useEffect(() => {
@@ -208,15 +233,18 @@ export default function GeneralLedgerPage() {
   const groupedItems = useMemo<GroupItem[]>(() => {
     if (!groupByAccount) return [];
     const items: GroupItem[] = [];
+    const groupHeight = compactDesktop ? 44 : 50;
+    const rowHeight = compactDesktop ? 18 : 30;
+    const totalHeight = compactDesktop ? 20 : 26;
     for (const group of accountGroups) {
-      items.push({ kind: "group", group, height: 52 });
+      items.push({ kind: "group", group, height: groupHeight });
       if (!collapsedAccounts.includes(group.id)) {
-        for (const row of group.rows) items.push({ kind: "row", row, height: 32 });
-        items.push({ kind: "total", group, height: 28 });
+        for (const row of group.rows) items.push({ kind: "row", row, height: rowHeight });
+        items.push({ kind: "total", group, height: totalHeight });
       }
     }
     return items;
-  }, [groupByAccount, accountGroups, collapsedAccounts]);
+  }, [groupByAccount, accountGroups, collapsedAccounts, compactDesktop]);
   const rowVirtualizer = useVirtualizer({
     count: groupedItems.length,
     getScrollElement: () => scrollEl,
@@ -231,7 +259,7 @@ export default function GeneralLedgerPage() {
   // changes, collapses, or a refetched report — that was the trailing blank.
   useEffect(() => {
     rowVirtualizer.measure();
-  }, [denseRows, collapsedAccounts, groupedReport.data, groupByAccount, rowVirtualizer]);
+  }, [denseRows, collapsedAccounts, groupedReport.data, groupByAccount, compactDesktop, rowVirtualizer]);
 
   const printHeader = (() => {
     const parts: string[] = [];
@@ -303,7 +331,7 @@ export default function GeneralLedgerPage() {
   };
   return <DataWorkspace area="Accounting" className="print-document gl-data-first"><style>{`@page{size:landscape;margin:10mm}
     body:has(.gl-data-first) [data-workspace-content] { padding: 3px 5px !important; }
-    .gl-data-first { height: calc(100dvh - 94px) !important; gap: 3px !important; }
+    .gl-data-first { height: calc(100dvh - 78px) !important; gap: 3px !important; }
     .gl-data-first > * { flex-shrink: 0; }
     .gl-data-first .gl-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 0 0 auto; }
     .gl-data-first .gl-toolbar :is(input,select,button) { height: 28px !important; min-height: 28px !important; font-size: 12px !important; }
@@ -320,19 +348,28 @@ export default function GeneralLedgerPage() {
     .gl-data-first .gl-state-alert { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; border: 1px solid #fecaca; border-radius: 6px; background: #fef2f2; color: #b91c1c; text-align: left; }
     .gl-data-first .workspace-data { flex: 1 1 0 !important; min-height: 0 !important; }
     .gl-data-first .gl-ledger-viewport { min-height: 0 !important; max-height: none !important; }
-    .gl-compact-ledger tbody tr td { padding: 3px 8px; font-size: 13px; line-height: 17px; }
-    .gl-compact-ledger thead tr th { height: 26px; padding: 4px 8px; font-size: 11px; }
-    .gl-compact-ledger tbody tr button { line-height: 17px; }
+    .gl-compact-ledger tbody tr td { padding: 2px 8px; font-size: 12px; line-height: 16px; }
+    .gl-compact-ledger thead tr th { height: 24px; padding: 3px 8px; font-size: 11px; }
+    .gl-compact-ledger tbody tr button { line-height: 16px; }
     .gl-compact-ledger .text-slate-400 { color: #475569 !important; }
     .gl-v-notice td { padding: 3px 10px !important; height: 24px; font-size: 11px; color: #92610a; background: #fffbeb; }
-    .gl-v-group td { height: 52px; padding: 2px 10px !important; }
-    .gl-v-total td { height: 28px; padding: 2px 10px !important; }
+    .gl-v-group td { height: 50px; padding: 2px 10px !important; }
+    .gl-v-total td { height: 26px; padding: 2px 10px !important; }
+    @media (min-width: 768px) {
+      .gl-compact-ledger tbody tr td { padding: 1px 8px; font-size: 11px; line-height: 14px; }
+      .gl-compact-ledger thead tr th { height: 21px; }
+      .gl-compact-ledger tbody tr button { line-height: 14px; }
+      .gl-v-group td { height: 44px; }
+      .gl-v-total td { height: 20px; padding: 1px 10px !important; }
+      .gl-compact-ledger tbody tr:nth-child(even) td { background-color: #fafcfd; }
+      .gl-compact-ledger tbody tr:hover td { background-color: #edf6f1; }
+    }
     .gl-v-spacer td { height: auto; padding: 0 !important; border: 0 !important; background: white; }
     .gl-group-toggle { min-height: 30px; }
     .gl-view-toggle button { min-height: 24px; }
     @media print { .gl-compact-ledger tbody tr td { padding: 4px 7px; font-size: 11px; } }
   `}</style>
-    <PageHeader className="print:hidden" title="General Ledger" description="Posted journal activity across accounts, with grouped balances and period debit, credit, and closing totals." />
+    <PageHeader className="print:hidden" title="General Ledger" description="Posted journal activity across accounts, with grouped balances and period debit, credit, and closing totals." actions={<ReportPicker />} />
     <div className="hidden print:block"><h1 className="text-2xl font-bold">MMH-Connect</h1><h2 className="text-xl font-semibold">General Ledger</h2><p className="text-xs text-slate-600">{printHeader}</p><p className="text-xs text-slate-500">Printed {new Date().toLocaleString()}</p></div>
     <div className="gl-toolbar print:hidden">
       <input className="gl-search" aria-label="Search general ledger" placeholder="Search journal, document, description, account..." value={filters.search} onChange={event => change("search", event.target.value)}/>
@@ -344,7 +381,7 @@ export default function GeneralLedgerPage() {
       </select>
       <Button type="button" size="md" variant="outline" title="Open transaction filters" aria-label="Open General Ledger filters" aria-expanded={showFilters} onClick={() => setShowFilters(true)}><SlidersHorizontal size={15}/><span className="sr-only">Filters</span>{activeAdvancedFilters ? <span className="text-xs">{activeAdvancedFilters}</span> : null}</Button>
       <Button type="button" size="md" variant="outline" title="Display preferences" aria-label="Ledger display preferences" onClick={() => setShowDisplayTools(true)}><Rows3 size={15}/><span className="sr-only">Display</span></Button>
-      <ExportButton scope="filtered" format="excel" size="md" loading={exporting} onClick={handleExport} />
+      <ExportButton scope="filtered" format="excel" label="Excel" size="md" loading={exporting} onClick={handleExport} />
       <PrintPreviewButton src={printSrc} title="General Ledger" ariaLabel="Preview general ledger" label="Print" />
     </div>
     {activeChips.length > 0 && <div className="gl-chips print:hidden">

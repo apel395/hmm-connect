@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import api from "@/api/client";
 import PageHeader from "@/components/common/PageHeader";
+import ReportPicker from "@/components/reports/ReportPicker";
 import { ExportButton } from "@/components/common/ReportActions";
 import PrintPreviewButton from "@/components/print/PrintPreviewButton";
 import Button from "@/components/ui/Button";
@@ -140,9 +141,10 @@ export default function AnnualFinancialStatementsPage({ printable = false }: { p
     </article>;
   }
 
-  return <DataWorkspace area="Reports">
+  return <DataWorkspace area="Reports" className="data-first">
     <PageHeader title="Laporan Keuangan" description={report ? `${report.scope_label} · Rupiah (IDR)` : undefined}
       actions={<>
+        <ReportPicker />
         <ExportButton format="excel" label="Excel" disabled={!report} loading={download.isPending} onClick={() => download.mutate()} />
         {report && <PrintPreviewButton src={`/reports/financial-statements/print?${printParams}`}
           title={statement?.title || "Laporan Keuangan"} label="Cetak" ariaLabel="Cetak laporan" />}
