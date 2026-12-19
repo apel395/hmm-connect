@@ -33,6 +33,7 @@ const ROUTE_ACCESS: RouteAccess[] = [
   { prefix: "/cash-", permission: "finance.view", legacyRoles: ["FINANCE", "GENERAL_MANAGER", "AUDITOR"] },
   { prefix: "/finance", permission: "finance.view", legacyRoles: ["FINANCE", "GENERAL_MANAGER", "AUDITOR"] },
   { prefix: "/balance-sheet", permission: "reports.view", legacyRoles: ["FINANCE", "GENERAL_MANAGER", "AUDITOR", "VIEWER"] },
+  { prefix: "/reports/financial-statements", permission: "finance.view", legacyRoles: ["FINANCE", "GENERAL_MANAGER", "AUDITOR", "VIEWER"] },
   { prefix: "/profit-loss", permission: "reports.view", legacyRoles: ["FINANCE", "GENERAL_MANAGER", "AUDITOR", "VIEWER"] },
   { prefix: "/inventory", permission: "inventory.view", legacyRoles: ["WAREHOUSE", "PURCHASING", "FINANCE", "GENERAL_MANAGER", "AUDITOR"] },
   { prefix: "/store-requests", permission: "store_request.view", legacyRoles: ["WAREHOUSE", "DEPARTMENT", "PURCHASING", "GENERAL_MANAGER", "AUDITOR"] },

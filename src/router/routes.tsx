@@ -55,6 +55,7 @@ import CashFlowDashboardPage from "@/modules/finance/cash-flow/CashFlowDashboard
 import CashAccountsPage from "@/modules/finance/cash-flow/CashAccountsPage";
 import CashAccountActivityPage from "@/modules/finance/cash-flow/CashAccountActivityPage";
 import CashFlowStatementPage from "@/modules/finance/cash-flow/CashFlowStatementPage";
+import AnnualFinancialStatementsPage from "@/modules/finance/financial-statements/AnnualFinancialStatementsPage";
 import BankTransferListPage from "@/modules/finance/cash-flow/BankTransferListPage";
 import BankTransferDetailPage from "@/modules/finance/cash-flow/BankTransferDetailPage";
 import BankTransferPrintPage from "@/modules/finance/cash-flow/BankTransferPrintPage";
@@ -304,6 +305,8 @@ const router = createBrowserRouter([
       { path: "inventory", element: <InventoryPage /> },
       { path: "inventory/movements", element: <InventoryMovementPage /> },
       { path: "reports/inventory", element: <InventoryReportsPage /> },
+      { path: "reports/financial-statements", element: <AnnualFinancialStatementsPage /> },
+      { path: "reports/financial-statements/print", element: <AnnualFinancialStatementsPage printable /> },
       { path: "reports/purchasing", element: <PermissionGuard permission="reports.purchasing" legacyRoles={["SYSTEM_ADMINISTRATOR", "PURCHASING", "WAREHOUSE", "FINANCE", "GENERAL_MANAGER", "AUDITOR"]}><PurchasingReportsPage /></PermissionGuard> },
       { path: "stock-adjustments", element: <StockAdjustmentPage /> },
       { path: "store-requests", element: <StoreRequestPage /> },
