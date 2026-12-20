@@ -103,6 +103,7 @@ import PosOperationsPage from "@/modules/pos/pages/PosOperationsPage";
 import PosSalesPage from "@/modules/pos/pages/PosSalesPage";
 import PosReceiptPrintPage from "@/modules/pos/pages/PosReceiptPrintPage";
 import PurchasingReportsPage from "@/modules/purchasing/reports/PurchasingReportsPage";
+import ReportsWorkspacePage from "@/modules/reports/ReportsWorkspacePage";
 import ProductPage from "@/modules/master/products/pages/ProductPage";
 import SupplierPage from "@/modules/master/suppliers/pages/SupplierPage";
 import WarehousePage from "@/modules/master/warehouses/WarehousePage";
@@ -304,6 +305,7 @@ const router = createBrowserRouter([
       { path: "inventory/period-report", element: <InventoryPeriodReportPage /> },
       { path: "inventory", element: <InventoryPage /> },
       { path: "inventory/movements", element: <InventoryMovementPage /> },
+      { path: "reports", element: <ReportsWorkspacePage /> },
       { path: "reports/inventory", element: <InventoryReportsPage /> },
       { path: "reports/financial-statements", element: <AnnualFinancialStatementsPage /> },
       { path: "reports/financial-statements/print", element: <AnnualFinancialStatementsPage printable /> },

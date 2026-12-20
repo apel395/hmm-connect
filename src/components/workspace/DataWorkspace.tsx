@@ -9,8 +9,8 @@ export default function DataWorkspace({ area, children, className = "" }: {
   className?: string;
 }) {
   const [dense, setDense] = useState(() => {
-    try { return localStorage.getItem("mmh-workspace-density") === "dense"; }
-    catch { return false; }
+    try { return localStorage.getItem("mmh-workspace-density") !== "compact"; }
+    catch { return true; }
   });
   const toggleDensity = () => setDense(current => {
     const next = !current;

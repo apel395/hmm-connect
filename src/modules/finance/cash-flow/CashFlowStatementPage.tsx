@@ -1,2 +1,146 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Printer } from "lucide-react";
+import { toast } from "sonner";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
+import PageHeader from "@/components/common/PageHeader";
+import { ExportButton } from "@/components/common/ReportActions";
 import ReportUnitButtons from "@/components/reports/ReportUnitButtons";
-import{useState}from"react";import{useQuery}from"@tanstack/react-query";import{Printer}from"lucide-react";import PageHeader from"@/components/common/PageHeader";import Button from"@/components/ui/Button";import Card from"@/components/ui/Card";import SearchableSelect from"@/components/form/SearchableSelect";import{listLocations}from"@/modules/admin/organization/api";import{getCashStatement}from"./api";const money=(v:any)=>Number(v||0).toLocaleString();export default function CashFlowStatementPage(){const[f,setF]=useState({date_from:"",date_to:"",location_id:undefined as number|undefined,business_unit_id:undefined as number|undefined}),locations=useQuery({queryKey:["cf-statement-filter-locations",f.business_unit_id],queryFn:()=>listLocations({is_active:true,business_unit_id:f.business_unit_id})}),q=useQuery({queryKey:["cash-statement",f],queryFn:()=>getCashStatement(f)});const x=q.data;return <div className="space-y-6"><PageHeader title="Cash Flow Statement" description="Direct method · posted cash transactions" actions={<Button variant="outline" onClick={()=>window.print()}><Printer size={16}/> Print</Button>}/><ReportUnitButtons value={f.business_unit_id} onChange={id=>setF({...f,business_unit_id:Number(id)||undefined,location_id:undefined})}/><Card><div className="flex flex-wrap items-end gap-3"><input type="date" className="h-10 rounded border px-3" value={f.date_from} onChange={e=>setF({...f,date_from:e.target.value})}/><input type="date" className="h-10 rounded border px-3" value={f.date_to} onChange={e=>setF({...f,date_to:e.target.value})}/><div className="min-w-[240px]"><SearchableSelect label="Location" value={f.location_id} disabled={locations.isLoading} placeholder={locations.isLoading?"Loading locations...":"Type location code or name..."} options={(locations.data??[]).map((item:any)=>({id:item.id,label:`${item.code} — ${item.name}`,keywords:[item.code??"",item.name??""]}))} onChange={id=>setF({...f,location_id:id})}/></div></div></Card>{Number(x?.unclassified_transactions)>0&&<div className="rounded border border-amber-300 bg-amber-50 p-3">Some cash transactions are unclassified and require review.</div>}{["operating","investing","financing","unclassified"].map(key=><Card key={key}><h2 className="mb-3 font-semibold uppercase">{key} Activities</h2><table className="table-grid w-full text-sm"><thead><tr><th className="text-left">Transaction Group</th><th>Inflow</th><th>Outflow</th><th>Net</th></tr></thead><tbody>{x?.[key]?.items.map((r:any)=><tr key={r.transaction_group} className="border-t"><td>{r.transaction_group}</td><td className="text-right">{money(r.inflow)}</td><td className="text-right">{money(r.outflow)}</td><td className="text-right">{money(r.net)}</td></tr>)}</tbody><tfoot><tr className="font-bold"><td>Net {key}</td><td/><td/><td className="text-right">{money(x?.[key]?.net)}</td></tr></tfoot></table></Card>)}<Card><div className="grid gap-4 text-right md:grid-cols-3"><div><small>Opening Cash</small><div className="font-bold">{money(x?.opening_cash)}</div></div><div><small>Net Change in Cash</small><div className="font-bold">{money(x?.net_change_in_cash)}</div></div><div><small>Closing Cash</small><div className="font-bold">{money(x?.closing_cash)}</div></div></div></Card></div>}
+import ReportPicker from "@/components/reports/ReportPicker";
+import Card from "@/components/ui/Card";
+import Button from "@/components/ui/Button";
+import Loading from "@/components/ui/Loading";
+import SearchableSelect from "@/components/form/SearchableSelect";
+import { listLocations } from "@/modules/admin/organization/api";
+import { getCashStatement } from "./api";
+import { excelDate, numberOrBlank, writeExcelWorkbook } from "@/utils/excelWorkbook";
+
+type CashFlowItem = { transaction_group: string; inflow: number | string; outflow: number | string; net: number | string };
+type CashFlowSection = { items?: CashFlowItem[]; net?: number | string };
+type CashStatement = Record<string, CashFlowSection | number | string | undefined> & {
+  opening_cash?: number | string;
+  net_change_in_cash?: number | string;
+  closing_cash?: number | string;
+  unclassified_transactions?: number;
+};
+
+const SECTIONS = ["operating", "investing", "financing", "unclassified"] as const;
+const money = (value: unknown) => Number(value || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export default function CashFlowStatementPage() {
+  const [filters, setFilters] = useState({
+    date_from: "",
+    date_to: "",
+    location_id: undefined as number | undefined,
+    business_unit_id: undefined as number | undefined,
+  });
+  const [exporting, setExporting] = useState(false);
+  const locations = useQuery({
+    queryKey: ["cf-statement-filter-locations", filters.business_unit_id],
+    queryFn: () => listLocations({ is_active: true, business_unit_id: filters.business_unit_id }),
+  });
+  const query = useQuery({ queryKey: ["cash-statement", filters], queryFn: () => getCashStatement(filters) });
+  const data = (query.data ?? {}) as CashStatement;
+
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      const summaryRows: (string | number | Date | null)[][] = [
+        ["Date from", excelDate(filters.date_from), filters.date_from || "Beginning"],
+        ["Date to", excelDate(filters.date_to), filters.date_to || "Current"],
+        ["Opening Cash", numberOrBlank(data.opening_cash), null],
+        ["Net Change in Cash", numberOrBlank(data.net_change_in_cash), null],
+        ["Closing Cash", numberOrBlank(data.closing_cash), null],
+      ];
+      const format = { 1: "#,##0.00" };
+      const sheets = [
+        {
+          name: "Cash Flow Summary",
+          headers: ["Metric", "Value", "Basis"],
+          rows: summaryRows,
+          widths: [24, 18, 18],
+          formats: format,
+        },
+        ...SECTIONS.map((section) => {
+          const payload = (data[section] ?? {}) as CashFlowSection;
+          const rows = (payload.items ?? []).map((row) => [
+            row.transaction_group,
+            numberOrBlank(row.inflow) ?? 0,
+            numberOrBlank(row.outflow) ?? 0,
+            numberOrBlank(row.net) ?? 0,
+          ]);
+          return {
+            name: `${section.charAt(0).toUpperCase()}${section.slice(1)}`,
+            headers: ["Transaction Group", "Inflow", "Outflow", "Net"],
+            rows,
+            totals: [["Net " + section, null, null, numberOrBlank(payload.net) ?? 0]],
+            widths: [38, 18, 18, 18],
+            formats: { 1: "#,##0.00", 2: "#,##0.00", 3: "#,##0.00" },
+          };
+        }),
+      ];
+      writeExcelWorkbook("cash-flow-statement", sheets);
+    } catch {
+      toast.error("Cash Flow Excel export failed.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <DataWorkspace area="Reports" className="data-first">
+      <PageHeader
+        title="Cash Flow Statement"
+        description="Direct method · posted cash transactions"
+        actions={<>
+          <ReportPicker />
+          <ExportButton scope="filtered" format="excel" label="Excel" disabled={!query.data || exporting} loading={exporting} onClick={exportExcel} />
+          <Button variant="outline" size="sm" onClick={() => window.print()}><Printer size={14} /> Print</Button>
+        </>}
+      />
+      <div className="df-toolbar print:hidden" aria-label="Cash flow toolbar">
+        <ReportUnitButtons value={filters.business_unit_id ? String(filters.business_unit_id) : ""} onChange={(id) => setFilters({ ...filters, business_unit_id: Number(id) || undefined, location_id: undefined })} />
+        <label className="flex items-center gap-1 text-[11px] text-slate-600">From<input type="date" aria-label="Date from" className="df-field" value={filters.date_from} onChange={(event) => setFilters({ ...filters, date_from: event.target.value })} /></label>
+        <label className="flex items-center gap-1 text-[11px] text-slate-600">To<input type="date" aria-label="Date to" className="df-field" value={filters.date_to} onChange={(event) => setFilters({ ...filters, date_to: event.target.value })} /></label>
+        <div className="min-w-[220px]">
+          <SearchableSelect label="Location" value={filters.location_id} disabled={locations.isLoading} placeholder={locations.isLoading ? "Loading locations..." : "Type location code or name..."} options={(locations.data ?? []).map((item: any) => ({ id: item.id, label: `${item.code} — ${item.name}`, keywords: [item.code ?? "", item.name ?? ""] }))} onChange={(id) => setFilters({ ...filters, location_id: id })} />
+        </div>
+      </div>
+      {Number(data.unclassified_transactions) > 0 && <div role="alert" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">Some cash transactions are unclassified and require review.</div>}
+      {query.isLoading ? <Loading message="Loading cash flow statement…" /> : query.isError ? <div role="alert" className="rounded border border-red-200 p-3 text-sm text-red-700">Cash flow statement could not be loaded.</div> : (
+        <>
+          <div className="df-chips print:hidden" aria-label="Cash flow summary">
+            <span className="df-chip">Opening Cash <strong>{money(data.opening_cash)}</strong></span>
+            <span className="df-chip">Net Change <strong>{money(data.net_change_in_cash)}</strong></span>
+            <span className="df-chip">Closing Cash <strong>{money(data.closing_cash)}</strong></span>
+          </div>
+          <div className="workspace-report-grid cash-flow-grid">
+            {SECTIONS.map((section) => {
+              const payload = (data[section] ?? {}) as CashFlowSection;
+              return (
+                <Card key={section} className="workspace-data workspace-table-scroll cash-flow-card p-0">
+                  <h2 className="cash-flow-heading">{section} Activities</h2>
+                  <table className="table-grid w-full text-left text-xs">
+                    <thead><tr><th>Transaction Group</th><th className="text-right">Inflow</th><th className="text-right">Outflow</th><th className="text-right">Net</th></tr></thead>
+                    <tbody>
+                      {(payload.items ?? []).map((row) => (
+                        <tr key={row.transaction_group}>
+                          <td>{row.transaction_group}</td>
+                          <td className="text-right tabular-nums">{money(row.inflow)}</td>
+                          <td className="text-right tabular-nums">{money(row.outflow)}</td>
+                          <td className="text-right tabular-nums">{money(row.net)}</td>
+                        </tr>
+                      ))}
+                      {!(payload.items ?? []).length && <tr><td colSpan={4} className="text-center text-slate-500">No transactions</td></tr>}
+                    </tbody>
+                    <tfoot><tr className="font-semibold"><td>Net {section}</td><td /><td /><td className="text-right tabular-nums">{money(payload.net)}</td></tr></tfoot>
+                  </table>
+                </Card>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </DataWorkspace>
+  );
+}

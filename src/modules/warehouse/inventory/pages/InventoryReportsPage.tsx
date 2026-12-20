@@ -3,9 +3,17 @@ import ReportUnitButtons from "@/components/reports/ReportUnitButtons";
 import InventoryPrintButton from "@/components/print/InventoryPrintButton";
 import { inventoryPeriodValuationReport, lowStockReport, warehouseMovementReport } from "@/modules/warehouse/inventory/print/reports";
 import InventoryReportHeading from "@/components/print/InventoryReportHeading";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
+import { ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
 import api from "@/api/client";
+import { ExportButton } from "@/components/common/ReportActions";
+import ReportPicker from "@/components/reports/ReportPicker";
+import CoaMappingPanel from "@/components/reports/CoaMappingPanel";
+import useAuthStore from "@/store/auth";
+import { collectAllPages, numberOrBlank, writeExcelWorkbook } from "@/utils/excelWorkbook";
 import PageHeader from "@/components/common/PageHeader";
 import Card from "@/components/ui/Card";
 import Loading from "@/components/ui/Loading";
@@ -41,10 +49,23 @@ export default function InventoryReportsPage() {
   const accounts = useQuery({ queryKey: ["inventory-coa-filter"], queryFn: inventoryApi.accounts });
   const selectedAccount = accounts.data?.find((row) => String(row.id) === account);
   const accountLabel = selectedAccount ? `${selectedAccount.account_number} · ${selectedAccount.account_name}` : "All inventory accounts";
-  const [section, setSection] = useState<Section>("valuation");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedSection = searchParams.get("section");
+  const initialSection: Section = requestedSection === "by-warehouse" || requestedSection === "low-stock" ? requestedSection : "valuation";
+  const [section, setSection] = useState<Section>(initialSection);
+  useEffect(() => {
+    const next = searchParams.get("section");
+    if (next === "valuation" || next === "by-warehouse" || next === "low-stock") {
+      setSection(next);
+      setLowStockPage(1);
+    }
+  }, [searchParams]);
   const [from,setFrom]=useState(()=>todayLocal().slice(0,8)+'01');
   const [to,setTo]=useState(todayLocal);
   const [lowStockPage, setLowStockPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
+  const [mappingOpen, setMappingOpen] = useState(false);
+  const canManage = useAuthStore((state) => state.hasPermission("finance.manage"));
 
   const valid = !!from && !!to && from <= to;
   const lowStockScope = { as_of: to || undefined, business_unit_id: Number(unit) || undefined, account_id: Number(account) || undefined };
@@ -132,21 +153,127 @@ export default function InventoryReportsPage() {
   const lowStockTotal = lowStockData.total_items ?? 0;
   const lowStockPages = Math.max(lowStockData.total_pages ?? 1, 1);
 
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      if (section === "valuation" || section === "by-warehouse") {
+        const rows = await collectAllPages<PeriodRow>(async (page) => {
+          const payload = (await api.get("/inventory/period-report", { params: { ...periodParams, page, page_size: 100 } })).data;
+          return { items: payload.items ?? [], total_pages: Number(payload.total_pages ?? 0), total_items: Number(payload.total_items ?? 0) };
+        });
+        if (section === "valuation") {
+          const sheetRows = rows.map((row) => [
+            row.inventory_account_code ?? "Unmapped",
+            row.inventory_account_name ?? "",
+            row.product_code ?? "",
+            row.product_name ?? "",
+            row.warehouse ?? "",
+            row.uom ?? "",
+            numberOrBlank(row.opening_value) ?? 0,
+            numberOrBlank(row.in_value) ?? 0,
+            numberOrBlank(row.out_value) ?? 0,
+            numberOrBlank(row.closing_value) ?? 0,
+          ]);
+          const totals = ["TOTAL", null, null, null, null, null,
+            sheetRows.reduce((sum, row) => sum + Number(row[6] ?? 0), 0),
+            sheetRows.reduce((sum, row) => sum + Number(row[7] ?? 0), 0),
+            sheetRows.reduce((sum, row) => sum + Number(row[8] ?? 0), 0),
+            sheetRows.reduce((sum, row) => sum + Number(row[9] ?? 0), 0),
+          ];
+          writeExcelWorkbook("inventory-valuation", [{
+            name: "Valuation",
+            headers: ["COA Code", "COA Account", "Item Code", "Item", "Warehouse", "UOM", "Opening", "In", "Out", "Closing"],
+            rows: sheetRows,
+            totals: [totals],
+            widths: [16, 28, 16, 34, 22, 8, 18, 18, 18, 18],
+            formats: { 6: "#,##0.00", 7: "#,##0.00", 8: "#,##0.00", 9: "#,##0.00" },
+          }]);
+        } else {
+          const grouped = new Map<number, { name: string; opening: number; inValue: number; outValue: number; closing: number; accounts: Record<string, number> }>();
+          for (const row of rows) {
+            const id = Number(row.warehouse_id);
+            const current = grouped.get(id) ?? { name: row.warehouse, opening: 0, inValue: 0, outValue: 0, closing: 0, accounts: {} as Record<string, number> };
+            current.opening += Number(row.opening_value ?? 0);
+            current.inValue += Number(row.in_value ?? 0);
+            current.outValue += Number(row.out_value ?? 0);
+            current.closing += Number(row.closing_value ?? 0);
+            const key = row.inventory_account_code || "Unmapped";
+            current.accounts[key] = (current.accounts[key] ?? 0) + Number(row.closing_value ?? 0);
+            grouped.set(id, current);
+          }
+          const accountKeys = [...new Set(rows.map((row) => row.inventory_account_code || "Unmapped"))].sort();
+          const warehouseRows = [...grouped.values()].sort((a, b) => a.name.localeCompare(b.name)).map((row) => [
+            row.name, row.opening, row.inValue, row.outValue, row.closing, ...accountKeys.map((key) => row.accounts[key] ?? 0),
+          ]);
+          const totals = ["TOTAL", ...warehouseRows.reduce<number[]>((sums, row) => sums.map((sum, index) => sum + Number(row[index + 1] ?? 0)), [0, 0, 0, 0, ...accountKeys.map(() => 0)])];
+          writeExcelWorkbook("inventory-by-warehouse", [{
+            name: "By Warehouse",
+            headers: ["Warehouse", "Opening", "In", "Out", "Closing", ...accountKeys],
+            rows: warehouseRows.map((row) => row as (string | number)[]),
+            totals: [totals],
+            widths: [30, 18, 18, 18, 18, ...accountKeys.map(() => 18)],
+            formats: Object.fromEntries(Array.from({ length: accountKeys.length + 4 }, (_, index) => [index + 1, "#,##0.00"])),
+          }]);
+        }
+      } else {
+        const rows = await collectAllPages<Record<string, any>>(async (page) => {
+          const payload = (await inventoryApi.list({ ...lowStockScope, page, page_size: LOW_STOCK_PAGE_SIZE, health: "LOW_STOCK" })).data;
+          return { items: payload.items ?? [], total_pages: Number(payload.total_pages ?? 0), total_items: Number(payload.total_items ?? 0) };
+        });
+        const sheetRows = rows.map((row) => [
+          row.product_code ?? "",
+          row.product_name ?? "",
+          row.warehouse_name ?? "",
+          numberOrBlank(row.quantity) ?? 0,
+          numberOrBlank(row.minimum_stock) ?? 0,
+          numberOrBlank(row.shortage) ?? 0,
+          row.uom ?? "",
+        ]);
+        writeExcelWorkbook("inventory-low-stock", [{
+          name: "Low Stock",
+          headers: ["Product Code", "Product", "Warehouse", "On Hand", "Minimum", "Shortage", "UOM"],
+          rows: sheetRows,
+          widths: [16, 36, 24, 14, 14, 14, 8],
+          formats: { 3: "#,##0.####", 4: "#,##0.####", 5: "#,##0.####" },
+        }]);
+      }
+    } catch {
+      toast.error("Inventory Excel export failed.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <DataWorkspace area="Inventory" className="inventory-print-report ">
     <InventoryReportHeading title="Inventory Reports" context={context} />
       <PageHeader
         title="Inventory Reports"
-        actions={<InventoryPrintButton disabled={printDisabled} loadReport={() => {
-          if (section === "low-stock") return lowStockReport(lowStockScope, context);
-          return (section === "by-warehouse" ? warehouseMovementReport : inventoryPeriodValuationReport)(periodParams, context);
-        }} />}
+        actions={<>
+          <ReportPicker />
+          {canManage && <button type="button" className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50" title="COA Mapping" aria-label="COA Mapping" onClick={() => setMappingOpen(true)}><ShieldCheck size={14} /> COA Mapping</button>}
+          <ExportButton scope="filtered" format="excel" label="Excel" disabled={printDisabled || exporting} loading={exporting} onClick={exportExcel} />
+          <InventoryPrintButton disabled={printDisabled} loadReport={() => {
+            if (section === "low-stock") return lowStockReport(lowStockScope, context);
+            return (section === "by-warehouse" ? warehouseMovementReport : inventoryPeriodValuationReport)(periodParams, context);
+          }} />
+        </>}
       />
       <div className="flex flex-wrap items-end gap-x-4 gap-y-2 rounded-md border border-slate-200 bg-white p-2 print:hidden">
         <ReportUnitButtons value={unit} onChange={(value) => { setUnit(value); setLowStockPage(1); }} />
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-slate-500">Report</span>
-            <select className={input} value={section} onChange={(e) => { setSection(e.target.value as Section); setLowStockPage(1); }}>
+            <select className={input} value={section} onChange={(e) => {
+              const next = e.target.value as Section;
+              setSection(next);
+              setLowStockPage(1);
+              setSearchParams((current) => {
+                const params = new URLSearchParams(current);
+                if (next === "valuation") params.delete("section");
+                else params.set("section", next);
+                return params;
+              }, { replace: true });
+            }}>
               <option value="valuation">Valuation Summary</option>
               <option value="by-warehouse">Valuation by Warehouse</option>
               <option value="low-stock">Low Stock / Reorder</option>
@@ -295,6 +422,7 @@ export default function InventoryReportsPage() {
         )}
         </div>
       )}
+      <CoaMappingPanel open={mappingOpen} onClose={() => setMappingOpen(false)} mode="posting" selectedAccountId={Number(account) || null} selectedAccountLabel={accountLabel} canManage={canManage} />
     </DataWorkspace>
   );
 }

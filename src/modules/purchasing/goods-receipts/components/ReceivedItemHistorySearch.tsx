@@ -36,21 +36,19 @@ export default function ReceivedItemHistorySearch() {
   const rows = results.data?.items ?? [];
   const total = results.data?.total_items ?? 0;
 
-  return <Card className="overflow-hidden p-0">
-    <div className="space-y-2 border-b p-3">
-      <h2 className="text-sm font-semibold text-slate-900">Find Received Item</h2>
-      <p className="text-xs text-slate-500">Search historical Receiving lines by item name or code to find its RR date and purchase cost.</p>
-      <div className="flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3">
-        <Search size={16} className="shrink-0 text-slate-500" aria-hidden="true" />
-        <input
-          aria-label="Search received item"
-          placeholder="Item name or code, e.g. BLANDER PHILIPS"
-          className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-        {search && <button type="button" aria-label="Clear item search" className="text-slate-500" onClick={() => { setSearch(""); setTerm(""); setPage(1); }}><X size={16} /></button>}
-      </div>
+  return <Card className="received-item-search overflow-hidden p-0">
+    <div className="flex items-center gap-2 px-2 py-1">
+      <Search size={14} className="shrink-0 text-slate-500" aria-hidden="true" />
+      <span className="shrink-0 text-[11px] font-semibold text-slate-600">Find received item</span>
+      <input
+        aria-label="Search received item"
+        title="Search historical receiving lines by item name or code for RR date and purchase cost"
+        placeholder="Item name or code, e.g. BLANDER PHILIPS"
+        className="h-7 min-w-0 flex-1 rounded border border-slate-200 bg-white px-2 text-xs outline-none focus:border-emerald-500"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
+      {search && <button type="button" aria-label="Clear item search" className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" onClick={() => { setSearch(""); setTerm(""); setPage(1); }}><X size={14} /></button>}
     </div>
     {term.length >= 2 && <>
       {results.isLoading ? <p className="p-4 text-sm text-slate-500">Searching received items...</p>

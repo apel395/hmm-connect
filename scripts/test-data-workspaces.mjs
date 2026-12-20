@@ -43,6 +43,9 @@ try{
  else if(p.endsWith('/journal-entries/scope'))body={units,locations,location_locked:false,default_location_id:null,default_business_unit_id:null};
  else if(p.endsWith('/journal-entries'))body=paginate(journals,u,{summary:{total_debit:1250000,total_credit:1250000},totals:{debit:1250000,credit:1250000},total_debit:1250000,total_credit:1250000});
  else if(p.endsWith('/general-ledger'))body=paginate(ledger,u,{summary:{total_debit:1250000,total_credit:0},totals:{debit:1250000,credit:0}});
+ else if(p.endsWith('/general-ledger/print'))body={accounts:[{account_id:1,account_code:'100-300-100',account_name:'Inventory Food',opening_balance:'0.00',closing_balance:'1250000.00',total_debit:'1250000.00',total_credit:'0.00',rows:ledger.map(r=>({id:r.id,posting_date:r.posting_date,journal_number:r.journal_number,document_number:r.reference_number,document_type:'GOODS_RECEIPT',description:r.description,location_name:r.location_name,department_name:r.department_name,debit:r.debit,credit:r.credit,balance:r.balance}))}],control:{total_debit:'1250000.00',total_credit:'0.00'}};
+ else if(p.endsWith('/general-ledger/account-balances'))body={items:accounts.slice(0,2).map((a,i)=>({account_id:i+1,account_code:a.account_code,account_name:a.account_name,normal_balance:'DEBIT',opening_balance:'0.00',total_debit:'1250000.00',total_credit:'0.00',closing_balance:'1250000.00'})),balance_scope:'filtered'};
+ else if(p.endsWith('/inventory/period-report'))body={summary:{opening_value:'1000000.00',in_value:'250000.00',out_value:'0.00',closing_value:'1250000.00'},items:[{id:1,product_code:products[0].code,product_name:products[0].name,warehouse:'Main warehouse',warehouse_id:1,uom:'KG',inventory_account_id:1,inventory_account_code:'100-300-100',inventory_account_name:'Inventory Food',opening_quantity:40,opening_value:'1000000.00',in_quantity:10,in_value:'250000.00',out_quantity:0,out_value:'0.00',closing_quantity:50,closing_value:'1250000.00'}],total_items:1,total_pages:1};
  else if(p.endsWith('/trial-balance'))body=paginate(accounts,u,{summary:{}});
  else if(p.endsWith('/financial-reports/comparison'))body=report(u);
  else if(p.endsWith('/financial-reports/comparison/export'))return route.fulfill({contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',body:'QA export'});
@@ -71,7 +74,10 @@ try{
   }
   if(view==='products'){
    assert.equal(await page.getByRole('columnheader',{name:'Item code',exact:true}).count(),1);assert.equal(await page.getByRole('columnheader',{name:'Item name',exact:true}).count(),1);
-   await page.getByRole('button',{name:'Extra compact rows',exact:true}).click();assert.equal(await page.locator('.data-workspace').getAttribute('data-density'),'dense');
+   assert.equal(await page.locator('.data-workspace').getAttribute('data-density'),'dense');
+   await page.getByRole('button',{name:'Use standard rows',exact:true}).click();assert.equal(await page.locator('.data-workspace').getAttribute('data-density'),'compact');
+   await page.reload();await page.getByRole('columnheader',{name:'Item code',exact:true}).waitFor();assert.equal(await page.locator('.data-workspace').getAttribute('data-density'),'compact');
+   await page.getByRole('button',{name:'Use Excel-dense rows',exact:true}).click();assert.equal(await page.locator('.data-workspace').getAttribute('data-density'),'dense');
    await page.reload();await page.getByRole('columnheader',{name:'Item code',exact:true}).waitFor();assert.equal(await page.locator('.data-workspace').getAttribute('data-density'),'dense');
    await page.getByPlaceholder('Search item code or name...').fill('VEGETABLE 3');await pause(500);assert.ok(requests.some(u=>u.pathname.endsWith('/products')&&u.searchParams.get('search')==='VEGETABLE 3'));
   }
@@ -81,7 +87,7 @@ try{
    await page.getByRole('button',{name:'YTD',exact:true}).click();assert.equal(await page.getByRole('columnheader',{name:'YTD',exact:true}).count(),1);
   }
   if(process.env.QA_SCREENSHOT_DIR&&['products','movements','journal','ledger','trial','balance','profit'].includes(view)){await mkdir(process.env.QA_SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:`${process.env.QA_SCREENSHOT_DIR}/${view}-desktop.png`});}
-  await page.setViewportSize({width:390,height:844});await pause(100);assert.ok((await page.locator('.workspace-page-header h1').first().boundingBox()).height<30,`${view} mobile title must stay on one line`);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${view} mobile overflow`);
+  await page.setViewportSize({width:390,height:844});await pause(100);if(view==='journal'){assert.ok((await page.locator('.workspace-accounting-select select').boundingBox()).height<=32,'journal mobile module dropdown stays compact');}else{assert.ok((await page.locator('.workspace-page-header h1').first().boundingBox()).height<30,`${view} mobile title must stay on one line`);}assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${view} mobile overflow`);
   if(process.env.QA_SCREENSHOT_DIR&&['products','balance','ledger'].includes(view))await page.screenshot({path:`${process.env.QA_SCREENSHOT_DIR}/${view}-mobile.png`});
   await page.emulateMedia({media:'print'});assert.equal(await page.locator('.data-workspace').evaluate(el=>getComputedStyle(el).overflow),'visible',`${view} print clipping`);await page.emulateMedia({media:'screen'});
   console.log(`PASS ${view}: workspace, desktop/mobile, print${view==='opnames'?', blind count':''}`);
