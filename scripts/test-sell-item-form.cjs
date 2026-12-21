@@ -14,7 +14,7 @@ async function run(){
    a.path.includes('Dialog')?`import React from 'react'; const Box=({children})=><div>{children}</div>;export default Box; export const DialogBody=Box,DialogContent=Box,DialogFooter=Box,DialogHeader=Box,DialogTitle=Box;`:
    a.path.includes('SearchableSelect')?`import React from 'react'; export default p=><select aria-label={p.label} value={p.value||''} onChange={e=>p.onChange(e.target.value)}>{p.options.map(o=><option key={o.id} value={o.id}>{o.label||o.name}</option>)}</select>;`:
    a.path.includes('/auth')?`export const useAuthStore=selector=>selector({user:{id:1,roles:[{name:'SYSTEM_ADMINISTRATOR'}]}});export default useAuthStore;`:
-   a.path.includes('react-query')?`export const useQuery=({queryKey})=>({data:queryKey[0]==='item-next-code'?{code:'5-000001'}:queryKey[0]==='item-departments'?{available:true,items:[]}:[],isLoading:false,isError:false});`:
+   a.path.includes('react-query')?`export const useQuery=({queryKey,enabled=true})=>({data:!enabled?undefined:queryKey[0]==='item-next-code'?{code:'5-000001'}:queryKey[0]==='item-departments'?{available:true,items:[]}:[],isLoading:false,isError:false});`:
    `export default {get:async()=>({data:[]})};`
   }));
  }}]});

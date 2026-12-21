@@ -59,7 +59,9 @@ Neraca tidak membuat equity otomatis untuk menutupi selisih. Jika total berbeda,
 
 Trial Balance memisahkan opening, prior activity bila rentang dipersempit, period debit/credit, dan closing. Opening 2026 adalah closing 2025, bukan akumulasi ulang transaksi Januari–September.
 
-General Ledger menyediakan pencarian dan account selection/range. Header tabel tetap terlihat ketika digeser. Filter supplier pada Journal dan full filtered totals digunakan untuk melihat seluruh hasil filter, bukan hanya halaman aktif.
+**General Ledger** menampilkan periode dan unit di toolbar, dengan filter department, location, supplier, dan rentang akun di **Filters**. Cari kode atau nama di **Accounts** untuk membuka satu akun. **By account** menampilkan saldo awal, transaksi, dan saldo akhir. **Transactions** menampilkan daftar transaksi per halaman. Klik nomor jurnal untuk meninjau debit, kredit, dan dokumen sumber melalui panel samping. **Open journal** membuka halaman jurnal lengkap.
+
+Saldo awal akun berlaku untuk tanggal awal periode yang dipilih, termasuk periode setelah Januari. Pencarian, supplier, dan tipe dokumen membatasi baris dan total yang cocok. Saldo berjalan dan saldo akhir tetap mencakup mutasi akun dalam cakupan unit, lokasi, departemen, dan periode yang dipilih.
 
 Status abnormal menguji arah saldo per akun; difference keseluruhan adalah pemeriksaan terpisah.
 
