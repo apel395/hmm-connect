@@ -1,7 +1,7 @@
 /* global innerWidth, innerHeight, getComputedStyle */
 /** Real P&L table/dialog; synthetic data only, no signed-in session or API. */
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {createServer} from 'vite';
 import {writeFile,unlink,mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
 const root=process.cwd(),stem=`.qa-report-${process.pid}`,port=5197;
@@ -18,8 +18,8 @@ const report={scope:{location_id:8,business_unit_id:1,department_id:7},related_a
 try{
  await writeFile(files[0],`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/${stem}.tsx"></script></body></html>`);
  await writeFile(files[1],`import{createRoot}from'react-dom/client';import{MemoryRouter}from'react-router-dom';import Table from'./src/modules/finance/financial-statements/ProfitLossTable';import'./src/styles/index.css';createRoot(document.getElementById('root')!).render(<MemoryRouter><Table data={${JSON.stringify(report)} as any} periods={['MTD','YTD']} asOf="2026-10-16"/></MemoryRouter>);`);
- server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:root,stdio:'pipe'});
- await Promise.race([new Promise((resolve,reject)=>{server.stdout.on('data',b=>String(b).includes('Local:')&&resolve());server.once('exit',c=>reject(Error(`Vite exited ${c}`)))}),new Promise((_,reject)=>setTimeout(()=>reject(Error('Vite startup timed out')),20000))]);
+ server=await createServer({root,server:{host:'127.0.0.1',port,strictPort:true}});
+ await server.listen();
  browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']});
  const page=await browser.newPage(),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
@@ -53,4 +53,4 @@ try{
  }
  assert.deepEqual(errors,[]);
  console.log('PASS: centered wide popup at 1920/1440/1280, bounded mobile dialog, 80 accounts, sticky headers, scope/date-safe GL links and Escape close.');
-}finally{await browser?.close();server?.kill();await Promise.all(files.map(f=>unlink(f).catch(()=>{})));}
+}finally{await browser?.close();await server?.close();await Promise.all(files.map(f=>unlink(f).catch(()=>{})));}

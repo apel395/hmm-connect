@@ -4,7 +4,6 @@ import Dialog, { DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { selectRelatedAccounts, contribution } from "./reportAttribution";
 import { profitLossComparisons, profitLossLabel, profitLossMetricNames, worksheetAmount, worksheetMoney, type ProfitLossMetric } from "./profitLossWorksheet";
 import type { Amounts, Period, Report } from "./FinancialReportPage";
-import "./profitLossWorksheet.css";
 
 export type PresentationRow = { key: string; label: string; kind: "category" | "detail" | "subtotal"; account_ids: number[]; member_keys?: string[]; periods: Record<Period, Amounts> };
 export type RelatedAccount = { source_departments?: { id: number; name: string }[]; presentation_key?: string; coa_account_name?: string; legacy_codes?: string[]; source_slice?: boolean; account_id: number; account_code: string; account_name: string; category: string; periods: Record<Period, Amounts> };
