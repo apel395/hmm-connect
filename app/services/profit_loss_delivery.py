@@ -9,12 +9,303 @@ from app.models.location import Location
 ZERO = Decimal('0')
 METRICS = ('current', 'budget', 'last_month', 'last_year', 'variance')
 CATEGORIES = {
-    'REVENUE': 'Pendapatan', 'COST_OF_REVENUE': 'HPP',
-    'OPERATING_PAYROLL': 'Gaji operasional', 'OPERATING_EXPENSE': 'Beban operasional',
-    'OVERHEAD_PAYROLL': 'Gaji overhead', 'OVERHEAD_EXPENSE': 'Beban overhead',
-    'NONOPERATING_INCOME': 'Pendapatan di luar operasional', 'UNDER_EXPENSE': 'Under expenses', 'UNCLASSIFIED': 'Beban belum diklasifikasikan',
+    'REVENUE': 'Revenue', 'COST_OF_REVENUE': 'Cost of Revenue',
+    'OPERATING_PAYROLL': 'Operating Payroll', 'OPERATING_EXPENSE': 'Operating Expenses',
+    'OVERHEAD_PAYROLL': 'Overhead Payroll', 'OVERHEAD_EXPENSE': 'Overhead Expenses',
+    'NONOPERATING_INCOME': 'Non-operating Income', 'UNDER_EXPENSE': 'Other Expenses', 'UNCLASSIFIED': 'Unclassified Expenses',
 }
+SUBTOTAL_LABELS = {
+    'GOI': 'Gross Operating Income',
+    'GOP': 'Gross Operating Profit',
+    'NOP': 'Net Operating Profit',
+    'TOTAL_DEDUCTIONS': 'Total Deductions',
+}
+DEFAULT_LABELS = {**CATEGORIES, **SUBTOTAL_LABELS}
+DEFAULT_ORDER = [
+    'REVENUE', 'COST_OF_REVENUE', 'OPERATING_PAYROLL', 'OPERATING_EXPENSE', 'GOI',
+    'OVERHEAD_PAYROLL', 'OVERHEAD_EXPENSE', 'GOP', 'NONOPERATING_INCOME', 'UNDER_EXPENSE',
+    'TOTAL_DEDUCTIONS', 'NOP',
+]
+CATEGORY_KEYS = [key for key in CATEGORIES if key != 'UNCLASSIFIED']
+SUBTOTAL_KEYS = list(SUBTOTAL_LABELS)
+SUBTOTAL_DEPENDENCIES = {
+    'GOI': {'REVENUE', 'COST_OF_REVENUE', 'OPERATING_PAYROLL', 'OPERATING_EXPENSE'},
+    'GOP': {'REVENUE', 'COST_OF_REVENUE', 'OPERATING_PAYROLL', 'OPERATING_EXPENSE', 'OVERHEAD_PAYROLL', 'OVERHEAD_EXPENSE'},
+    'TOTAL_DEDUCTIONS': {'UNDER_EXPENSE', 'NONOPERATING_INCOME'},
+    'NOP': {'REVENUE', 'COST_OF_REVENUE', 'OPERATING_PAYROLL', 'OPERATING_EXPENSE', 'OVERHEAD_PAYROLL', 'OVERHEAD_EXPENSE', 'UNDER_EXPENSE', 'NONOPERATING_INCOME'},
+}
+SUBTOTAL_PREREQUISITES = {'GOP': {'GOI'}, 'NOP': {'GOI', 'GOP', 'TOTAL_DEDUCTIONS'}}
 SETTING_PREFIX = 'PL_CATEGORY:'
+
+
+def default_layout():
+    return {
+        'labels': dict(DEFAULT_LABELS),
+        'groups': [],
+        'hidden': [],
+        'order': list(DEFAULT_ORDER),
+    }
+
+
+def _clean_label(value, fallback, max_length=120):
+    text = value.strip() if isinstance(value, str) else ''
+    return text[:max_length] if text else fallback
+
+
+def normalize_layout(raw, *, strict=False):
+    """Validate and complete presentation layout. Never changes accounting data."""
+    if raw is None:
+        return default_layout()
+    if not isinstance(raw, dict):
+        if strict:
+            raise ValueError('Report layout must be an object')
+        return default_layout()
+    layout = default_layout()
+    labels = raw.get('labels')
+    if labels is not None:
+        if not isinstance(labels, dict):
+            if strict:
+                raise ValueError('Report layout labels must be an object')
+        else:
+            for key, value in labels.items():
+                if key not in DEFAULT_LABELS:
+                    if strict:
+                        raise ValueError(f'Unknown report label: {key}')
+                    continue
+                if value is not None and not isinstance(value, str):
+                    if strict:
+                        raise ValueError(f'Label for {key} must be text')
+                    continue
+                layout['labels'][key] = _clean_label(value, DEFAULT_LABELS[key])
+    groups = []
+    used_keys, used_categories = set(), set()
+    raw_groups = raw.get('groups') or []
+    if not isinstance(raw_groups, list):
+        if strict:
+            raise ValueError('Report groups must be a list')
+        raw_groups = []
+    for index, item in enumerate(raw_groups):
+        if not isinstance(item, dict):
+            if strict:
+                raise ValueError(f'Group {index + 1} must be an object')
+            continue
+        key = str(item.get('key') or '').strip().upper()
+        if not re.fullmatch(r'[A-Z][A-Z0-9_]{0,39}', key):
+            if strict:
+                raise ValueError('Group key must use letters, numbers and underscores, starting with a letter')
+            continue
+        if key in DEFAULT_LABELS or key in SUBTOTAL_KEYS:
+            if strict:
+                raise ValueError(f'Group key {key} is reserved for a report section')
+            continue
+        if key in used_keys:
+            if strict:
+                raise ValueError(f'Duplicate group key: {key}')
+            continue
+        categories = item.get('categories') or []
+        if not isinstance(categories, list):
+            if strict:
+                raise ValueError(f'Group {key} categories must be a list')
+            categories = []
+        clean_categories = []
+        for code in categories:
+            if code not in CATEGORY_KEYS:
+                if strict:
+                    raise ValueError(f'Unknown group category: {code}')
+                continue
+            if code in used_categories:
+                if strict:
+                    raise ValueError(f'Category {code} is already in another group')
+                continue
+            if code not in clean_categories:
+                clean_categories.append(code)
+        if not clean_categories:
+            if strict:
+                raise ValueError(f'Group {key} needs at least one category')
+            continue
+        used_keys.add(key)
+        used_categories.update(clean_categories)
+        label = _clean_label(item.get('label'), key.replace('_', ' ').title())
+        groups.append({'key': key, 'label': label, 'categories': clean_categories})
+    layout['groups'] = groups
+    category_to_group = {code: f'GROUP:{group["key"]}' for group in groups for code in group['categories']}
+    hidden = raw.get('hidden') or []
+    if not isinstance(hidden, list):
+        if strict:
+            raise ValueError('Hidden categories must be a list')
+        hidden = []
+    clean_hidden = []
+    for code in hidden:
+        if code not in CATEGORY_KEYS:
+            if strict:
+                raise ValueError(f'Unknown hidden category: {code}')
+            continue
+        if code not in clean_hidden:
+            clean_hidden.append(code)
+    layout['hidden'] = clean_hidden
+    valid_blocks = set(DEFAULT_ORDER) | {f'GROUP:{group["key"]}' for group in groups}
+    order = []
+    raw_order = raw.get('order') or []
+    if not isinstance(raw_order, list):
+        if strict:
+            raise ValueError('Report order must be a list')
+        raw_order = []
+    for entry in raw_order:
+        if not isinstance(entry, str):
+            if strict:
+                raise ValueError('Report order entries must be text')
+            continue
+        block = category_to_group.get(entry, entry)
+        if block not in valid_blocks:
+            if strict:
+                raise ValueError(f'Unknown report block: {entry}')
+            continue
+        if block not in order:
+            order.append(block)
+    for entry in DEFAULT_ORDER:
+        block = category_to_group.get(entry, entry)
+        if block not in order:
+            order.append(block)
+    for group in groups:
+        block = f'GROUP:{group["key"]}'
+        if block not in order:
+            order.append(block)
+    layout['order'] = order
+    return layout
+
+
+def is_default_layout(layout):
+    return normalize_layout(layout) == default_layout()
+
+
+def load_layout(db):
+    """Read saved P&L layout; fall back to defaults during staged deployments."""
+    try:
+        from sqlalchemy import inspect
+        from app.models.financial_report_setting import FinancialReportSetting
+        inspector = inspect(db.connection())
+        if not inspector.has_table('financial_report_settings'):
+            return default_layout()
+        columns = {column['name'] for column in inspector.get_columns('financial_report_settings')}
+        if 'layout' not in columns:
+            return default_layout()
+        setting = db.query(FinancialReportSetting).filter_by(report_type='PROFIT_LOSS').first()
+        return normalize_layout(setting.layout if setting else None)
+    except Exception:
+        return default_layout()
+
+
+def _aggregate_periods(rows):
+    result = {period: {} for period in ('MTD', 'YTD')}
+    for period in result:
+        for metric in METRICS:
+            entries = [row.get('periods', {}).get(period, {}).get(metric) for row in rows]
+            result[period][metric] = None if not entries or any(value is None for value in entries) else sum(entries, ZERO)
+    return result
+
+
+def apply_layout(result, layout):
+    """Apply presentation-only labels, groups, visibility and ordering."""
+    layout = normalize_layout(layout)
+    labels = layout['labels']
+    for row in result:
+        if row['kind'] in ('category', 'subtotal'):
+            row['label'] = labels.get(row['key'], row['label'])
+    category_blocks, subtotals = {}, {}
+    current = None
+    for row in result:
+        if row['kind'] == 'category':
+            current = row['key']
+            category_blocks[current] = [row]
+        elif row['kind'] == 'detail':
+            if current is not None:
+                category_blocks[current].append(row)
+        elif row['kind'] == 'subtotal':
+            subtotals[row['key']] = row
+            current = None
+    hidden = set(layout['hidden'])
+    group_by_category = {code: group for group in layout['groups'] for code in group['categories']}
+    visible_categories = {
+        code: rows for code, rows in category_blocks.items() if code not in hidden
+    }
+    group_children = {group['key']: [] for group in layout['groups']}
+    for group in layout['groups']:
+        for code in group['categories']:
+            if code in visible_categories:
+                group_children[group['key']].append(code)
+    blocks = []
+    added = set()
+    for entry in layout['order']:
+        if entry.startswith('GROUP:'):
+            key = entry.split(':', 1)[1]
+            children = group_children.get(key, [])
+            if not children or entry in added:
+                continue
+            group = next(group for group in layout['groups'] if group['key'] == key)
+            rows = [row for code in children for row in visible_categories[code]]
+            group_row = {
+                'key': entry, 'label': group['label'], 'kind': 'group',
+                'categories': children,
+                'account_ids': sorted({aid for row in rows if row['kind'] == 'category' for aid in row.get('account_ids', [])}),
+                'member_keys': children,
+                'periods': _aggregate_periods([row for row in rows if row['kind'] == 'category']),
+            }
+            blocks.append({'key': entry, 'rows': [group_row, *rows], 'categories': set(children), 'subtotal': None})
+            added.add(entry)
+            continue
+        if entry in visible_categories and entry not in group_by_category and entry not in added:
+            rows = visible_categories[entry]
+            blocks.append({'key': entry, 'rows': rows, 'categories': {entry}, 'subtotal': None})
+            added.add(entry)
+        elif entry in subtotals and entry not in added:
+            blocks.append({'key': entry, 'rows': [subtotals[entry]], 'categories': set(), 'subtotal': entry})
+            added.add(entry)
+    for entry in layout['order']:
+        block = group_by_category.get(entry, entry)
+        if block in added:
+            continue
+        if block.startswith('GROUP:'):
+            key = block.split(':', 1)[1]
+            children = group_children.get(key, [])
+            if children:
+                group = next(group for group in layout['groups'] if group['key'] == key)
+                rows = [row for code in children for row in visible_categories[code]]
+                group_row = {
+                    'key': block, 'label': group['label'], 'kind': 'group', 'categories': children,
+                    'account_ids': sorted({aid for row in rows if row['kind'] == 'category' for aid in row.get('account_ids', [])}),
+                    'member_keys': children, 'periods': _aggregate_periods([row for row in rows if row['kind'] == 'category']),
+                }
+                blocks.append({'key': block, 'rows': [group_row, *rows], 'categories': set(children), 'subtotal': None})
+                added.add(block)
+        elif entry in visible_categories and entry not in group_by_category and entry not in added:
+            rows = visible_categories[entry]
+            blocks.append({'key': entry, 'rows': rows, 'categories': {entry}, 'subtotal': None})
+            added.add(entry)
+    for key in SUBTOTAL_KEYS:
+        if key in subtotals and key not in added:
+            blocks.append({'key': key, 'rows': [subtotals[key]], 'categories': set(), 'subtotal': key})
+            added.add(key)
+    for _ in range(len(blocks) + 1):
+        moved = False
+        for subtotal in ('GOI', 'GOP', 'TOTAL_DEDUCTIONS', 'NOP'):
+            index = next((i for i, block in enumerate(blocks) if block['subtotal'] == subtotal), None)
+            if index is None:
+                continue
+            dependencies = SUBTOTAL_DEPENDENCIES[subtotal]
+            prerequisites = SUBTOTAL_PREREQUISITES.get(subtotal, set())
+            dependency_indices = [
+                i for i, block in enumerate(blocks)
+                if i != index and (block['categories'] & dependencies or block['subtotal'] in prerequisites)
+            ]
+            if dependency_indices:
+                target = max(dependency_indices)
+                if index < target:
+                    block = blocks.pop(index)
+                    blocks.insert(target, block)
+                    moved = True
+        if not moved:
+            break
+    return [row for block in blocks for row in block['rows']]
 
 
 def category(account, mappings, report=None):
@@ -46,7 +337,7 @@ def category(account, mappings, report=None):
     return group if group in CATEGORIES else 'UNCLASSIFIED'
 
 
-def presentation(report, originals, values, accounts, mappings, selected, evidence=frozenset(), attributor=None):
+def presentation(report, originals, values, accounts, mappings, selected, evidence=frozenset(), attributor=None, layout=None):
     """Complete categories and account slices, with source-safe drilldown keys."""
     from app.services.profit_loss_relevance import related
     def amounts(ids):
@@ -123,7 +414,7 @@ def presentation(report, originals, values, accounts, mappings, selected, eviden
                 result.append(dict(key='TOTAL_DEDUCTIONS',label='Total expenses',kind='subtotal',periods=remaining,**identity([*members['UNDER_EXPENSE'],*members['NONOPERATING_INCOME']])))
                 report['metadata']['nop_reconciliation']=dict(basis='GOP_MINUS_TOTAL_DEDUCTIONS',ledger_net=ledger_net,report_net=data)
             result.append(dict(key=key,label=label,kind='subtotal',periods=data,**identity([r for c in cats for r in members[c]])))
-    return result
+    return apply_layout(result, layout) if layout is not None else result
 
 
 def unit_kind(unit):

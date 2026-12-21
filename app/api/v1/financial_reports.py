@@ -5,7 +5,7 @@ from io import BytesIO
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from app.services.xlsx_export import build_xlsx
-from app.services.profit_loss_delivery import CATEGORIES, SETTING_PREFIX, deliver, workbook_sheets
+from app.services.profit_loss_delivery import CATEGORIES, SETTING_PREFIX, default_layout, deliver, load_layout, normalize_layout, workbook_sheets
 from pydantic import BaseModel, Field
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
@@ -73,6 +73,7 @@ class ReportSetupInput(BaseModel):
     statistic_accounts: dict[str, int] | None = None
     header_only: bool = False
     current_year_earnings_account_id: int | None = None
+    profit_loss_layout: dict | None = None
 
 
 @router.get("/setup")
@@ -84,9 +85,13 @@ def setup(db: Session = Depends(get_db), user=Depends(view)):
     categories = {row.account_id: row.description for row in db.query(AccountingSetting).filter(AccountingSetting.setting_key.startswith(SETTING_PREFIX)).all()}
     from app.services.report_statistics import mappings, SOURCES
     stat_saved, stat_effective, _ = mappings(db)
+    layout = load_layout(db)
+    category_options = {key: layout["labels"].get(key, label) for key, label in CATEGORIES.items()}
     return {"statistic_accounts": stat_saved, "effective_statistic_accounts": stat_effective,
             "statistic_options": {k: {"label": v[0], "default_code": v[1], "kind": v[2]} for k,v in SOURCES.items()},
-            "profit_loss_categories": categories, "category_options": CATEGORIES, "accounts": [{"id": a.id, "code": a.account_number, "name": a.account_name,
+            "profit_loss_categories": categories, "category_options": category_options,
+            "profit_loss_layout": layout, "profit_loss_layout_defaults": default_layout(),
+            "accounts": [{"id": a.id, "code": a.account_number, "name": a.account_name,
              "type": a.account_type, "normal_balance": a.normal_balance, "parent_id": a.parent_account_id, "is_posting": a.is_posting} for a in rows],
             "settings": [{"report_type": s.report_type, "selected_account_ids": s.selected_account_ids, "header_only": s.header_only} for s in settings],
             "current_year_earnings_account_id": earnings.account_id if earnings else None}
@@ -141,7 +146,19 @@ def save_setup(data: ReportSetupInput, report_type: str, db: Session = Depends(g
     if not setting:
         setting = FinancialReportSetting(report_type=report_type)
         db.add(setting)
-    before = {"selected_account_ids": setting.selected_account_ids, "header_only": setting.header_only, "profit_loss_categories": previous_categories, "statistic_accounts": previous_statistics}
+    layout_ready = "layout" in {column["name"] for column in inspect(db.connection()).get_columns("financial_report_settings")}
+    previous_layout = normalize_layout(setting.layout) if layout_ready and getattr(setting, "layout", None) is not None else None
+    if data.profit_loss_layout is not None:
+        if report_type != "PROFIT_LOSS":
+            raise HTTPException(422, "Report layout applies only to Profit & Loss")
+        if not layout_ready:
+            raise HTTPException(503, "Report layout is awaiting a database update.")
+        try:
+            normalized_layout = normalize_layout(data.profit_loss_layout, strict=True)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        setting.layout = normalized_layout
+    before = {"selected_account_ids": setting.selected_account_ids, "header_only": setting.header_only, "profit_loss_categories": previous_categories, "statistic_accounts": previous_statistics, "profit_loss_layout": previous_layout}
     setting.selected_account_ids = sorted(set(data.selected_account_ids)) if data.selected_account_ids is not None else None
     setting.header_only, setting.updated_by_id = data.header_only, user.id
     record_audit(db, user, "FINANCIAL_REPORT_SETUP_UPDATED", "FINANCIAL_REPORT", f"Updated {report_type} display",
