@@ -138,7 +138,15 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
   const columns = visibleColumns.map(item => item.column);
   const headings = visibleColumns.map(item => item.heading);
   const summaryMetrics = (kind === "PROFIT_LOSS" ? ["REVENUE", "COST_OF_REVENUE", "GOI", "GOP", "NOP"] : ["ASSETS", "LIABILITIES", "EQUITY"])
-    .map(section => ({ label: summaryLabels[section].label, note: summaryLabels[section].note, value: money(totals(section)?.current) }))
+    .flatMap(section => {
+      const presentationRow = kind === "PROFIT_LOSS" ? data?.presentation_rows?.find(row => row.key === section && row.kind !== "detail") : undefined;
+      if (kind === "PROFIT_LOSS" && data?.presentation_rows && !presentationRow) return [];
+      return [{
+        label: presentationRow?.label ?? summaryLabels[section].label,
+        note: summaryLabels[section].note,
+        value: money(totals(section)?.current),
+      }];
+    })
     .filter(metric => metric.value !== "—");
   const table = (sections: string[]) => <div className="workspace-report-table"><table className="w-full text-xs whitespace-nowrap"><thead className="bg-slate-100"><tr><th className="px-2 py-1.5 text-left">Account</th>{headings.map((name, index) => <th title={data?.comparison_available?.[period][columns[index]] === false ? "Comparison data unavailable for this year and scope" : data?.periods[period][columns[index]]?.join(" to ")} key={name} className="px-2 py-1.5 text-right">{name}</th>)}</tr></thead><tbody>
     {sections.map(section => <ReportSection key={section} section={section} rows={data?.rows?.filter(row => row.section === section) ?? []} totals={totals(section)} period={period} ledgerLink={ledgerLink} columns={columns} onMapAccount={canManage ? openMapping : undefined} />)}
@@ -162,6 +170,7 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
           {optionsOpen && <div className="pl-options-menu" role="menu" aria-label="Report options">
             <button type="button" role="menuitem" aria-label="Report filters" onClick={() => { setShowFilters(!showFilters); setOptionsOpen(false); }}><ListFilter size={14} /><span>Report filters</span></button>
             {canManage && <button type="button" role="menuitem" aria-label="COA Mapping" onClick={() => { setOptionsOpen(false); openMapping(); }}><ShieldCheck size={14} /><span>COA Mapping</span></button>}
+            {canManage && <Link role="menuitem" to="/finance-setup/reports?layout=PROFIT_LOSS" onClick={() => setOptionsOpen(false)}><Settings2 size={14} /><span>Report layout</span></Link>}
             {canManage && <Link role="menuitem" to="/finance-setup/reports" onClick={() => setOptionsOpen(false)}><Settings2 size={14} /><span>Report setup</span></Link>}
           </div>}
         </div>

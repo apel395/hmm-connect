@@ -5,7 +5,7 @@ import type { Amounts, Period, Report } from "./FinancialReportPage";
 import { formatMoney } from "@/utils/formatMoney";
 import { selectRelatedAccounts, contribution } from "./reportAttribution";
 
-export type PresentationRow = { key: string; label: string; kind: "category" | "detail" | "subtotal"; account_ids: number[]; member_keys?: string[]; periods: Record<Period, Amounts> };
+export type PresentationRow = { key: string; label: string; kind: "category" | "detail" | "subtotal" | "group"; account_ids: number[]; member_keys?: string[]; categories?: string[]; periods: Record<Period, Amounts> };
 export type RelatedAccount = { source_departments?: {id: number; name: string}[]; presentation_key?: string; coa_account_name?: string; legacy_codes?: string[]; source_slice?: boolean; account_id: number; account_code: string; account_name: string; category: string; periods: Record<Period, Amounts> };
 export type ComparisonKey = "last_year" | "last_month" | "budget" | "none" | "all";
 
@@ -23,26 +23,8 @@ const comparisonMetric: Record<Exclude<ComparisonKey, "none" | "all">, keyof Amo
   last_month: "last_month",
   budget: "budget",
 };
-/** English presentation labels for the management P&L categories returned by the ledger. */
-const englishLabels: Record<string, string> = {
-  REVENUE: "Revenue",
-  COST_OF_REVENUE: "Cost of Revenue",
-  OPERATING_PAYROLL: "Operating Payroll",
-  OPERATING_EXPENSE: "Operating Expenses",
-  OVERHEAD_PAYROLL: "Overhead Payroll",
-  OVERHEAD_EXPENSE: "Overhead Expenses",
-  NONOPERATING_INCOME: "Non-operating Income",
-  UNDER_EXPENSE: "Other Expenses",
-  UNCLASSIFIED: "Unclassified Expenses",
-  OPERATIONAL_SALARY: "Operating Payroll",
-  OPERATIONAL_EXPENSE: "Operating Expenses",
-  OVERHEAD_SALARY: "Overhead Payroll",
-  GOI: "Gross Operating Income",
-  GOP: "Gross Operating Profit",
-  NOP: "Net Operating Profit",
-  TOTAL_DEDUCTIONS: "Total Deductions",
-};
-const displayLabel = (row: PresentationRow) => englishLabels[row.key] ?? row.label;
+/** Labels come from the API so finance-wide custom layout labels and defaults render identically on screen, print and export. */
+const displayLabel = (row: PresentationRow) => row.label;
 const money = (value: string | number | null | undefined) => {
   if (value == null || value === "") return "—";
   const amount = Number(value);
@@ -150,10 +132,15 @@ export default function ProfitLossTable({ data, periods, asOf, printable = false
   const computedNetProfit = periods.flatMap(period => metrics.map(metric => netProfitFor(period, metric)));
   const showNetProfit = !hasNop && computedNetProfit.some(value => value != null);
 
+  const groupRow = (row: PresentationRow) => <tr key={row.key} className="group pl-group-row">
+    <td colSpan={1 + periods.length * columnCount} className="account px-2 py-1">{row.label}</td>
+  </tr>;
   const bodyRows: ReactNode[] = [];
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index];
-    if (row.kind === "category") {
+    if (row.kind === "group") {
+      bodyRows.push(groupRow(row));
+    } else if (row.kind === "category") {
       const details: PresentationRow[] = [];
       let next = index + 1;
       while (next < rows.length && rows[next].kind === "detail") {

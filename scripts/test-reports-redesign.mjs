@@ -67,9 +67,34 @@ const report = () => ({
   comparison_available: { MTD: {}, YTD: {} },
   balance_control: { balanced: true },
 });
+const defaultLayout = {
+  labels: { REVENUE: 'Revenue', COST_OF_REVENUE: 'Cost of Revenue', OPERATING_PAYROLL: 'Operating Payroll', OPERATING_EXPENSE: 'Operating Expenses', GOI: 'Gross Operating Income', OVERHEAD_PAYROLL: 'Overhead Payroll', OVERHEAD_EXPENSE: 'Overhead Expenses', GOP: 'Gross Operating Profit', NONOPERATING_INCOME: 'Non-operating Income', UNDER_EXPENSE: 'Other Expenses', TOTAL_DEDUCTIONS: 'Total Deductions', NOP: 'Net Operating Profit', UNCLASSIFIED: 'Unclassified Expenses' },
+  groups: [], hidden: [],
+  order: ['REVENUE', 'COST_OF_REVENUE', 'OPERATING_PAYROLL', 'OPERATING_EXPENSE', 'GOI', 'OVERHEAD_PAYROLL', 'OVERHEAD_EXPENSE', 'GOP', 'NONOPERATING_INCOME', 'UNDER_EXPENSE', 'TOTAL_DEDUCTIONS', 'NOP'],
+};
+const reportWithLayout = (layout) => {
+  const base = report();
+  const label = (key, fallback) => layout.labels?.[key] ?? fallback;
+  const rows = base.presentation_rows.map(row => ({ ...row, label: label(row.key, row.label) }));
+  const group = layout.groups?.[0];
+  if (!group) return { ...base, presentation_rows: rows };
+  const children = rows.filter(row => group.categories.includes(row.key));
+  const remaining = rows.filter(row => !group.categories.includes(row.key));
+  const extra = group.categories.filter(code => !rows.some(row => row.key === code)).map(code => ({
+    key: code, label: label(code, code.replaceAll('_', ' ')), kind: 'category', account_ids: [10], periods,
+  }));
+  const insertAt = Math.max(0, remaining.findIndex(row => row.key === 'OPERATIONAL_EXPENSE'));
+  remaining.splice(insertAt, 0, {
+    key: `GROUP:${group.key}`, label: group.label, kind: 'group', categories: group.categories,
+    account_ids: children.flatMap(row => row.account_ids), periods,
+  }, ...children, ...extra);
+  return { ...base, presentation_rows: remaining };
+};
 const setup = {
   profit_loss_categories: { 10: 'OPERATIONAL_EXPENSE' },
   category_options: { OPERATIONAL_EXPENSE: 'Operational expense', GOI: 'Gross operating income', COST_OF_REVENUE: 'Cost of revenue' },
+  profit_loss_layout: defaultLayout,
+  profit_loss_layout_defaults: defaultLayout,
   accounts,
   settings: [{ report_type: 'PROFIT_LOSS', selected_account_ids: null, header_only: false }],
   current_year_earnings_account_id: null,
@@ -126,6 +151,7 @@ import JournalWorkspacePage from './src/modules/finance/journals/JournalWorkspac
 import InventoryReportsPage from './src/modules/warehouse/inventory/pages/InventoryReportsPage';
 import InventoryPage from './src/modules/warehouse/inventory/pages/InventoryPage';
 import ReceivingPage from './src/modules/purchasing/goods-receipts/pages/ReceivingPage';
+import ReportSetupPage from './src/modules/finance/setup/ReportSetupPage';
 const restricted = new URLSearchParams(window.location.search).has('restricted');
 useAuth.setState({ user: restricted ? { id: 2, full_name: 'Warehouse User', username: 'warehouse', roles: [{ name: 'WAREHOUSE', permissions: ['inventory.view'] }] } : { id: 1, full_name: 'QA Administrator', username: 'qa', roles: [{ name: 'SYSTEM_ADMINISTRATOR' }] }, loading: false, authenticated: true });
 function JournalRoutes() { const location = useLocation(); const section = location.pathname.endsWith('/general-ledger') ? 'general-ledger' : location.pathname.endsWith('/trial-balance') ? 'trial-balance' : 'journal'; return <JournalWorkspacePage section={section} />; }
@@ -140,6 +166,7 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   <Route path="journal/trial-balance" element={<JournalRoutes />} />
   <Route path="inventory" element={<InventoryPage />} />
   <Route path="receiving" element={<ReceivingPage />} />
+  <Route path="finance-setup/reports" element={<ReportSetupPage />} />
 </Route></Routes></BrowserRouter></QueryClientProvider>);`);
 
   server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -156,6 +183,7 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   page.setDefaultTimeout(12000);
   page.on('pageerror', (e) => errors.push(e.message));
 
+  let persistedLayout = null;
   await page.route('**/*', async (route) => {
     const req = route.request();
     if (!['fetch', 'xhr'].includes(req.resourceType())) return route.continue();
@@ -163,7 +191,9 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
     const p = url.pathname;
     calls.requests.push(req.method() + ' ' + url.pathname + url.search);
     if (req.method() === 'PUT') {
-      calls.puts.push({ path: p, body: req.postDataJSON() });
+      const body = req.postDataJSON();
+      calls.puts.push({ path: p, body });
+      if (p.endsWith('/financial-reports/setup/PROFIT_LOSS') && body.profit_loss_layout) persistedLayout = body.profit_loss_layout;
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ message: 'saved' }) });
     }
     if (req.method() !== 'GET') return route.fulfill({ status: 405, body: 'No writes in QA' });
@@ -174,9 +204,9 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
     else if (p.endsWith('/general-ledger/account-balances')) body = { items: [{ account_id: 40, account_code: '100-300-100', account_name: 'Inventory Food', normal_balance: 'DEBIT', opening_balance: '0.00', total_debit: '6250000.00', total_credit: '0.00', closing_balance: '6250000.00' }], balance_scope: 'filtered' };
     else if (p.endsWith('/general-ledger')) body = paginate(ledgerRows, url, { summary: { total_debit: 6250000, total_credit: 0 }, totals: { debit: 6250000, credit: 0 } });
     else if (p.endsWith('/trial-balance')) body = paginate(accounts.map((a, i) => ({ ...a, account_id: a.id, account_code: a.code, account_name: a.name, account_type: a.type, account_number: a.code, opening_balance: '1000000.00', period_debit: '250000.00', period_credit: '0.00', closing_balance: '1250000.00', status: i === 0 ? 'ABNORMAL' : 'NORMAL', is_active: true })), url, { summary: { total_debit: 1250000, total_credit: 1250000 } });
-    else if (p.endsWith('/financial-reports/setup')) body = setup;
+    else if (p.endsWith('/financial-reports/setup')) body = persistedLayout ? { ...setup, profit_loss_layout: persistedLayout } : setup;
     else if (p.endsWith('/financial-reports/comparison/export')) return route.fulfill({ status: 200, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: Buffer.from('fake-xlsx') });
-    else if (p.endsWith('/financial-reports/comparison')) body = report();
+    else if (p.endsWith('/financial-reports/comparison')) body = persistedLayout ? reportWithLayout(persistedLayout) : report();
     else if (p.endsWith('/accounting/category-accounts')) body = categoryTree;
     else if (p.endsWith('/inventory/period-report')) { if (Number(url.searchParams.get('page_size')) === 100) calls.inventoryPages.push(Number(url.searchParams.get('page') || 1)); body = { ...paginate(periodItems, url), summary: { opening_value: '60000000.00', in_value: '15000000.00', out_value: '7500000.00', closing_value: '67500000.00' } }; }
     else if (p.endsWith('/inventory/accounts')) body = [{ id: 40, account_number: '100-300-100', account_name: 'Inventory Food' }];
@@ -227,6 +257,30 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   assert.equal(await page.locator('.report-picker-popover').count(), 0);
   assert.ok(await page.getByRole('button', { name: 'Export Excel', exact: true }).count() >= 1, 'visible Export Excel on Profit & Loss');
   await page.locator('.pl-statement-sheet').waitFor();
+  for (const [width, height] of [[1440, 1000], [1366, 768], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(100);
+    const overflow = await page.evaluate(() => {
+      const table = document.querySelector('.workspace-profit-table');
+      return {
+        document: document.documentElement.scrollWidth - window.innerWidth,
+        table: table ? table.scrollWidth - table.clientWidth : 0,
+      };
+    });
+    assert.ok(overflow.document <= 1, `P&L document has no horizontal overflow at ${width}px: ${overflow.document}`);
+    if (width >= 768) assert.ok(overflow.table <= 1, `P&L table has no horizontal overflow at ${width}px: ${overflow.table}`);
+  }
+  await page.emulateMedia({ media: 'print' });
+  await page.setViewportSize({ width: 1123, height: 794 });
+  await page.waitForTimeout(100);
+  const printOverflow = await page.evaluate(() => {
+    const table = document.querySelector('.workspace-profit-table');
+    return table ? table.scrollWidth - table.clientWidth : 0;
+  });
+  assert.ok(printOverflow <= 1, `P&L print table fits A4 landscape: ${printOverflow}`);
+  await page.emulateMedia({ media: 'screen' });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.waitForTimeout(100);
   await page.getByLabel('Report period end', { exact: true }).waitFor();
   await page.getByLabel('Compare against', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Report options', exact: true }).click();
@@ -277,6 +331,34 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   assert.equal(calls.puts.length, 2);
   assert.ok(calls.puts[1].path.endsWith('/accounting/category-accounts'));
   assert.deepEqual(calls.puts[1].body.rules[0], { group_code: 'FOOD', subgroup_code: 'VEG', inventory_treatment: 'DIRECT_USE', expense_account_id: 30, inventory_account_id: 40, asset_account_id: 50, is_active: true, notes: null });
+
+  // Report layout editor: custom titles and a custom parent group persist as presentation-only config.
+  await page.getByRole('button', { name: 'Report options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Report layout', exact: true }).click();
+  await page.locator('#report-layout').waitFor();
+  await page.getByRole('button', { name: 'Add parent group', exact: true }).click();
+  await page.getByLabel('Group title for GROUP_1', { exact: true }).fill('Gaji');
+  await page.locator('#report-layout').getByRole('checkbox', { name: 'Operating Payroll', exact: true }).check();
+  await page.locator('#report-layout').getByRole('checkbox', { name: 'Overhead Payroll', exact: true }).check();
+  await page.getByLabel('Section title for OPERATING_PAYROLL', { exact: true }).fill('Gaji Operasional');
+  await page.getByLabel('Section title for NOP', { exact: true }).fill('Laba Bersih');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.waitForTimeout(150);
+  assert.equal(calls.puts.length, 3);
+  assert.ok(calls.puts[2].path.endsWith('/financial-reports/setup/PROFIT_LOSS'));
+  const savedLayout = calls.puts[2].body.profit_loss_layout;
+  assert.deepEqual(savedLayout.groups, [{ key: 'GROUP_1', label: 'Gaji', categories: ['OPERATING_PAYROLL', 'OVERHEAD_PAYROLL'] }]);
+  assert.equal(savedLayout.labels.OPERATING_PAYROLL, 'Gaji Operasional');
+  assert.equal(savedLayout.labels.NOP, 'Laba Bersih');
+  assert.ok(savedLayout.order.includes('GROUP:GROUP_1'), 'new parent group participates in display order');
+  await page.goto(`http://127.0.0.1:${port}/${suffix}.html`);
+  await page.getByRole('link', { name: /Profit & Loss/, exact: false }).click();
+  await page.locator('.workspace-profit-table').waitFor();
+  await page.locator('.pl-group-row').waitFor();
+  assert.equal((await page.locator('.pl-group-row').innerText()).trim(), 'Gaji', 'custom parent group renders on the P&L statement');
+  assert.match(await page.locator('.workspace-profit-table').innerText(), /Gaji Operasional/, 'custom section title renders on screen');
+  assert.match(await page.locator('.workspace-profit-table').innerText(), /Laba Bersih/, 'custom bottom-line title renders on screen');
+  assert.match(await page.locator('.pl-summary').innerText(), /laba bersih/i, 'summary KPI uses the customized section title');
 
   // Excel export on P&L sends applied filters.
   await page.getByRole('button', { name: 'Hotel', exact: true }).click();

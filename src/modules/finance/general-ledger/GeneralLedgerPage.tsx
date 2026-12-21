@@ -4,11 +4,13 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { todayLocal } from "@/utils/dateConstraints";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronRight, RotateCw, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, ChevronRight, RotateCw, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { ExportButton } from "@/components/common/ReportActions";
 import ModuleSummary, { type SummaryMetric } from "@/components/common/ModuleSummary";
 import PageHeader from "@/components/common/PageHeader";
 import ReportPicker from "@/components/reports/ReportPicker";
+import CoaMappingPanel from "@/components/reports/CoaMappingPanel";
+import useAuthStore from "@/store/auth";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import Empty from "@/components/ui/Empty";
@@ -52,6 +54,8 @@ const glToday = todayLocal();
 const glMonthStart = `${glToday.slice(0, 7)}-01`;
 
 export default function GeneralLedgerPage() {
+  const canManage = useAuthStore(state => state.hasPermission("finance.manage"));
+  const [mappingOpen, setMappingOpen] = useState(false);
   const [searchParams] = useSearchParams();
   const [initialState] = useState(() => {
     let saved: { filters?: Record<string, string>; page?: number; pageSize?: number } | null = null;
@@ -334,11 +338,13 @@ export default function GeneralLedgerPage() {
         <Search size={14} aria-hidden="true" />
         <input aria-label="Search general ledger" placeholder="Search journal, document or description" value={filters.search} onChange={event => change("search", event.target.value)} />
       </label>
+      {canManage && <Button type="button" variant="outline" title="COA Mapping" aria-label="COA Mapping" onClick={() => setMappingOpen(true)}><ShieldCheck size={14} /> COA Mapping</Button>}
     </div>
     <div className="gl-scope print:hidden">
       <span>Includes posted entries and recognized drafts</span>
       {scopeLabels.map(chip => <span key={chip.key}>{chip.label} · {chip.value}</span>)}
       {balanceIsFiltered && <span>Balances include all movements in scope</span>}
+
     </div>
     {activeChips.length > 0 && <div className="gl-chips print:hidden">
       {activeChips.map(chip => <button key={chip.key} type="button" onClick={() => change(chip.key, "")} title={`Remove ${chip.label} filter`} className="gl-chip">
@@ -470,5 +476,6 @@ export default function GeneralLedgerPage() {
       if (journalTrigger.current?.isConnected) journalTrigger.current.focus();
       else ledgerHeading.current?.focus();
     }} />}
+    <CoaMappingPanel open={mappingOpen} onClose={() => setMappingOpen(false)} mode="classification" kind="PROFIT_LOSS" canManage={canManage} />
   </DataWorkspace>;
 }
