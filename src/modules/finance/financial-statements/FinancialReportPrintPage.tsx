@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import ReportStatisticsTable from "./ReportStatisticsTable";
 import ProfitLossTable from "./ProfitLossTable";
+import { worksheetMoney } from "./profitLossWorksheet";
 import api from "@/api/client";
 import Empty from "@/components/ui/Empty";
 import Loading from "@/components/ui/Loading";
@@ -40,16 +41,19 @@ const css = `
 `;
 
 function ReportHeader({ kind, data, asOf, caption }: { kind: Kind; data: Report; asOf: string; caption?: string }) {
-  const scope = Object.entries(data.scope).filter(([, value]) => value != null).map(([key]) => data.scope_labels?.[key]).filter(Boolean).join(" · ") || "Konsolidasi";
-  return <header className="statement-header"><div className="statement-company">PT. MUTIARA MERDEKA HOTEL</div><h1>{kind === "PROFIT_LOSS" ? "LAPORAN LABA RUGI" : "NERACA"}{data.header_only ? " — KAP" : ""}</h1>
-    <p>{kind === "BALANCE_SHEET" ? `Per ${asOf}` : `Periode sampai ${asOf}`} · {scope} · Rupiah (IDR)</p>{caption ? <p>{caption}</p> : null}</header>;
+  const isProfitLoss = kind === "PROFIT_LOSS";
+  const scope = Object.entries(data.scope).filter(([, value]) => value != null).map(([key]) => data.scope_labels?.[key]).filter(Boolean).join(" · ") || (isProfitLoss ? "Consolidated" : "Konsolidasi");
+  return <header className="statement-header"><div className="statement-company">PT. MUTIARA MERDEKA HOTEL</div><h1>{isProfitLoss ? "PROFIT & LOSS" : "NERACA"}{data.header_only ? (isProfitLoss ? " — AUDIT SUMMARY" : " — KAP") : ""}</h1>
+    <p>{isProfitLoss ? `Period ending ${asOf}` : `Per ${asOf}`} · {scope} · {isProfitLoss ? "Amounts in IDR" : "Rupiah (IDR)"}</p>{caption ? <p>{caption}</p> : null}</header>;
 }
 
-function SectionRows({ data, sections, periods, columns }: { data: Report; sections: string[]; periods: Period[]; columns: (keyof Amounts)[] }) {
+function SectionRows({ data, sections, periods, columns, profitLoss = false }: { data: Report; sections: string[]; periods: Period[]; columns: (keyof Amounts)[]; profitLoss?: boolean }) {
+  const sectionLabel = (section: string) => profitLoss ? ({ REVENUE: "Revenue", COST_OF_REVENUE: "Cost of Goods Sold", EXPENSES: "Expenses" }[section] ?? section) : labels[section];
+  const amount = profitLoss ? worksheetMoney : money;
   return <>{sections.map(section => <Fragment key={section}>
-    <tr className="group"><td colSpan={1 + periods.length * columns.length}>{labels[section]}</td></tr>
-    {data.rows.filter(row => row.section === section).map((row: Row) => <tr key={`${row.account_code}-${row.account_name}`}><td className="account">{row.account_name}</td>{periods.flatMap(period => columns.map(metric => <td className="amount" key={`${period}-${metric}`}>{money(row.periods[period][metric])}</td>))}</tr>)}
-    <tr className="total"><td className="account">Total {labels[section]}</td>{periods.flatMap(period => columns.map(metric => <td className="amount" key={`${period}-${metric}`}>{money(data.section_totals[section]?.[period]?.[metric])}</td>))}</tr>
+    <tr className="group"><td colSpan={1 + periods.length * columns.length}>{sectionLabel(section)}</td></tr>
+    {data.rows.filter(row => row.section === section).map((row: Row) => <tr key={`${row.account_code}-${row.account_name}`}><td className="account">{row.account_name}</td>{periods.flatMap(period => columns.map(metric => <td className="amount" key={`${period}-${metric}`}>{amount(row.periods[period][metric])}</td>))}</tr>)}
+    <tr className="total"><td className="account">Total {sectionLabel(section)}</td>{periods.flatMap(period => columns.map(metric => <td className="amount" key={`${period}-${metric}`}>{amount(data.section_totals[section]?.[period]?.[metric])}</td>))}</tr>
   </Fragment>)}</>;
 }
 
@@ -72,13 +76,13 @@ function BalancePositionTable({ data, asOf }: { data: Report; asOf: string }) {
 
 export function FinancialStatementPrint({ kind, data, asOf, printedBy }: { kind: Kind; data: Report; asOf: string; printedBy?: string }) {
   const comparisons = [...metrics, "movement" as const];
-  const metadata = <div className="print-meta">{printedBy ? `Dicetak oleh ${printedBy} · ` : ""}{new Date().toLocaleString("id-ID")} · MMH-Connect</div>;
+  const metadata = <div className="print-meta">{printedBy ? `${kind === "PROFIT_LOSS" ? "Printed by" : "Dicetak oleh"} ${printedBy} · ` : ""}{new Date().toLocaleString(kind === "PROFIT_LOSS" ? "en-GB" : "id-ID")} · MMH-Connect</div>;
   return <article className="statement-print print-document" data-print-ready="true"><style>{kind === "BALANCE_SHEET" && data.header_only ? css.replace("A4 landscape", "A4 portrait") : css}</style><ReportHeader kind={kind} data={data} asOf={asOf} />
     {kind === "BALANCE_SHEET" && <div className="statement-summary">{["ASSETS", "LIABILITIES", "EQUITY"].map(section => <div key={section}>{labels[section]}<b>{money(data.section_totals[section]?.YTD.current)}</b></div>)}<BalanceStatus control={data.balance_control} /></div>}
     {kind === "PROFIT_LOSS" && <ReportStatisticsTable data={data.statistics} periods={["MTD","YTD"]} printable />}
-    {kind === "PROFIT_LOSS" ? data.presentation_rows ? <ProfitLossTable data={data} periods={["MTD", "YTD"]} asOf={asOf} printable /> : <table><thead><tr><th className="account" rowSpan={2}>Akun</th>{(["MTD", "YTD"] as const).map(period => <th key={period} colSpan={metrics.length}>{period}<span className="period-range">{data.periods[period].current?.join(" — ")}</span></th>)}</tr><tr>{["MTD", "YTD"].flatMap(period => metricNames.map(name => <th className="amount" key={`${period}-${name}`}>{name}</th>))}</tr></thead><tbody>
-      <SectionRows data={data} sections={["REVENUE", "COST_OF_REVENUE", "EXPENSES"]} periods={["MTD", "YTD"]} columns={metrics} />
-      <tr className="grand-total"><td>Laba / Rugi</td>{(["MTD", "YTD"] as const).flatMap(period => metrics.map(metric => <td className="amount" key={`${period}-${metric}`}>{money(profit(data, period, metric))}</td>))}</tr>
+    {kind === "PROFIT_LOSS" ? data.presentation_rows ? <ProfitLossTable data={data} periods={["MTD", "YTD"]} asOf={asOf} printable /> : <table><thead><tr><th className="account" rowSpan={2}>Account</th>{(["MTD", "YTD"] as const).map(period => <th key={period} colSpan={metrics.length}>{period}<span className="period-range">{data.periods[period].current?.join(" — ")}</span></th>)}</tr><tr>{["MTD", "YTD"].flatMap(period => metricNames.map(name => <th className="amount" key={`${period}-${name}`}>{name}</th>))}</tr></thead><tbody>
+      <SectionRows data={data} sections={["REVENUE", "COST_OF_REVENUE", "EXPENSES"]} periods={["MTD", "YTD"]} columns={metrics} profitLoss />
+      <tr className="grand-total"><td>Profit / (Loss)</td>{(["MTD", "YTD"] as const).flatMap(period => metrics.map(metric => <td className="amount" key={`${period}-${metric}`}>{worksheetMoney(profit(data, period, metric))}</td>))}</tr>
     </tbody></table> : <>
       <BalancePositionTable data={data} asOf={asOf} />
       {metadata}

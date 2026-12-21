@@ -46,7 +46,7 @@ for (const [section, number] of [["REVENUE", 100], ["COST_OF_REVENUE", 130], ["E
 }
 const pnl = renderToStaticMarkup(createElement(FinancialStatementPrint, { kind: "PROFIT_LOSS", data, asOf: "2026-10-06", printedBy: "Finance" }));
 assert.match(pnl, /MTD/); assert.match(pnl, /YTD/); assert.match(pnl, /Pekanbaru/); assert.match(pnl, /2026-01-01/);
-assert.match(pnl, /-50,00/); assert.match(pnl, /—/); assert.match(pnl, /&lt;script&gt;/); assert.doesNotMatch(pnl, /<script>/);
+assert.match(pnl, /\(50,00\)/); assert.match(pnl, /PROFIT &amp; LOSS/); assert.match(pnl, /—/); assert.match(pnl, /&lt;script&gt;/); assert.doesNotMatch(pnl, /<script>/);
 assert.match(pnl, /table-header-group/); assert.match(pnl, /break-inside:avoid/);
 const balance = renderToStaticMarkup(createElement(FinancialStatementPrint, { kind: "BALANCE_SHEET", data, asOf: "2026-10-06" }));
 assert.match(balance, /statement-t/);

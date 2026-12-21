@@ -228,6 +228,12 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   assert.ok(await page.getByRole('button', { name: 'Excel', exact: true }).count() >= 1, 'visible Excel on Profit & Loss');
   await page.getByRole('button', { name: 'Report filters', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Fullscreen table view', exact: true }).waitFor();
+  const worksheet = page.locator('.workspace-profit-table');
+  await worksheet.getByRole('columnheader', { name: 'Year-over-Year Change' }).waitFor();
+  assert.equal(await worksheet.locator('tbody tr').first().locator('td').last().innerText(), '350.000,00');
+  await page.getByLabel('Comparison period').selectOption('budget');
+  await worksheet.getByRole('columnheader', { name: 'Budget Variance' }).waitFor();
+  assert.equal(await worksheet.locator('tbody tr').first().locator('td').last().innerText(), '250.000,00');
 
   // Dense 18px desktop row on P&L.
   const profitRowHeight = await page.locator('.workspace-profit-table tbody tr').nth(1).locator('td').first().evaluate((el) => el.getBoundingClientRect().height);
@@ -272,7 +278,9 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   assert.deepEqual(calls.puts[1].body.rules[0], { group_code: 'FOOD', subgroup_code: 'VEG', inventory_treatment: 'DIRECT_USE', expense_account_id: 30, inventory_account_id: 40, asset_account_id: 50, is_active: true, notes: null });
 
   // Excel export on P&L sends applied filters.
-  await page.getByRole('button', { name: 'Hotel', exact: true }).click();
+  await page.getByRole('button', { name: 'Report filters', exact: true }).click();
+  await page.getByLabel('Business Unit', { exact: true }).selectOption('1');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await page.waitForTimeout(250);
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Excel', exact: true }).click();

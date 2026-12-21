@@ -15,6 +15,7 @@ on:
       - "scripts/test-inventory-module.cjs"
       - "scripts/test-admin-finance-setup.cjs"
       - "scripts/test-report-workspace.cjs"
+      - "scripts/test-report-drilldown.mjs"
       - "scripts/test-report-statistics.mjs"
       - "package.json"
       - "package-lock.json"
@@ -61,3 +62,5 @@ jobs:
         run: node scripts/test-phr-invoice-browser.mjs
       - name: Verify self-hosted Roboto on screen and browser PDF
         run: node scripts/test-roboto-browser.mjs
+      - name: Verify Profit and Loss worksheet and drill-down
+        run: node scripts/test-report-drilldown.mjs

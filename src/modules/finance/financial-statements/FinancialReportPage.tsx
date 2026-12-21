@@ -14,6 +14,7 @@ import type { DepartmentPerformance } from "./DepartmentPerformanceTable";
 import type { DepartmentStatement } from "./DepartmentStatementTables";
 import { type ReportStatistics } from "./ReportStatisticsTable";
 import ProfitLossTable, { type PresentationRow, type RelatedAccount } from "./ProfitLossTable";
+import { profitLossComparisons, worksheetMoney } from "./profitLossWorksheet";
 import ReportPicker from "@/components/reports/ReportPicker";
 import CoaMappingPanel from "@/components/reports/CoaMappingPanel";
 import api from "@/api/client";
@@ -53,6 +54,7 @@ const metricNames = ["Current", "Budget", "Last month", "Last year", "Variance"]
 const initial = { as_of_date: new Date().toLocaleDateString("en-CA"), business_unit_id: "", location_id: "", department_id: "", budget_id: "", kap: false, include_zero: false, report_scope: "CONSOLIDATED" };
 
 export default function FinancialReportPage({ kind }: { kind: Kind }) {
+  const isProfitLoss = kind === "PROFIT_LOSS";
   const user = useAuthStore(state => state.user);
   const canManage = useAuthStore(state => state.hasPermission("finance.manage"));
   const owner = String(user?.id ?? "anonymous");
@@ -66,6 +68,7 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
   const [mappingAccountLabel, setMappingAccountLabel] = useState<string | undefined>(undefined);
   const openMapping = (accountId?: number, label?: string) => { setMappingAccountId(accountId ?? null); setMappingAccountLabel(label); setMappingOpen(true); };
   const [period, setPeriod] = useState<Period>(saved.period);
+  const [comparison, setComparison] = useState<keyof typeof profitLossComparisons>("lastYear");
   const view = "DETAIL" as const;
   useEffect(() => saveReportPreferences(owner, kind, { filters, period, view }), [owner, kind, filters, period, view]);
   const units = useQuery({ queryKey: ["report-units"], queryFn: listBusinessUnits });
@@ -112,9 +115,18 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
     .filter(item => item.visible);
   const columns = visibleColumns.map(item => item.column);
   const headings = visibleColumns.map(item => item.heading);
-  const summaryMetrics = (kind === "PROFIT_LOSS" ? ["REVENUE", "COST_OF_REVENUE", "GOI", "GOP", "NOP"] : ["ASSETS", "LIABILITIES", "EQUITY"])
+  const summaryMetrics = ["ASSETS", "LIABILITIES", "EQUITY"]
     .map(section => ({ label: summaryLabels[section].label, note: summaryLabels[section].note, value: money(totals(section)?.current) }))
     .filter(metric => metric.value !== "—");
+  const pnlSections = data?.section_totals;
+  const expense = pnlSections?.EXPENSES?.[period]?.current;
+  const cost = pnlSections?.COST_OF_REVENUE?.[period]?.current;
+  const pnlMetrics = [
+    { label: "Total Revenue", value: pnlSections?.REVENUE?.[period]?.current ?? totals("REVENUE")?.current },
+    { label: "Total Expenses", value: expense == null || cost == null ? null : Number(expense) + Number(cost) },
+    { label: "Net Operating Profit / (Loss)", value: profit[0] },
+  ];
+  const scopeName = scopeNames.join(" · ") || "Consolidated";
   const table = (sections: string[]) => <div className="workspace-report-table"><table className="w-full text-xs whitespace-nowrap"><thead className="bg-slate-100"><tr><th className="px-2 py-1.5 text-left">Account</th>{headings.map((name, index) => <th title={data?.comparison_available?.[period][columns[index]] === false ? "Comparison data unavailable for this year and scope" : data?.periods[period][columns[index]]?.join(" to ")} key={name} className="px-2 py-1.5 text-right">{name}</th>)}</tr></thead><tbody>
     {sections.map(section => <ReportSection key={section} section={section} rows={data?.rows?.filter(row => row.section === section) ?? []} totals={totals(section)} period={period} ledgerLink={ledgerLink} columns={columns} onMapAccount={canManage ? openMapping : undefined} />)}
     {kind === "BALANCE_SHEET" && sections.includes("LIABILITIES") && <tr className="report-total-row border-t-2 bg-slate-100 font-bold"><td className="px-2 py-2">Liabilities + Equity</td>{columns.map(metric => {
@@ -123,33 +135,62 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
     })}</tr>}
     {kind === "PROFIT_LOSS" && <tr className="report-total-row border-t-2 bg-slate-100 font-bold"><td className="px-2 py-2">Net Profit / (Loss)</td>{profit.map((value, index) => <td key={metrics[index]} className={`px-2 py-2 text-right tabular-nums ${value != null && Number(value) < 0 ? "text-red-600" : ""}`}>{money(value)}</td>)}</tr>}
   </tbody></table></div>;
-  return <DataWorkspace area="Reports" className="print-document ">
-    <PageHeader title={title} description={`${filters.as_of_date} · ${period} · ${scopeNames.join(" · ") || "Consolidated"}${filters.kap ? " · KAP" : ""} · IDR`} actions={<div className="flex flex-wrap items-center gap-1 print:hidden">
+  return <DataWorkspace area="Reports" className={`print-document ${isProfitLoss ? "profit-loss-workspace" : ""}`}>
+    <PageHeader title={title} description={`${filters.as_of_date} · ${period} · ${scopeName}${filters.kap ? " · KAP" : ""} · IDR`} actions={<div className="flex flex-wrap items-center gap-1 print:hidden">
       <ReportPicker />
-      <Button variant="outline" size="sm" title="Filters" aria-label="Report filters" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}><ListFilter size={15} /><span>Filters</span></Button>
+      {isProfitLoss && <>
+        <input className="profit-loss-control" type="date" required aria-label="Report date" title="Report date" value={filters.as_of_date}
+          onChange={event => {
+            const as_of_date = event.target.value;
+            if (as_of_date) {
+              setFilters(current => ({ ...current, as_of_date }));
+              setDraft(current => ({ ...current, as_of_date }));
+            }
+          }} />
+        <select className="profit-loss-control" aria-label="Report period" value={period} onChange={event => setPeriod(event.target.value as Period)}>
+          <option value="MTD">Month to Date</option><option value="YTD">Year to Date</option>
+        </select>
+        <select className="profit-loss-control" aria-label="Comparison period" value={comparison}
+          onChange={event => setComparison(event.target.value as keyof typeof profitLossComparisons)}>
+          <option value="lastYear">Prior Year</option><option value="lastMonth">Prior Month</option>
+          <option value="budget">Budget</option><option value="all">All Comparisons</option>
+        </select>
+      </>}
+      <Button variant="outline" size="sm" title="Filters" aria-label="Report filters" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}><ListFilter size={14} /><span>Filters</span></Button>
       {canManage && <Button variant="outline" size="sm" title="COA Mapping" aria-label="COA Mapping" onClick={() => openMapping()}><ShieldCheck size={14} /><span>COA Mapping</span></Button>}
       {canManage && <Link to="/finance-setup/reports" className="inline-flex h-8 items-center rounded border px-2" title="Report setup" aria-label="Report setup"><Settings2 size={15} /></Link>}
-      <ExportButton scope="filtered" format="excel" disabled={!data} onClick={exportReport} label="Excel" />
+      <ExportButton scope="filtered" format="excel" disabled={!data} onClick={exportReport} label="Excel" variant={isProfitLoss ? "primary" : "outline"} />
       {kind === "BALANCE_SHEET" ? <PrintPreviewButton src="/balance-sheet/print" title="Balance Sheet" ariaLabel="Print balance sheet" layouts={(["KAP", "DETAIL"] as const).map(layout => ({label: layout === "KAP" ? "KAP summary" : "Detail", title: `Balance Sheet — ${layout}`, src: `/balance-sheet/print?${new URLSearchParams(Object.fromEntries(Object.entries({...params, kap:layout === "KAP", detail:layout === "DETAIL"}).map(([key,value])=>[key,String(value)])))}`}))} /> : <PrintPreviewButton src={`/profit-loss/print?${new URLSearchParams(Object.fromEntries(Object.entries(params).map(([key,value])=>[key,String(value)])))}`} title={title} ariaLabel="Print profit and loss" />}
-    </div>} />
+    </div>}>{isProfitLoss && <p className="text-[11px] text-slate-500">{scopeName} · Amounts in IDR</p>}</PageHeader>
     {showFilters && <Card className="p-2 print:hidden"><form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); setFilters({ ...draft }); setShowFilters(false); }}>
-      <label className="grid text-xs">As of<input className={input} type="date" required value={draft.as_of_date} onChange={event => setDraft({ ...draft, as_of_date: event.target.value })} /></label>
+      {!isProfitLoss && <label className="grid text-xs">As of<input className={input} type="date" required value={draft.as_of_date} onChange={event => setDraft({ ...draft, as_of_date: event.target.value })} /></label>}
+      {isProfitLoss && <label className="grid text-xs">Business Unit<select aria-label="Business Unit" className={input} value={draft.business_unit_id} onChange={event => {
+        const id = event.target.value;
+        setDraft({ ...draft, business_unit_id: id, report_scope: reportUnitKind(units.data?.find(unit => String(unit.id) === id)), location_id: "", department_id: "" });
+      }}>
+        <option value="">Consolidated</option>{units.data?.map(unit => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+      </select></label>}
       <label className="grid text-xs">Location<select className={input} value={draft.location_id} onChange={event => setDraft({ ...draft, location_id: event.target.value, department_id: "" })}><option value="">{locations.data?.length === 1 ? locations.data[0].name : "Consolidated"}</option>{locations.data?.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label>
       <label className="grid text-xs">Department<select className={input} value={draft.department_id} onChange={event => setDraft({ ...draft, department_id: event.target.value })}><option value="">All departments</option>{departments.data?.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
       <label className="grid text-xs">Budget<select className={input} value={draft.budget_id} onChange={event => setDraft({ ...draft, budget_id: event.target.value })}><option value="">Approved budgets</option>{budgets.data?.items?.filter((budget: { status: string }) => ["APPROVED", "LOCKED"].includes(budget.status)).map((budget: { id: number; name: string }) => <option key={budget.id} value={budget.id}>{budget.name}</option>)}</select></label>
-      <label className="flex h-8 items-center gap-1 text-xs"><input type="checkbox" checked={draft.kap} onChange={event => setDraft({ ...draft, kap: event.target.checked })} />KAP headers</label>
-      <label className="flex h-8 items-center gap-1 text-xs"><input type="checkbox" checked={draft.include_zero} onChange={event => setDraft({ ...draft, include_zero: event.target.checked })} />Zero values</label>
-      <Button size="sm" type="submit">Apply</Button>
+      <label className="flex h-8 items-center gap-1 text-xs"><input type="checkbox" checked={draft.kap} onChange={event => setDraft({ ...draft, kap: event.target.checked })} />{isProfitLoss ? "Audit summary headings" : "KAP headers"}</label>
+      <label className="flex h-8 items-center gap-1 text-xs"><input type="checkbox" checked={draft.include_zero} onChange={event => setDraft({ ...draft, include_zero: event.target.checked })} />Show zero-balance accounts</label>
+      <Button size="sm" type="submit" variant={isProfitLoss ? "outline" : "primary"}>Apply</Button>
     </form></Card>}
-    <div className="workspace-report-controls"><ReportUnitButtons value={applied.business_unit_id} onChange={id=>{const next={...filters,business_unit_id:id,report_scope:reportUnitKind(units.data?.find(unit=>String(unit.id)===id)),location_id:"",department_id:""};setFilters(next);setDraft(next);}}/>
+    {!isProfitLoss && <div className="workspace-report-controls"><ReportUnitButtons value={applied.business_unit_id} onChange={id=>{const next={...filters,business_unit_id:id,report_scope:reportUnitKind(units.data?.find(unit=>String(unit.id)===id)),location_id:"",department_id:""};setFilters(next);setDraft(next);}}/>
     <div className="flex items-center gap-1 print:hidden">{(["MTD", "YTD"] as const).map(value => <Button key={value} size="sm" variant={period === value ? "primary" : "outline"} onClick={() => setPeriod(value)}>{value}</Button>)}</div>
-    <span className="workspace-scope-label">{filters.as_of_date} · {scopeNames.join(" · ") || "Consolidated"}</span></div>
+    <span className="workspace-scope-label">{filters.as_of_date} · {scopeName}</span></div>}
     {report.isLoading ? <Loading message="Loading report…" /> : report.isError ? <div role="alert" className="rounded border border-red-200 p-3 text-sm text-red-700">{apiErrorMessage(report.error, "Report could not be loaded")}</div> : !data ? <Empty title="Report unavailable" description="Adjust the filters or run the report again." /> : <>
-      <div className="flex flex-wrap items-stretch gap-1">
+      {isProfitLoss ? <dl className="profit-loss-metrics" aria-label="Profit and Loss summary">
+        {pnlMetrics.map(metric => <div key={metric.label}>
+          <dt>{metric.label}</dt>
+          <dd className="tabular-nums">{worksheetMoney(metric.value)}</dd>
+        </div>)}
+      </dl> : <div className="flex flex-wrap items-stretch gap-1">
         <div className="min-w-0 flex-1"><ModuleSummary metrics={summaryMetrics} /></div>
         {kind === "BALANCE_SHEET" && <div className="flex items-center rounded border border-slate-200 bg-white px-2"><BalanceStatus control={data.balance_control} /></div>}
-      </div>
-      {(data.rows?.length ?? 0) === 0 && (data.presentation_rows?.length ?? 0) === 0 ? <Empty title="No report lines" description="No posted balances match these filters." /> : kind === "BALANCE_SHEET" ? <div className="workspace-report-grid">{table(["ASSETS"])}{table(["LIABILITIES", "EQUITY"])}</div> : <><ProfitLossTable data={data} periods={[period]} asOf={filters.as_of_date} onMapAccount={canManage ? (account) => openMapping(account.account_id, `${account.account_code} — ${account.account_name}`) : undefined} /><p className="report-scroll-hint sm:hidden print:hidden">Scroll sideways to see all columns →</p></>}
+      </div>}
+      {(data.rows?.length ?? 0) === 0 && (data.presentation_rows?.length ?? 0) === 0 ? <Empty title="No report lines" description="No posted balances match these filters." /> : kind === "BALANCE_SHEET" ? <div className="workspace-report-grid">{table(["ASSETS"])}{table(["LIABILITIES", "EQUITY"])}</div> : <><ProfitLossTable data={data} periods={[period]} metrics={profitLossComparisons[comparison]} asOf={filters.as_of_date} onMapAccount={canManage ? (account) => openMapping(account.account_id, `${account.account_code} — ${account.account_name}`) : undefined} /><p className="report-scroll-hint sm:hidden print:hidden">Scroll sideways to see all columns →</p></>}
       <div className="hidden print:block text-xs">{user?.full_name || user?.username} · {new Date().toLocaleString()}</div>
     </>}
     <CoaMappingPanel open={mappingOpen} onClose={() => setMappingOpen(false)} mode="classification" kind={kind} selectedAccountId={mappingAccountId} selectedAccountLabel={mappingAccountLabel} canManage={canManage} />
