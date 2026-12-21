@@ -128,7 +128,17 @@ const managementData = { ...departmentData, report_scope: "HOTEL", balance_contr
 ]};
 const managementPrint = renderToStaticMarkup(createElement(FinancialStatementPrint,{kind:"PROFIT_LOSS",data:managementData,asOf:"2026-10-06"}));
 assert.match(managementPrint,/Gross Operating Income/);assert.match(managementPrint,/Net Operating Profit/);assert.doesNotMatch(managementPrint,/Not balanced/);assert.doesNotMatch(managementPrint,/House Keeping/);assert.doesNotMatch(managementPrint,/100-600-104/);
-console.log("Management P&L print PASS: single statement, management subtotals without balance notices.");
+assert.match(managementPrint,/Pendapatan Hotel/, 'print keeps API-provided/custom section labels instead of overriding them');
+const grouped = renderToStaticMarkup(createElement(FinancialStatementPrint, { kind: "PROFIT_LOSS", data: { ...managementData, presentation_rows: [
+  { key: "GROUP:PAYROLL", label: "Gaji", kind: "group", categories: ["OPERATING_PAYROLL", "OVERHEAD_PAYROLL"], account_ids: [], periods: { MTD: data.section_totals.REVENUE.MTD, YTD: data.section_totals.REVENUE.YTD } },
+  { key: "OPERATING_PAYROLL", label: "Gaji Operasional", kind: "category", account_ids: [1], periods: { MTD: data.section_totals.REVENUE.MTD, YTD: data.section_totals.REVENUE.YTD } },
+  { key: "NOP", label: "Laba Bersih", kind: "subtotal", account_ids: [], periods: { MTD: data.section_totals.REVENUE.MTD, YTD: data.section_totals.REVENUE.YTD } },
+] }, asOf: "2026-10-06" }));
+assert.match(grouped, /pl-group-row/);
+assert.match(grouped, />Gaji</);
+assert.match(grouped, />Gaji Operasional</);
+assert.match(grouped, /Laba Bersih/);
+console.log("Management P&L print PASS: single statement, management subtotals without balance notices, custom labels and parent groups.");
 
 const unbalancedPrint = renderToStaticMarkup(createElement(FinancialStatementPrint, { kind: "BALANCE_SHEET", data: { ...data, balance_control: { difference: "5525000", is_balanced: false } }, asOf: "2026-10-06" }));
 assert.match(unbalancedPrint, /Out of balance/);

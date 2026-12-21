@@ -1077,75 +1077,77 @@ h6 {
 
 /* Profit & Loss statement sheet: readable, formal finance-document presentation. */
 @media screen {
-  .data-workspace.pl-report-workspace { background: #f4f6f5; gap: 10px; padding-bottom: 16px; }
-  .pl-report-workspace .pl-report-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; width: 100%; max-width: 1220px; margin: 0 auto; padding: 10px 14px; border: 1px solid #d9e1e6; border-radius: 10px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
-  .pl-report-workspace .pl-control-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .pl-report-workspace .pl-control-label { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #6b7b88; line-height: 12px; }
-  .pl-report-workspace .pl-control-input { height: 32px; min-height: 32px; border: 1px solid #cfd9e1; border-radius: 6px; padding: 0 9px; background: #fff; color: #1f2d38; font-size: 12px; font-weight: 500; }
+  .data-workspace.pl-report-workspace { background: #f4f6f5; gap: 6px; padding-bottom: 10px; }
+  .pl-report-workspace .pl-report-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 12px; width: 100%; max-width: 1220px; margin: 0 auto; padding: 6px 10px; border: 1px solid #d9e1e6; border-radius: 8px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+  .pl-report-workspace .pl-control-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .pl-report-workspace .pl-control-label { font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #6b7b88; line-height: 11px; }
+  .pl-report-workspace .pl-control-input { height: 28px; min-height: 28px; border: 1px solid #cfd9e1; border-radius: 5px; padding: 0 7px; background: #fff; color: #1f2d38; font-size: 11.5px; font-weight: 500; }
   .pl-report-workspace .pl-control-input:focus { outline: none; border-color: #589a7f; box-shadow: 0 0 0 2px #b8d8c8; }
-  .pl-report-workspace .pl-segmented { display: inline-flex; height: 32px; overflow: hidden; border: 1px solid #cfd9e1; border-radius: 6px; background: #fff; }
-  .pl-report-workspace .pl-segmented button { height: 30px; padding: 0 13px; border: 0; background: transparent; color: #4b5b68; font-size: 12px; font-weight: 600; }
+  .pl-report-workspace .pl-segmented { display: inline-flex; height: 28px; overflow: hidden; border: 1px solid #cfd9e1; border-radius: 5px; background: #fff; }
+  .pl-report-workspace .pl-segmented button { height: 26px; padding: 0 11px; border: 0; background: transparent; color: #4b5b68; font-size: 11.5px; font-weight: 600; }
   .pl-report-workspace .pl-segmented button + button { border-left: 1px solid #d9e1e6; }
   .pl-report-workspace .pl-segmented button[aria-pressed="true"] { background: #14513f; color: #fff; }
-  .pl-report-workspace .pl-report-toolbar [aria-label="Report business unit"] { flex-wrap: nowrap; gap: 0; overflow: hidden; border: 1px solid #cfd9e1; border-radius: 6px; background: #fff; }
-  .pl-report-workspace .pl-report-toolbar [aria-label="Report business unit"] button { height: 30px; min-height: 30px; border: 0; border-radius: 0; padding: 0 11px; font-size: 12px; box-shadow: none; }
+  .pl-report-workspace .pl-report-toolbar [aria-label="Report business unit"] { flex-wrap: nowrap; gap: 0; overflow: hidden; border: 1px solid #cfd9e1; border-radius: 5px; background: #fff; }
+  .pl-report-workspace .pl-report-toolbar [aria-label="Report business unit"] button { height: 26px; min-height: 26px; border: 0; border-radius: 0; padding: 0 9px; font-size: 11.5px; box-shadow: none; }
   .pl-report-workspace .pl-report-toolbar [aria-label="Report business unit"] button + button { border-left: 1px solid #d9e1e6; }
   .pl-report-workspace .pl-report-toolbar [aria-label="Report business unit"] button.bg-emerald-700 { background: #14513f; color: #fff; }
-  .pl-report-workspace .pl-report-toolbar .workspace-scope-label { margin-left: auto; align-self: center; font-size: 11px; color: #6b7b88; white-space: nowrap; }
+  .pl-report-workspace .pl-report-toolbar .workspace-scope-label { margin-left: auto; align-self: center; font-size: 10.5px; color: #6b7b88; white-space: nowrap; }
   .pl-options-wrap { position: relative; display: inline-flex; }
   .pl-options-menu { position: absolute; z-index: 80; top: calc(100% + 4px); right: 0; display: flex; flex-direction: column; min-width: 190px; padding: 4px; border: 1px solid #d5dfe6; border-radius: 8px; background: #fff; box-shadow: 0 12px 32px rgba(23, 56, 46, .16); }
-  .pl-options-menu :is(button, a) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 9px; border: 0; border-radius: 5px; background: transparent; color: #263540; font-size: 12px; font-weight: 500; text-align: left; }
+  .pl-options-menu :is(button, a) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: 0; border-radius: 5px; background: transparent; color: #263540; font-size: 12px; font-weight: 500; text-align: left; }
   .pl-options-menu :is(button, a):hover { background: #eef6f1; color: #14513f; }
-  .pl-statement-shell { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 1220px; min-width: 0; margin: 0 auto; }
-  .pl-statement-sheet { width: 100%; min-width: 0; padding: 22px 26px 18px; border: 1px solid #d9e1e6; border-radius: 10px; background: #fff; box-shadow: 0 8px 26px rgba(15, 23, 42, .05); color: #1f2933; }
-  .pl-sheet-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; padding-bottom: 14px; border-bottom: 2px solid #24313a; }
-  .pl-sheet-company { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #55636f; }
-  .pl-sheet-title { margin: 4px 0 2px; font-size: 24px; font-weight: 700; letter-spacing: -.01em; color: #16212a; }
-  .pl-sheet-subtitle { margin: 0; font-size: 12px; color: #566572; }
-  .pl-sheet-meta { text-align: right; font-size: 11px; line-height: 18px; color: #64727e; }
-  .pl-report-workspace .pl-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; margin: 16px 0 18px; padding: 0; overflow: hidden; border: 1px solid #e1e7eb; border-radius: 8px; background: #e6ebef; }
-  .pl-report-workspace .pl-summary > span { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 14px; background: #fbfcfc; white-space: normal; }
-  .pl-report-workspace .pl-summary > span > span { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #64727e; }
-  .pl-report-workspace .pl-summary strong { font-size: 17px; line-height: 22px; font-weight: 700; color: #16212a; font-variant-numeric: tabular-nums; }
+  .pl-statement-shell { display: flex; flex-direction: column; gap: 4px; width: 100%; max-width: 1220px; min-width: 0; margin: 0 auto; }
+  .pl-statement-sheet { width: 100%; min-width: 0; padding: 14px 18px 12px; border: 1px solid #d9e1e6; border-radius: 8px; background: #fff; box-shadow: 0 6px 20px rgba(15, 23, 42, .05); color: #1f2933; }
+  .pl-sheet-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; padding-bottom: 8px; border-bottom: 2px solid #24313a; }
+  .pl-sheet-company { margin: 0; font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #55636f; }
+  .pl-sheet-title { margin: 2px 0 1px; font-size: 20px; line-height: 24px; font-weight: 700; letter-spacing: -.01em; color: #16212a; }
+  .pl-sheet-subtitle { margin: 0; font-size: 11px; color: #566572; }
+  .pl-sheet-meta { text-align: right; font-size: 10.5px; line-height: 15px; color: #64727e; }
+  .pl-report-workspace .pl-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 1px; margin: 8px 0 10px; padding: 0; overflow: hidden; border: 1px solid #e1e7eb; border-radius: 6px; background: #e6ebef; }
+  .pl-report-workspace .pl-summary > span { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 10px; background: #fbfcfc; white-space: normal; }
+  .pl-report-workspace .pl-summary > span > span { font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #64727e; }
+  .pl-report-workspace .pl-summary strong { font-size: 14px; line-height: 18px; font-weight: 700; color: #16212a; font-variant-numeric: tabular-nums; }
   .data-workspace.pl-report-workspace .workspace-profit-table { min-height: 360px; max-height: none; overflow-x: auto; overflow-y: visible; border: 0; border-radius: 0; background: #fff; }
-  .data-workspace.pl-report-workspace .workspace-profit-table table { width: 100%; min-width: 760px; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 13px; line-height: 20px; }
+  .data-workspace.pl-report-workspace .workspace-profit-table table { width: 100%; min-width: 760px; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 12px; line-height: 16px; }
   .data-workspace.pl-report-workspace .workspace-profit-table col.profit-col-desc { width: 42%; }
   .data-workspace.pl-report-workspace .workspace-profit-table col.profit-col-amount { width: auto; }
-  .data-workspace.pl-report-workspace .workspace-profit-table :is(th, td) { height: 34px; padding: 6px 10px !important; font-size: 13px; line-height: 20px; white-space: nowrap; border-bottom: 1px solid #eef1f4; }
-  .data-workspace.pl-report-workspace[data-density="dense"] .workspace-profit-table :is(th, td) { height: 28px; padding: 4px 10px !important; font-size: 12px; line-height: 18px; }
-  .data-workspace.pl-report-workspace .workspace-profit-table thead th { background: #fff; color: #4a5965; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; border-bottom: 1px solid #d8e0e5; }
-  .data-workspace.pl-report-workspace .workspace-profit-table thead tr:first-child th { padding-top: 8px !important; border-bottom-color: #b9c4cc; }
-  .data-workspace.pl-report-workspace .workspace-profit-table thead tr:first-child > th:first-child { position: sticky; left: 0; z-index: 16; min-width: 240px; max-width: 340px; background: #fff; box-shadow: 1px 0 #eef1f4; }
-  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr > td:first-child { position: sticky; left: 0; z-index: 6; min-width: 240px; max-width: 340px; background: #fff; box-shadow: 1px 0 #eef1f4; }
-  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-section-row td { padding-top: 10px !important; padding-bottom: 4px !important; border-top: 1px solid #d9e1e6; border-bottom-color: #eef1f4; background: #fff; color: #16212a; font-size: 13px; font-weight: 700; }
+  .data-workspace.pl-report-workspace .workspace-profit-table :is(th, td) { height: 30px; padding: 4px 8px !important; font-size: 12px; line-height: 16px; white-space: nowrap; border-bottom: 1px solid #eef1f4; }
+  .data-workspace.pl-report-workspace[data-density="dense"] .workspace-profit-table :is(th, td) { height: 26px; padding: 3px 8px !important; font-size: 11.5px; line-height: 15px; }
+  .data-workspace.pl-report-workspace .workspace-profit-table thead th { background: #fff; color: #4a5965; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; border-bottom: 1px solid #d8e0e5; }
+  .data-workspace.pl-report-workspace .workspace-profit-table thead tr:first-child th { padding-top: 5px !important; border-bottom-color: #b9c4cc; }
+  .data-workspace.pl-report-workspace .workspace-profit-table thead tr:first-child > th:first-child { position: sticky; left: 0; z-index: 16; min-width: 230px; max-width: 340px; background: #fff; box-shadow: 1px 0 #eef1f4; }
+  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr > td:first-child { position: sticky; left: 0; z-index: 6; min-width: 230px; max-width: 340px; background: #fff; box-shadow: 1px 0 #eef1f4; }
+  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-section-row td { padding-top: 7px !important; padding-bottom: 3px !important; border-top: 1px solid #d9e1e6; border-bottom-color: #eef1f4; background: #fff; color: #16212a; font-size: 12px; font-weight: 700; }
   .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-section-row td:first-child { background: #fff; }
   .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-section-row button { font-weight: 700; color: #16212a; }
+  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-group-row td { padding-top: 8px !important; padding-bottom: 4px !important; border-top: 1px solid #b9c4cc; background: #f7f9fa !important; color: #16212a; font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-group-row > td:first-child { position: static; min-width: 0; max-width: none; box-shadow: none; }
   .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-detail-row td { color: #3e4c57; }
-  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-detail-row td:first-child { padding-left: 20px !important; }
-  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-section-row.pl-total-row td { padding-top: 7px !important; padding-bottom: 7px !important; }
+  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-detail-row td:first-child { padding-left: 18px !important; }
+  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-section-row.pl-total-row td { padding-top: 5px !important; padding-bottom: 5px !important; }
   .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-total-row td { border-top: 1px solid #b9c4cc; background: #fbfcfc; color: #16212a; font-weight: 650; }
   .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-total-row td:first-child { background: #fbfcfc; }
   .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-subtotal-row td { border-top: 1px solid #b9c4cc; background: #f5f8f6; color: #16212a; font-weight: 700; }
   .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-subtotal-row td:first-child { background: #f5f8f6; }
   .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-nop td { background: #eef5f1; border-top-color: #8fa99c; }
   .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-nop td:first-child { background: #eef5f1; }
-  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-net-profit td { padding-top: 11px !important; padding-bottom: 11px !important; border-top: 2px solid #24313a; border-bottom: 3px double #24313a; background: #e9f2ed; color: #102019; font-size: 14px; font-weight: 700; }
+  .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-net-profit td { padding-top: 8px !important; padding-bottom: 8px !important; border-top: 2px solid #24313a; border-bottom: 3px double #24313a; background: #e9f2ed; color: #102019; font-size: 13px; font-weight: 700; }
   .data-workspace.pl-report-workspace .workspace-profit-table tbody tr.pl-net-profit td:first-child { background: #e9f2ed; }
   .pl-report-workspace .pl-negative { color: #b42318; }
-  .pl-report-workspace .pl-sheet-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin-top: 14px; padding-top: 10px; border-top: 1px solid #d9e1e6; font-size: 11px; color: #6b7b88; }
+  .pl-report-workspace .pl-sheet-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 8px; padding-top: 6px; border-top: 1px solid #d9e1e6; font-size: 10px; color: #6b7b88; }
   @media (max-width: 760px) {
-    .pl-statement-sheet { padding: 16px 12px 14px; border-radius: 8px; }
-    .pl-sheet-title { font-size: 20px; }
+    .pl-statement-sheet { padding: 12px 10px 10px; border-radius: 6px; }
+    .pl-sheet-title { font-size: 18px; line-height: 22px; }
     .pl-sheet-meta { text-align: left; }
-    .pl-report-workspace .pl-report-toolbar { align-items: stretch; gap: 8px 10px; padding: 9px 10px; }
+    .pl-report-workspace .pl-report-toolbar { align-items: stretch; gap: 6px 8px; padding: 7px 8px; }
     .pl-report-workspace .pl-report-toolbar .workspace-scope-label { width: 100%; margin-left: 0; }
     .data-workspace.pl-report-workspace .workspace-profit-table tbody tr > td:first-child,
     .data-workspace.pl-report-workspace .workspace-profit-table thead tr:first-child > th:first-child { min-width: 170px; max-width: 170px; }
     .data-workspace.pl-report-workspace .workspace-profit-table table { min-width: 620px; }
     .data-workspace.pl-report-workspace .workspace-profit-table col.profit-col-desc { width: 170px; }
     .data-workspace.pl-report-workspace .workspace-profit-table col.profit-col-amount { width: 150px; }
-    .data-workspace.pl-report-workspace .workspace-profit-table :is(th, td) { height: 34px; padding: 6px 8px !important; font-size: 12px; }
-    .pl-report-workspace .pl-summary strong { font-size: 15px; }
+    .data-workspace.pl-report-workspace .workspace-profit-table :is(th, td) { height: 32px; padding: 4px 7px !important; font-size: 12px; }
+    .pl-report-workspace .pl-summary strong { font-size: 13px; line-height: 17px; }
   }
 }
 @media print {
@@ -1157,6 +1159,7 @@ h6 {
   .statement-print .pl-detail-row td:first-child { padding-left: 4mm; }
   .statement-print .pl-net-profit td { border-top: 2px solid #222; border-bottom: 3px double #222; }
   .statement-print .pl-section-row td { background: #f3f3f3; font-weight: 700; }
+  .statement-print .pl-group-row td { background: #eef2f4; font-weight: 700; border-top: 1px solid #222; }
   .pl-report-workspace .workspace-profit-table tbody tr > td:first-child,
   .pl-report-workspace .workspace-profit-table thead tr:first-child > th:first-child { position: static !important; box-shadow: none !important; min-width: 0 !important; max-width: none !important; }
   .pl-report-workspace .pl-options-menu { display: none !important; }

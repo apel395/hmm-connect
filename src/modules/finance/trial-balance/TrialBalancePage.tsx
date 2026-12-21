@@ -22,6 +22,9 @@ import { exportTrialBalanceXlsx, getTrialBalance, TrialBalanceFilters } from "./
 import { listBusinessUnits, listLocations, type Location } from "@/modules/admin/organization/api";
 import SearchableSelect from "@/components/form/SearchableSelect";
 import ReportPicker from "@/components/reports/ReportPicker";
+import CoaMappingPanel from "@/components/reports/CoaMappingPanel";
+import useAuthStore from "@/store/auth";
+import { ShieldCheck } from "lucide-react";
 
 const today = todayLocal();
 const yearStart = `${today.slice(0, 4)}-01-01`;
@@ -29,6 +32,8 @@ const money = (value: unknown) => formatMoney(value);
 const input = `${FORM_UI.controlBase} ${FORM_UI.density.compact.control}`;
 
 export default function TrialBalancePage() {
+  const canManage = useAuthStore(state => state.hasPermission("finance.manage"));
+  const [mappingOpen, setMappingOpen] = useState(false);
   const [initialFilters] = useState<TrialBalanceFilters>(() => {
     const defaults: TrialBalanceFilters = { date_from: yearStart, date_to: today, page: 1, page_size: 50, search: "", include_zero_balance: false };
     try {
@@ -129,6 +134,7 @@ export default function TrialBalancePage() {
         </form>
       </WorkspaceFilters>
       <div className="ml-auto flex items-center gap-1">
+        {canManage && <Button variant="outline" size="sm" title="COA Mapping" aria-label="COA Mapping" onClick={() => setMappingOpen(true)}><ShieldCheck size={14} /> COA Mapping</Button>}
         <ExportButton scope="filtered" format="excel" label="Excel" disabled={!data} loading={exporting} onClick={downloadExcel} />
         <PrintPreviewButton src={printSrc} title="Trial Balance" ariaLabel="Preview trial balance" label="Print" note={GENERIC_REPORT_PRINT_NOTE} />
       </div>
@@ -155,5 +161,6 @@ export default function TrialBalancePage() {
       <Button size="sm" variant="outline" disabled={!data?.has_previous} onClick={() => setFilters({ ...filters, page: Math.max(1, Number(filters.page || 1) - 1) })}>‹</Button>
       <Button size="sm" variant="outline" disabled={!data?.has_next} onClick={() => setFilters({ ...filters, page: Number(filters.page || 1) + 1 })}>›</Button>
     </div>
+    <CoaMappingPanel open={mappingOpen} onClose={() => setMappingOpen(false)} mode="classification" kind="PROFIT_LOSS" canManage={canManage} />
   </DataWorkspace>;
 }
