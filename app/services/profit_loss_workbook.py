@@ -219,6 +219,21 @@ def summary_rows(statement, title, groups, as_of):
     return rows
 
 
+def layout_sheet(report):
+    """Exporter view of the customized presentation layout (labels, groups, order)."""
+    rows = StatementRows(report, 'CUSTOM REPORT LAYOUT', report['as_of_date'])
+    for row in report.get('presentation_rows', []):
+        if row['kind'] == 'group':
+            rows.heading(row['label'])
+        elif row['kind'] == 'category':
+            rows.line(row['label'], row['periods'], 'total')
+        elif row['kind'] == 'detail':
+            rows.line('   ' + row['label'], row['periods'])
+        else:
+            rows.line(row['label'], row['periods'], 'grand' if row.get('key') == 'NOP' else 'total')
+    return rows
+
+
 def workbook_sheets(report):
     as_of = report['as_of_date']
     scope = report['report_scope']
@@ -253,4 +268,7 @@ def workbook_sheets(report):
                    'template_revenue': values(hotel, [a for a in hotel.get('related_accounts', []) if a['category'] == 'REVENUE']),
                    'related_accounts': [a for a in hotel.get('related_accounts', []) if utility_account(a)]}
         add('Hotel Utility', detail_rows(utility, 'UTILITIES', as_of))
+    from app.services.profit_loss_delivery import is_default_layout
+    if report.get('layout') is not None and not is_default_layout(report.get('layout')):
+        add('Report Layout', layout_sheet(report))
     return sheets

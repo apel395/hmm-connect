@@ -327,9 +327,11 @@ class FinancialReportingService:
             }
         if report_type == "PROFIT_LOSS":
             from app.models.accounting_setting import AccountingSetting
-            from app.services.profit_loss_delivery import SETTING_PREFIX, presentation
+            from app.services.profit_loss_delivery import SETTING_PREFIX, load_layout, presentation
             if self._category_mappings is None:
                 self._category_mappings = {row.account_id: row.description for row in self.db.query(AccountingSetting).filter(AccountingSetting.setting_key.startswith(SETTING_PREFIX)).all()}
+            report_layout = load_layout(self.db)
+            report['layout'] = report_layout
             report["include_zero"] = include_zero
             from app.services.profit_loss_relevance import scoped_usage
             from app.services.hotel_support_rollup import source_scopes, is_rollup
@@ -340,7 +342,7 @@ class FinancialReportingService:
             report['metadata']['department_basis'] = 'ACCOUNTING_PLUS_HR' if report['is_department_rollup'] else 'ACCOUNTING_INCLUDES_LEGACY_AG' if len(sources) > 1 else 'RECORDED_DEPARTMENT'
             from app.services.hotel_pl_attribution import attribute
             report["presentation_rows"] = presentation(report, originals, values, all_accounts, self._category_mappings, selected, evidence,
-                attributor=lambda records: attribute(self, report, records, self._category_mappings))
+                attributor=lambda records: attribute(self, report, records, self._category_mappings), layout=report_layout)
             if len(sources) > 1:
                 source_labels = [{"id": source['department_id'], "name": self.db.get(Department, source['department_id']).name}
                                  for source in sources]
