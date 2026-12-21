@@ -58,8 +58,8 @@ export default function ReceivedItemHistorySearch() {
               <THead><TR><TH>Item</TH><TH>Receiving / RR Date</TH><TH>Supplier</TH><TH numeric>Received Qty</TH><TH numeric>Unit Cost</TH><TH numeric>Line Total</TH><TH>Status</TH><TH numeric>Action</TH></TR></THead>
               <TBody>
                 {rows.map((line) => <TR key={line.goods_receipt_item_id}>
-                  <TD><TableCellStack primary={line.product_name} secondary={line.product_code} /></TD>
-                  <TD><TableCellStack primary={line.receipt_number} secondary={date(line.received_at)} /></TD>
+                  <TD><TableCellStack primary={line.product_name} secondary={line.product_code} separator /></TD>
+                  <TD><TableCellStack primary={line.receipt_number} secondary={date(line.received_at)} separator /></TD>
                   <TD>{line.supplier_name || "—"}</TD>
                   <TD numeric>{Number(line.quantity).toLocaleString("id-ID")} {line.uom ?? ""}</TD>
                   <TD numeric>{amount(line.unit_cost)}</TD>

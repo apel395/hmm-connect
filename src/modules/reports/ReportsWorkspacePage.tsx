@@ -10,15 +10,19 @@ import { REPORT_GROUPS, availableReports } from "@/components/reports/reportCata
 export default function ReportsWorkspacePage() {
   const user = useAuthStore((state) => state.user);
   const [search, setSearch] = useState("");
+  const [group, setGroup] = useState<"All" | (typeof REPORT_GROUPS)[number]>("All");
   const reports = useMemo(() => availableReports(user), [user]);
+  const groups = useMemo(() => REPORT_GROUPS.filter((item) => reports.some((report) => report.group === item)), [reports]);
   const query = search.trim().toLowerCase();
   const filtered = useMemo(
     () => reports.filter((report) =>
-      !query ||
-      `${report.label} ${report.group} ${report.description} ${(report.keywords ?? []).join(" ")}`.toLowerCase().includes(query),
+      (group === "All" || report.group === group) &&
+      (!query ||
+        `${report.label} ${report.group} ${report.description} ${(report.keywords ?? []).join(" ")}`.toLowerCase().includes(query)),
     ),
-    [reports, query],
+    [reports, query, group],
   );
+  const filtering = Boolean(query) || group !== "All";
 
   return (
     <DataWorkspace area="Reports" className="reports-hub data-first">
@@ -38,7 +42,12 @@ export default function ReportsWorkspacePage() {
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <span className="text-[11px] text-slate-500">{reports.length} reports available</span>
+        <div className="reports-hub-filters" role="group" aria-label="Report category">
+          {(["All", ...groups] as const).map((item) => (
+            <button key={item} type="button" aria-pressed={group === item} className="reports-hub-filter" onClick={() => setGroup(item)}>{item}</button>
+          ))}
+        </div>
+        <span className="whitespace-nowrap text-[11px] text-slate-500">{filtering ? `${filtered.length} of ${reports.length} reports` : `${reports.length} reports available`}</span>
       </div>
       {!reports.length ? (
         <div className="rounded-md border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">

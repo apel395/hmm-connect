@@ -1,11 +1,10 @@
-import { unbalancedJournalPath } from "../journals/journalFilters";
 import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { todayLocal } from "@/utils/dateConstraints";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronRight, Info, Layers3, List, RotateCw, Rows3, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Layers3, List, RotateCw, Rows3, SlidersHorizontal, X } from "lucide-react";
 import { ExportButton } from "@/components/common/ReportActions";
 import ModuleSummary, { type SummaryMetric } from "@/components/common/ModuleSummary";
 import PageHeader from "@/components/common/PageHeader";
@@ -202,7 +201,8 @@ export default function GeneralLedgerPage() {
     : (ledger.data?.total_items ?? 0);
   const groupedPending = groupByAccount && groupedReport.isLoading && !groupedReport.data;
   const balanced = filteredTotals ? Number(filteredTotals.debit) === Number(filteredTotals.credit) : null;
-  const balanceStatus = balanced === null ? (activeLoading ? "Checking…" : "—") : balanced ? "Balanced" : "Out of balance";
+  const balanceStatus = balanced === null ? (activeLoading ? "Checking…" : "—") : balanced ? "Balanced" : balanceIsFiltered ? "Filtered view" : "Out of balance";
+  const balanceVariant = balanced === null ? "secondary" : balanced ? "success" : balanceIsFiltered ? "warning" : "danger";
   const summaryMetrics: SummaryMetric[] = [
     { label: "Entries", value: activeTotalItems, note: "Matching ledger entries in the selected view" },
     { label: "Accounts", value: accountGroups.length, note: "Accounts represented in the current view" },
@@ -472,13 +472,9 @@ export default function GeneralLedgerPage() {
       </Table>
       <div className="gl-summary print:hidden" aria-label="Ledger summary">
         <ModuleSummary metrics={summaryMetrics} />
-        <Badge variant={balanced === null ? "secondary" : balanced ? "success" : "danger"}>{balanceStatus}</Badge>
+        <Badge variant={balanceVariant} title={balanceIsFiltered && balanced === false ? "Debit and credit totals cover matching entries only; running balances include complete account movements." : undefined}>{balanceStatus}</Badge>
       </div>
       <div className="gl-statusbar print:hidden">
-        <span><strong>{activeTotalItems}</strong> entries{groupByAccount ? groupedPending ? " · reconciling…" : " · all shown" : ""}</span>
-        <span>Debit <strong>{filteredTotals ? amount(filteredTotals.debit) : activeLoading ? "…" : "—"}</strong></span>
-        <span>Credit <strong>{filteredTotals ? amount(filteredTotals.credit) : activeLoading ? "…" : "—"}</strong></span>
-        <span className="inline-flex items-center gap-1">Diff <strong>{filteredTotals ? <Link to={unbalancedJournalPath(filters)} title="Difference across all matching entries — review unbalanced journals in this period and scope." className="text-emerald-700 hover:underline">{amount(filteredTotals.debit - filteredTotals.credit)}</Link> : "…"}</strong><Info size={11} aria-hidden="true" /></span>
         {summary.data && <span title="Account activity for the selected account and period">Account closing <strong>{amount(summary.data.closing_balance)}</strong></span>}
         {balanceIsFiltered && <span title="Running balances include complete account movements; debit/credit totals cover matching entries only." className="cursor-help text-amber-800">⚠ filtered balance</span>}
         <div className="gl-view-toggle inline-flex items-center gap-1 rounded-md border border-slate-200 p-0.5 ml-auto" role="group" aria-label="Ledger display mode">

@@ -37,6 +37,16 @@ export type Report = { statistics?: ReportStatistics; executive_rows?: Row[]; su
 const money = (value: string | number | null | undefined) => value == null ? "—" : Number(value).toLocaleString("id-ID", { maximumFractionDigits: 2 });
 const input = `${FORM_UI.controlBase} ${FORM_UI.density.compact.control}`;
 const labels: Record<string, string> = { REVENUE: "Pendapatan", COST_OF_REVENUE: "HPP", GOI: "GOI", GOP: "GOP / GOL", NOP: "NOP", EXPENSES: "Beban", ASSETS: "Aset", LIABILITIES: "Liabilitas", EQUITY: "Ekuitas" };
+const summaryLabels: Record<string, { label: string; note: string }> = {
+  REVENUE: { label: "Revenue", note: "Pendapatan" },
+  COST_OF_REVENUE: { label: "COGS", note: "Harga pokok penjualan (HPP)" },
+  GOI: { label: "Gross Operating Income", note: "GOI" },
+  GOP: { label: "Gross Operating Profit", note: "GOP / GOL" },
+  NOP: { label: "Net Operating Profit", note: "NOP" },
+  ASSETS: { label: "Assets", note: "Aset" },
+  LIABILITIES: { label: "Liabilities", note: "Liabilitas" },
+  EQUITY: { label: "Equity", note: "Ekuitas" },
+};
 const metrics = ["current", "budget", "last_month", "last_year", "variance"] as const;
 const metricNames = ["Current", "Budget", "Last month", "Last year", "Variance"];
 const initial = { as_of_date: new Date().toLocaleDateString("en-CA"), business_unit_id: "", location_id: "", department_id: "", budget_id: "", kap: false, include_zero: false, report_scope: "CONSOLIDATED" };
@@ -120,8 +130,10 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
     <div className="flex items-center gap-1 print:hidden">{(["MTD", "YTD"] as const).map(value => <Button key={value} size="sm" variant={period === value ? "primary" : "outline"} onClick={() => setPeriod(value)}>{value}</Button>)}</div>
     <span className="workspace-scope-label">{filters.as_of_date} · {scopeNames.join(" · ") || "Consolidated"}</span></div>
     {report.isLoading ? <Loading message="Loading report…" /> : report.isError ? <div role="alert" className="rounded border border-red-200 p-3 text-sm text-red-700">{apiErrorMessage(report.error, "Report could not be loaded")}</div> : !data ? <Empty title="Report unavailable" description="Adjust the filters or run the report again." /> : <>
-      <ModuleSummary metrics={(kind === "PROFIT_LOSS" ? ["REVENUE", "COST_OF_REVENUE", "GOI", "GOP", "NOP"] : ["ASSETS", "LIABILITIES", "EQUITY"]).map(section => ({ label: labels[section], value: money(totals(section)?.current) }))} />
-      <div className="workspace-report-totals flex flex-wrap divide-x rounded border bg-white text-xs">{(kind === "PROFIT_LOSS" ? ["REVENUE", "COST_OF_REVENUE", "GOI", "GOP", "NOP"] : ["ASSETS", "LIABILITIES", "EQUITY"]).map(section => <div key={section} className="px-3 py-2"><span className="mr-2 text-slate-500">{labels[section]}</span><b className="tabular-nums">{money(totals(section)?.current)}</b></div>)}{kind === "BALANCE_SHEET" && <div className="flex items-center px-2"><BalanceStatus control={data.balance_control} /></div>}</div>
+      <div className="flex flex-wrap items-stretch gap-1">
+        <div className="min-w-0 flex-1"><ModuleSummary metrics={(kind === "PROFIT_LOSS" ? ["REVENUE", "COST_OF_REVENUE", "GOI", "GOP", "NOP"] : ["ASSETS", "LIABILITIES", "EQUITY"]).map(section => ({ label: summaryLabels[section].label, note: summaryLabels[section].note, value: money(totals(section)?.current) }))} /></div>
+        {kind === "BALANCE_SHEET" && <div className="flex items-center rounded border border-slate-200 bg-white px-2"><BalanceStatus control={data.balance_control} /></div>}
+      </div>
       {(data.rows?.length ?? 0) === 0 && (data.presentation_rows?.length ?? 0) === 0 ? <Empty title="No report lines" description="No posted balances match these filters." /> : kind === "BALANCE_SHEET" ? <div className="workspace-report-grid">{table(["ASSETS"])}{table(["LIABILITIES", "EQUITY"])}</div> : <ProfitLossTable data={data} periods={[period]} asOf={filters.as_of_date} onMapAccount={canManage ? (account) => openMapping(account.account_id, `${account.account_code} — ${account.account_name}`) : undefined} />}
       <div className="hidden print:block text-xs">{user?.full_name || user?.username} · {new Date().toLocaleString()}</div>
     </>}

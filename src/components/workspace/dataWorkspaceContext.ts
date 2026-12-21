@@ -7,7 +7,8 @@ export type WorkspaceArea =
   | "Reports"
   | "Admin"
   | "Audit"
-  | "Finance";
+  | "Finance"
+  | "Purchasing";
 export const DataWorkspaceContext = createContext<{
   area: WorkspaceArea;
   dense: boolean;

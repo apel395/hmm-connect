@@ -547,12 +547,12 @@ h6 {
   .workspace-filter-fields :is(th,td) { white-space: nowrap; padding: 5px 10px; }
   .workspace-report-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 7px 10px; background: white; border: 1px solid #dce3e8; border-radius: 7px; }
   .workspace-scope-label { margin-left: auto; font-size: 11px; color: #75818b; }
-  .workspace-report-totals { border-color: #dce3e8; }
-  .workspace-report-totals > div { padding: 7px 12px; }
   .workspace-report-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); flex: 1 1 0; min-height: 240px; gap: 8px; }
   .workspace-report-table, .workspace-profit-table { min-width: 0; min-height: 0; overflow: auto; background: white; border: 1px solid #dce3e8; border-radius: 8px; }
   .workspace-profit-table { flex: 1 1 240px; min-height: 240px; max-height: none; }
   .workspace-report-table :is(th,td):first-child, .workspace-profit-table :is(th,td):first-child { position: sticky; left: 0; background: #f7faf8; z-index: 6; min-width: 210px; max-width: 300px; box-shadow: 1px 0 #e6ebef; }
+  .workspace-profit-table tbody tr.group td:first-child { background: #f8fafc; }
+  .workspace-profit-table tbody tr.grand-total td:first-child { background: #f1f5f9; }
   .workspace-report-table thead th:first-child, .workspace-profit-table thead th:first-child { z-index: 16; background: #f5f7f9; }
   .workspace-profit-table thead { z-index: 18; }
   .workspace-profit-table tr.group { background: white; }
@@ -607,6 +607,15 @@ h6 {
   .workspace-data .workspace-journal-table :is(th,td):first-child { width: 38px; min-width: 38px; max-width: 38px; }
   .workspace-data .workspace-journal-table :is(th,td):nth-child(2) { position: sticky; left: 38px; z-index: 5; background: white; box-shadow: 1px 0 #e6ebef; }
   .workspace-data .workspace-journal-table thead th:nth-child(2) { z-index: 14; background: #f5f7f9; }
+  @media (max-width: 767px) {
+    .workspace-data .workspace-journal-table { width: 100%; min-width: 0 !important; table-layout: fixed; }
+    .workspace-data .workspace-journal-table :is(th,td) { font-size: 11px !important; }
+    .workspace-data .workspace-journal-table :is(th,td):first-child { width: 28px !important; min-width: 28px !important; max-width: 28px !important; padding-left: 4px !important; padding-right: 2px !important; }
+    .workspace-data .workspace-journal-table :is(th,td):nth-child(2) { left: 28px !important; width: auto !important; min-width: 0 !important; max-width: none !important; padding-left: 6px !important; padding-right: 4px !important; }
+    .workspace-data .workspace-journal-table :is(th,td):nth-child(3) { width: 78px !important; min-width: 78px !important; max-width: 78px !important; padding-left: 4px !important; padding-right: 4px !important; }
+    .workspace-data .workspace-journal-table :is(th,td):nth-child(4) { width: 102px !important; min-width: 102px !important; max-width: 102px !important; padding-left: 4px !important; padding-right: 6px !important; }
+    .workspace-data .workspace-journal-table :is(th,td):last-child { width: 44px !important; min-width: 44px !important; max-width: 44px !important; padding-left: 3px !important; padding-right: 3px !important; }
+  }
   .workspace-data .workspace-ledger-table :is(th,td):first-child { width: 106px; min-width: 106px; max-width: 106px; }
   .workspace-data .workspace-ledger-table :is(th,td):nth-child(2) { position: sticky; left: 106px; z-index: 5; background: white; box-shadow: 1px 0 #e6ebef; }
   .workspace-data .workspace-ledger-table thead th:nth-child(2) { z-index: 14; background: #f5f7f9; }
@@ -933,6 +942,10 @@ h6 {
   .reports-hub-row:hover { background: #edf6f1; color: #14513f; }
   .reports-hub-row strong { display: block; font-size: 12px; font-weight: 600; }
   .reports-hub-row small { display: block; font-size: 11px; color: #77838f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .reports-hub-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+  .reports-hub-filter { height: 26px; padding: 0 9px; border: 1px solid #d5dce2; border-radius: 999px; background: white; color: #4b5b68; font-size: 11px; font-weight: 600; }
+  .reports-hub-filter:hover { background: #f1f6f3; }
+  .reports-hub-filter[aria-pressed="true"] { border-color: #17614e; background: #17614e; color: white; }
   @media (max-width: 767px) { .reports-hub-list { grid-template-columns: minmax(0, 1fr); } .reports-hub-row:nth-child(odd) { border-right: 0; } }
 
   /* Report picker control inside toolbars */
