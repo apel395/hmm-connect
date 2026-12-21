@@ -1,4 +1,4 @@
-/* global innerWidth, innerHeight */
+/* global innerWidth, innerHeight, getComputedStyle */
 /** Real P&L table/dialog; synthetic data only, no signed-in session or API. */
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -7,10 +7,14 @@ import {chromium} from 'playwright-core';
 const root=process.cwd(),stem=`.qa-report-${process.pid}`,port=5197;
 const files=[`${root}/${stem}.html`,`${root}/${stem}.tsx`];
 let server,browser;
-const amount={current:'123456',budget:null,last_month:'100000',last_year:null,variance:null};
+const amount={current:'-123456.75',budget:'0.00',last_month:'100000',last_year:null,variance:'-123456.75'};
 const periods={MTD:amount,YTD:amount};
 const accounts=Array.from({length:80},(_,i)=>({account_id:i+1,account_code:`700-500-${i+100}`,account_name:`Operating expense account ${i+1}`,category:'OPERATING_EXPENSE',periods}));
-const report={scope:{location_id:8,business_unit_id:1,department_id:7},related_accounts:accounts,presentation_rows:[{key:'OPERATING_EXPENSE',label:'Beban operasional',kind:'category',account_ids:accounts.map(a=>a.account_id),periods}]};
+const report={scope:{location_id:8,business_unit_id:1,department_id:7},related_accounts:accounts,presentation_rows:[
+ {key:'OPERATING_EXPENSE',label:'Beban operasional',kind:'category',account_ids:accounts.map(a=>a.account_id),periods},
+ {key:'OPERATING_EXPENSE:account',label:accounts[0].account_name,kind:'detail',account_ids:[1],periods},
+ {key:'NOP',label:'NOP',kind:'subtotal',account_ids:[1],periods},
+]};
 try{
  await writeFile(files[0],`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/${stem}.tsx"></script></body></html>`);
  await writeFile(files[1],`import{createRoot}from'react-dom/client';import{MemoryRouter}from'react-router-dom';import Table from'./src/modules/finance/financial-statements/ProfitLossTable';import'./src/styles/index.css';createRoot(document.getElementById('root')!).render(<MemoryRouter><Table data={${JSON.stringify(report)} as any} periods={['MTD','YTD']} asOf="2026-10-16"/></MemoryRouter>);`);
@@ -22,7 +26,14 @@ try{
  for(const size of [{width:1920,height:1080},{width:1440,height:900},{width:1280,height:800},{width:390,height:844}]){
   await page.setViewportSize(size);
   await page.goto(`http://127.0.0.1:${port}/${stem}.html`);
-  await page.getByRole('button',{name:'Show accounts for Beban operasional'}).click();
+  const worksheet=page.locator('.profit-loss-sheet');
+  await worksheet.getByRole('button',{name:'Show accounts for Operating Expenses'}).waitFor();
+  assert.equal(await worksheet.locator('.profit-row-detail .profit-account-code').textContent(),'700-500-100');
+  assert.equal(await worksheet.locator('.profit-row-detail .amount').first().textContent(),'(123.456,75)');
+  assert.equal(await worksheet.locator('.profit-row-detail .amount').nth(1).textContent(),'—');
+  assert.equal(await worksheet.locator('.profit-row-detail .amount').first().evaluate(el=>getComputedStyle(el).fontVariantNumeric),'tabular-nums');
+  assert.equal(await worksheet.locator('.profit-row-bottom-line .amount').first().evaluate(el=>getComputedStyle(el).borderBottomStyle),'double');
+  await worksheet.getByRole('button',{name:'Show accounts for Operating Expenses'}).click();
   const dialog=page.getByRole('dialog');await dialog.waitFor();
   const geometry=await dialog.evaluate(d=>{const r=d.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height,vw:innerWidth,vh:innerHeight};});
   assert.ok(Math.abs(geometry.x+geometry.w/2-size.width/2)<2,`Horizontally centered ${JSON.stringify(geometry)}`);
