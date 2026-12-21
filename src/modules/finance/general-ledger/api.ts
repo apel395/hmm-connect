@@ -73,6 +73,8 @@ export interface LedgerAccountSummaryParams {
 }
 
 export interface LedgerAccountSummary {
+  account_code?: string;
+  account_name?: string;
   opening_balance?: LedgerAmount;
   closing_balance?: LedgerAmount;
   total_debit?: LedgerAmount;
@@ -83,6 +85,11 @@ export interface LedgerPrintRow {
   id?: number | string;
   posting_date?: string | null;
   journal_number?: string | null;
+  journal_id?: number | string;
+  reference_type?: string | null;
+  reference_id?: number | string | null;
+  supplier_name?: string | null;
+  business_unit_name?: string | null;
   document_number?: string | null;
   document_type?: string | null;
   reference?: string | null;
