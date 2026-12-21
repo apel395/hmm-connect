@@ -130,16 +130,23 @@ export function TD({ className, children, numeric = false, ...props }: TDProps) 
 export function TableCellStack({
   primary,
   secondary,
+  separator = false,
   className,
 }: {
   primary: ReactNode;
   secondary?: ReactNode;
+  separator?: boolean;
   className?: string;
 }) {
   return (
     <span className={clsx("inline-flex min-w-0 max-w-full items-baseline gap-1.5 whitespace-nowrap", className)}>
       <span className="min-w-0 truncate font-medium text-slate-800">{primary}</span>
-      {secondary ? <span className={clsx("min-w-0 truncate", TABLE_UI.secondaryText)}>{secondary}</span> : null}
+      {secondary ? (
+        <>
+          {separator ? <span aria-hidden="true" className="text-slate-400">·</span> : null}
+          <span className={clsx("min-w-0 truncate", TABLE_UI.secondaryText)}>{secondary}</span>
+        </>
+      ) : null}
     </span>
   );
 }

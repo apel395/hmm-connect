@@ -24,6 +24,7 @@ import Card from "@/components/ui/Card";
 import Empty from "@/components/ui/Empty";
 import Loading from "@/components/ui/Loading";
 import { FORM_UI } from "@/config/formUi";
+import { formatMoney } from "@/utils/formatMoney";
 import { apiErrorMessage } from "@/utils/apiError";
 import { listBusinessUnits, listLocations, listDepartments } from "@/modules/admin/organization/api";
 import useAuthStore from "@/store/auth";
@@ -34,9 +35,19 @@ export type Amounts = { current: string; budget: string | null; last_month: stri
 export type Row = { account_code: string; account_name: string; account_ids: number[]; section: string; includes_unclosed_earnings?: boolean; periods: Record<Period, Amounts> };
 export type EarningsEvidence = { account_id: number | null; account_name: string | null; opening_balance: string; posted_movement: string; unclosed_profit_loss: string; displayed_balance: string };
 export type Report = { statistics?: ReportStatistics; executive_rows?: Row[]; summary?: Record<Period, Record<string, { earnings_reconciliation?: EarningsEvidence }>>; related_accounts?: RelatedAccount[]; presentation_rows?: PresentationRow[]; report_scope?: string; balance_control?: {difference: string; is_balanced: boolean}; department_reports?: DepartmentStatement[]; departments?: DepartmentPerformance[]; rows: Row[]; header_only: boolean; section_totals: Record<string, Record<Period, Amounts>>; budget_available: Record<Period, boolean>; comparison_available?: Record<Period, Partial<Record<keyof Amounts, boolean>>>; scope_labels?: Record<string, string>; scope: { location_id: number | null; business_unit_id: number | null; department_id: number | null }; periods: Record<Period, Record<string, string[]>> };
-const money = (value: string | number | null | undefined) => value == null ? "—" : Number(value).toLocaleString("id-ID", { maximumFractionDigits: 2 });
+const money = (value: string | number | null | undefined) => value == null ? "—" : formatMoney(value);
 const input = `${FORM_UI.controlBase} ${FORM_UI.density.compact.control}`;
-const labels: Record<string, string> = { REVENUE: "Pendapatan", COST_OF_REVENUE: "HPP", GOI: "GOI", GOP: "GOP / GOL", NOP: "NOP", EXPENSES: "Beban", ASSETS: "Aset", LIABILITIES: "Liabilitas", EQUITY: "Ekuitas" };
+const labels: Record<string, string> = { REVENUE: "Revenue", COST_OF_REVENUE: "Cost of Revenue", GOI: "GOI", GOP: "GOP / GOL", NOP: "NOP", EXPENSES: "Expenses", ASSETS: "Assets", LIABILITIES: "Liabilities", EQUITY: "Equity" };
+const summaryLabels: Record<string, { label: string; note: string }> = {
+  REVENUE: { label: "Revenue", note: "Pendapatan" },
+  COST_OF_REVENUE: { label: "COGS", note: "Harga pokok penjualan (HPP)" },
+  GOI: { label: "Gross Operating Income", note: "GOI" },
+  GOP: { label: "Gross Operating Profit", note: "GOP / GOL" },
+  NOP: { label: "Net Operating Profit", note: "NOP" },
+  ASSETS: { label: "Assets", note: "Aset" },
+  LIABILITIES: { label: "Liabilities", note: "Liabilitas" },
+  EQUITY: { label: "Equity", note: "Ekuitas" },
+};
 const metrics = ["current", "budget", "last_month", "last_year", "variance"] as const;
 const metricNames = ["Current", "Budget", "Last month", "Last year", "Variance"];
 const initial = { as_of_date: new Date().toLocaleDateString("en-CA"), business_unit_id: "", location_id: "", department_id: "", budget_id: "", kap: false, include_zero: false, report_scope: "CONSOLIDATED" };
@@ -88,18 +99,32 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
     const r = totals("REVENUE")?.[metric], c = totals("COST_OF_REVENUE")?.[metric], e = totals("EXPENSES")?.[metric];
     return r == null || c == null || e == null ? null : Number(r) - Number(c) - Number(e);
   }) : [];
-  const columns = kind === "BALANCE_SHEET" ? [...metrics, "movement" as const] : [...metrics];
-  const headings = kind === "BALANCE_SHEET" ? [...metricNames, "Movement"] : metricNames;
+  const allColumns = kind === "BALANCE_SHEET" ? [...metrics, "movement" as const] : [...metrics];
+  const allHeadings = kind === "BALANCE_SHEET" ? [...metricNames, "Movement"] : metricNames;
+  const columnHasData = (column: keyof Amounts) => {
+    if (column === "current") return true;
+    if (data?.comparison_available?.[period]?.[column] === false) return false;
+    if ((data?.rows ?? []).some(row => row.periods?.[period]?.[column] != null)) return true;
+    return Object.values(data?.section_totals ?? {}).some(section => section?.[period]?.[column] != null);
+  };
+  const visibleColumns = allColumns
+    .map((column, index) => ({ column, heading: allHeadings[index], visible: kind === "BALANCE_SHEET" ? columnHasData(column) : true }))
+    .filter(item => item.visible);
+  const columns = visibleColumns.map(item => item.column);
+  const headings = visibleColumns.map(item => item.heading);
+  const summaryMetrics = (kind === "PROFIT_LOSS" ? ["REVENUE", "COST_OF_REVENUE", "GOI", "GOP", "NOP"] : ["ASSETS", "LIABILITIES", "EQUITY"])
+    .map(section => ({ label: summaryLabels[section].label, note: summaryLabels[section].note, value: money(totals(section)?.current) }))
+    .filter(metric => metric.value !== "—");
   const table = (sections: string[]) => <div className="workspace-report-table"><table className="w-full text-xs whitespace-nowrap"><thead className="bg-slate-100"><tr><th className="px-2 py-1.5 text-left">Account</th>{headings.map((name, index) => <th title={data?.comparison_available?.[period][columns[index]] === false ? "Comparison data unavailable for this year and scope" : data?.periods[period][columns[index]]?.join(" to ")} key={name} className="px-2 py-1.5 text-right">{name}</th>)}</tr></thead><tbody>
     {sections.map(section => <ReportSection key={section} section={section} rows={data?.rows?.filter(row => row.section === section) ?? []} totals={totals(section)} period={period} ledgerLink={ledgerLink} columns={columns} onMapAccount={canManage ? openMapping : undefined} />)}
-    {kind === "BALANCE_SHEET" && sections.includes("LIABILITIES") && <tr className="border-t-2 bg-slate-100 font-bold"><td className="px-2 py-2">Liabilitas + Ekuitas</td>{columns.map(metric => {
+    {kind === "BALANCE_SHEET" && sections.includes("LIABILITIES") && <tr className="report-total-row border-t-2 bg-slate-100 font-bold"><td className="px-2 py-2">Liabilities + Equity</td>{columns.map(metric => {
       const l = totals("LIABILITIES")?.[metric], e = totals("EQUITY")?.[metric];
       return <td key={metric} className="px-2 py-2 text-right tabular-nums">{money(l == null || e == null ? null : Number(l) + Number(e))}</td>;
     })}</tr>}
-    {kind === "PROFIT_LOSS" && <tr className="border-t-2 bg-slate-100 font-bold"><td className="px-2 py-2">Laba / Rugi</td>{profit.map((value, index) => <td key={metrics[index]} className={`px-2 py-2 text-right tabular-nums ${value != null && Number(value) < 0 ? "text-red-600" : ""}`}>{money(value)}</td>)}</tr>}
+    {kind === "PROFIT_LOSS" && <tr className="report-total-row border-t-2 bg-slate-100 font-bold"><td className="px-2 py-2">Net Profit / (Loss)</td>{profit.map((value, index) => <td key={metrics[index]} className={`px-2 py-2 text-right tabular-nums ${value != null && Number(value) < 0 ? "text-red-600" : ""}`}>{money(value)}</td>)}</tr>}
   </tbody></table></div>;
   return <DataWorkspace area="Reports" className="print-document ">
-    <PageHeader title={title} description={`${filters.as_of_date} · ${period} · ${scopeNames.join(" · ") || "Consolidated"}${filters.kap ? " · KAP" : ""}`} actions={<div className="flex flex-wrap items-center gap-1 print:hidden">
+    <PageHeader title={title} description={`${filters.as_of_date} · ${period} · ${scopeNames.join(" · ") || "Consolidated"}${filters.kap ? " · KAP" : ""} · IDR`} actions={<div className="flex flex-wrap items-center gap-1 print:hidden">
       <ReportPicker />
       <Button variant="outline" size="sm" title="Filters" aria-label="Report filters" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}><ListFilter size={15} /><span>Filters</span></Button>
       {canManage && <Button variant="outline" size="sm" title="COA Mapping" aria-label="COA Mapping" onClick={() => openMapping()}><ShieldCheck size={14} /><span>COA Mapping</span></Button>}
@@ -120,9 +145,11 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
     <div className="flex items-center gap-1 print:hidden">{(["MTD", "YTD"] as const).map(value => <Button key={value} size="sm" variant={period === value ? "primary" : "outline"} onClick={() => setPeriod(value)}>{value}</Button>)}</div>
     <span className="workspace-scope-label">{filters.as_of_date} · {scopeNames.join(" · ") || "Consolidated"}</span></div>
     {report.isLoading ? <Loading message="Loading report…" /> : report.isError ? <div role="alert" className="rounded border border-red-200 p-3 text-sm text-red-700">{apiErrorMessage(report.error, "Report could not be loaded")}</div> : !data ? <Empty title="Report unavailable" description="Adjust the filters or run the report again." /> : <>
-      <ModuleSummary metrics={(kind === "PROFIT_LOSS" ? ["REVENUE", "COST_OF_REVENUE", "GOI", "GOP", "NOP"] : ["ASSETS", "LIABILITIES", "EQUITY"]).map(section => ({ label: labels[section], value: money(totals(section)?.current) }))} />
-      <div className="workspace-report-totals flex flex-wrap divide-x rounded border bg-white text-xs">{(kind === "PROFIT_LOSS" ? ["REVENUE", "COST_OF_REVENUE", "GOI", "GOP", "NOP"] : ["ASSETS", "LIABILITIES", "EQUITY"]).map(section => <div key={section} className="px-3 py-2"><span className="mr-2 text-slate-500">{labels[section]}</span><b className="tabular-nums">{money(totals(section)?.current)}</b></div>)}{kind === "BALANCE_SHEET" && <div className="flex items-center px-2"><BalanceStatus control={data.balance_control} /></div>}</div>
-      {(data.rows?.length ?? 0) === 0 && (data.presentation_rows?.length ?? 0) === 0 ? <Empty title="No report lines" description="No posted balances match these filters." /> : kind === "BALANCE_SHEET" ? <div className="workspace-report-grid">{table(["ASSETS"])}{table(["LIABILITIES", "EQUITY"])}</div> : <ProfitLossTable data={data} periods={[period]} asOf={filters.as_of_date} onMapAccount={canManage ? (account) => openMapping(account.account_id, `${account.account_code} — ${account.account_name}`) : undefined} />}
+      <div className="flex flex-wrap items-stretch gap-1">
+        <div className="min-w-0 flex-1"><ModuleSummary metrics={summaryMetrics} /></div>
+        {kind === "BALANCE_SHEET" && <div className="flex items-center rounded border border-slate-200 bg-white px-2"><BalanceStatus control={data.balance_control} /></div>}
+      </div>
+      {(data.rows?.length ?? 0) === 0 && (data.presentation_rows?.length ?? 0) === 0 ? <Empty title="No report lines" description="No posted balances match these filters." /> : kind === "BALANCE_SHEET" ? <div className="workspace-report-grid">{table(["ASSETS"])}{table(["LIABILITIES", "EQUITY"])}</div> : <><ProfitLossTable data={data} periods={[period]} asOf={filters.as_of_date} onMapAccount={canManage ? (account) => openMapping(account.account_id, `${account.account_code} — ${account.account_name}`) : undefined} /><p className="report-scroll-hint sm:hidden print:hidden">Scroll sideways to see all columns →</p></>}
       <div className="hidden print:block text-xs">{user?.full_name || user?.username} · {new Date().toLocaleString()}</div>
     </>}
     <CoaMappingPanel open={mappingOpen} onClose={() => setMappingOpen(false)} mode="classification" kind={kind} selectedAccountId={mappingAccountId} selectedAccountLabel={mappingAccountLabel} canManage={canManage} />
@@ -130,7 +157,7 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
 }
 
 function ReportSection({ section, rows, totals, period, ledgerLink, columns, onMapAccount }: { section: string; rows: Row[]; totals?: Amounts; period: Period; ledgerLink: (row: Row) => string; columns: (keyof Amounts)[]; onMapAccount?: (accountId: number, label: string) => void }) {
-  return <><tr className="border-y bg-slate-50 font-semibold"><td className="px-2 py-1.5">{labels[section]}</td>{columns.map(metric => <td key={metric} className="px-2 py-1.5 text-right tabular-nums">{money(totals?.[metric])}</td>)}</tr>
+  return <><tr className="report-section-row border-y bg-slate-50 font-semibold"><td className="px-2 py-1.5">{labels[section]}</td>{columns.map(metric => <td key={metric} className="px-2 py-1.5 text-right tabular-nums">{money(totals?.[metric])}</td>)}</tr>
     {rows.map(row => <tr key={`${row.account_code}-${row.account_name}`} className="border-b hover:bg-emerald-50/40"><td className="max-w-[22rem] truncate px-2 py-1" title={row.account_name}>{row.account_ids.length > 0 ? <Link className="text-emerald-700 hover:underline" to={ledgerLink(row)}>{row.account_name}</Link> : <span>{row.account_name}</span>}{onMapAccount && row.account_ids[0] != null && <button type="button" className="ml-1.5 text-[10px] font-medium text-slate-500 underline decoration-dotted hover:text-emerald-700" title={`COA Mapping for ${row.account_name}`} aria-label={`COA Mapping for ${row.account_name}`} onClick={() => onMapAccount(row.account_ids[0], `${row.account_code} — ${row.account_name}`)}>Map</button>}</td>{columns.map(metric => <td key={metric} className={`px-2 py-1 text-right tabular-nums ${Number(row.periods[period][metric]) < 0 ? "text-red-600" : ""}`}>{money(row.periods[period][metric])}</td>)}</tr>)}</>;
 }
 
