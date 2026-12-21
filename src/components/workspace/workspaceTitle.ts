@@ -14,7 +14,7 @@ const exactTitles: Record<string, string> = {
   "/inventory/movements": "Stock Movement",
   "/reports": "Reports",
   "/reports/inventory": "Inventory Reports",
-  "/reports/financial-statements": "Laporan Keuangan",
+  "/reports/financial-statements": "Financial Statements",
   "/stock-adjustments": "Stock Adjustment",
   "/pos": "Point of Sales",
   "/pos/operations": "POS Outlet Operations",

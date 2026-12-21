@@ -3,14 +3,19 @@ import { SlidersHorizontal } from "lucide-react";
 import { DataWorkspaceContext, type WorkspaceArea } from "./dataWorkspaceContext";
 
 /** Opt-in screen layout. Print and accounting data remain owned by each module. */
-export default function DataWorkspace({ area, children, className = "" }: {
+export default function DataWorkspace({ area, children, className = "", defaultDensity = "dense" }: {
   area: WorkspaceArea;
   children: ReactNode;
   className?: string;
+  defaultDensity?: "dense" | "compact";
 }) {
   const [dense, setDense] = useState(() => {
-    try { return localStorage.getItem("mmh-workspace-density") !== "compact"; }
-    catch { return true; }
+    try {
+      const saved = localStorage.getItem("mmh-workspace-density");
+      if (saved === "dense") return true;
+      if (saved === "compact") return false;
+      return defaultDensity !== "compact";
+    } catch { return defaultDensity !== "compact"; }
   });
   const toggleDensity = () => setDense(current => {
     const next = !current;
