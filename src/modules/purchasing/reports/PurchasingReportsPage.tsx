@@ -18,12 +18,18 @@ import { canAccess } from "@/lib/access";
 import ForbiddenPage from "@/pages/errors/ForbiddenPage";
 import { purchasingReportsApi, type PriceHistoryRow } from "./api";
 import { collectAllPages, excelDate, numberOrBlank, writeExcelWorkbook } from "@/utils/excelWorkbook";
+import { formatMoney } from "@/utils/formatMoney";
 
 const PURCHASING_REPORT_ROLES = ["SYSTEM_ADMINISTRATOR", "PURCHASING", "WAREHOUSE", "FINANCE", "GENERAL_MANAGER", "AUDITOR"];
-const money = (v: unknown) => "Rp " + Number(v ?? 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (v: unknown) => formatMoney(v ?? 0);
 const num = (v: unknown) => Number(v ?? 0).toLocaleString("id-ID");
 const today = () => new Date().toISOString().slice(0, 10);
 const monthStart = () => new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
+const displayDate = (value?: string | null) => {
+  if (!value) return "—";
+  const date = new Date(value.slice(0, 10));
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+};
 
 function statusBadge(status: string): { label: string; variant: "default" | "warning" | "success" | "primary" | "info" | "outline" | "danger" | "secondary" } {
   switch (status) {
@@ -37,7 +43,7 @@ function statusBadge(status: string): { label: string; variant: "default" | "war
     case "COMPLETED": return { label: "Completed", variant: "success" };
     case "CLOSED": return { label: "Closed", variant: "default" };
     case "CANCELLED": case "REJECTED": return { label: status[0] + status.slice(1).toLowerCase(), variant: "danger" };
-    default: return { label: status.replaceAll("_", " "), variant: "default" };
+    default: return { label: status.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase()), variant: "default" };
   }
 }
 
@@ -156,7 +162,7 @@ export default function PurchasingReportsPage() {
     <DataWorkspace area="Reports" className="data-first">
       <PageHeader
         title="Purchasing Reports"
-        description="Purchase requisition, purchase order and receiving activity summarized for the selected period."
+        description="Purchase requisition, purchase order and receiving activity summarized for the selected period · IDR"
         actions={<>
           <ReportPicker />
           <ExportButton scope="filtered" format="excel" label="Excel" disabled={invalidRange || exporting} loading={exporting} onClick={exportExcel} />
@@ -167,32 +173,50 @@ export default function PurchasingReportsPage() {
         <ReportUnitButtons value={unit} onChange={(id) => { setUnit(id); setHistoryPage(1); }} />
         <label className="flex items-center gap-1 text-[11px] text-slate-600">From<input type="date" aria-label="From date" className="df-field" value={dateFrom} max={dateTo || undefined} onChange={(event) => { setDateFrom(event.target.value); setHistoryPage(1); }} /></label>
         <label className="flex items-center gap-1 text-[11px] text-slate-600">To<input type="date" aria-label="To date" className="df-field" value={dateTo} min={dateFrom || undefined} onChange={(event) => { setDateTo(event.target.value); setHistoryPage(1); }} /></label>
-        <div className="relative flex items-center">
-          <input className="df-field w-[220px] pl-2" aria-label="Find item or supplier" placeholder="Code, name, supplier, receipt" value={historySearch} onChange={(event) => { setHistorySearch(event.target.value); setHistoryPage(1); }} />
+        <div className="relative flex w-[200px] items-center sm:w-[260px]">
+          <input className="df-field w-full pl-2" aria-label="Find item or supplier" placeholder="Search item or supplier" value={historySearch} onChange={(event) => { setHistorySearch(event.target.value); setHistoryPage(1); }} />
         </div>
-        <Badge variant="secondary">Last updated: {query.isSuccess && !query.isFetching ? "ready" : "loading"}</Badge>
+        <Badge variant="secondary">{query.isFetching ? "Updating…" : query.dataUpdatedAt ? `Updated ${new Date(query.dataUpdatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : "Loading…"}</Badge>
+        <PurchasingExceptionPanel businessUnitId={Number(unit) || undefined} dateFrom={dateFrom} dateTo={dateTo} />
         {invalidRange && <span role="alert" className="text-xs text-red-700">From date must be on or before To date.</span>}
       </div>
       {activeChips.length > 0 && <div className="df-chips print:hidden" aria-label="Active filters">{activeChips.map((chip) => <span key={chip} className="df-chip">{chip}</span>)}</div>}
-      <PurchasingExceptionPanel businessUnitId={Number(unit) || undefined} dateFrom={dateFrom} dateTo={dateTo} />
 
       {query.isLoading ? <Loading message="Loading purchasing reports…" /> : !allowed || invalidRange ? null : (
         <>
-          <div className="df-chips purchasing-summary print:hidden" aria-label="Purchasing report summary">
-            <span className="df-chip">Requisitions <strong>{num(data.requisitions?.total ?? 0)}</strong></span>
-            {statusRows(data.requisitions?.status_counts ?? {}).map((row: any) => <span key={`req-${row.label}`} className="df-chip">{row.label}: <strong>{num(row.count)}</strong></span>)}
-            <span className="df-chip">Purchase Orders <strong>{num(data.purchase_orders?.total ?? 0)}</strong></span>
-            <span className="df-chip">Committed <strong>{money(data.purchase_orders?.committed_value)}</strong></span>
-            <span className="df-chip">Open POs <strong>{num(data.purchase_orders?.open_count ?? 0)}</strong> ({money(data.purchase_orders?.open_value)})</span>
-            {statusRows(data.purchase_orders?.status_counts ?? {}).map((row: any) => <span key={`po-${row.label}`} className="df-chip">{row.label}: <strong>{num(row.count)}</strong></span>)}
-            <span className="df-chip">Receipts <strong>{num(data.receipts?.total ?? 0)}</strong></span>
-            <span className="df-chip">Posted value <strong>{money(data.receipts?.posted_value)}</strong></span>
-            <span className="df-chip">Suppliers active <strong>{num(topSuppliers.length)}</strong></span>
-            {statusRows(data.receipts?.status_counts ?? {}).map((row: any) => <span key={`rcpt-${row.label}`} className="df-chip">{row.label}: <strong>{num(row.count)}</strong></span>)}
+          <div className="purchasing-kpis purchasing-summary print:hidden" aria-label="Purchasing report summary">
+            <Card className="purchasing-kpi">
+              <div className="purchasing-kpi-label">Requisitions</div>
+              <div className="purchasing-kpi-value">{num(data.requisitions?.total ?? 0)}</div>
+              <div className="purchasing-kpi-meta">
+                {statusRows(data.requisitions?.status_counts ?? {}).map((row: any) => <span key={`req-${row.label}`} className={`purchasing-kpi-status is-${row.variant}`}>{row.label} <strong>{num(row.count)}</strong></span>)}
+              </div>
+            </Card>
+            <Card className="purchasing-kpi">
+              <div className="purchasing-kpi-label">Purchase Orders</div>
+              <div className="purchasing-kpi-value">{num(data.purchase_orders?.total ?? 0)}<span className="purchasing-kpi-sub">Committed {money(data.purchase_orders?.committed_value)}</span></div>
+              <div className="purchasing-kpi-meta">
+                <span className="purchasing-kpi-status is-info">Open <strong>{num(data.purchase_orders?.open_count ?? 0)}</strong> · {money(data.purchase_orders?.open_value)}</span>
+                {statusRows(data.purchase_orders?.status_counts ?? {}).map((row: any) => <span key={`po-${row.label}`} className={`purchasing-kpi-status is-${row.variant}`}>{row.label} <strong>{num(row.count)}</strong></span>)}
+              </div>
+            </Card>
+            <Card className="purchasing-kpi">
+              <div className="purchasing-kpi-label">Receipts</div>
+              <div className="purchasing-kpi-value">{num(data.receipts?.total ?? 0)}<span className="purchasing-kpi-sub">Posted {money(data.receipts?.posted_value)}</span></div>
+              <div className="purchasing-kpi-meta">
+                <span className="purchasing-kpi-status is-success">Suppliers <strong>{num(topSuppliers.length)}</strong></span>
+                {statusRows(data.receipts?.status_counts ?? {}).map((row: any) => <span key={`rcpt-${row.label}`} className={`purchasing-kpi-status is-${row.variant}`}>{row.label} <strong>{num(row.count)}</strong></span>)}
+              </div>
+            </Card>
           </div>
 
+          <p className="report-scroll-hint sm:hidden print:hidden">Scroll sideways to see all columns →</p>
           <div className="workspace-table-stack purchasing-report-stack">
-            <Card className="workspace-data workspace-table-scroll p-0">
+            <Card className="workspace-data workspace-table-scroll purchasing-suppliers-card p-0">
+              <div className="workspace-table-caption">
+                <span>Top Suppliers by Received Value</span>
+                <span className="caption-meta">{topSuppliers.length} suppliers</span>
+              </div>
               <table className="workspace-data-table w-full min-w-[640px] text-left text-xs">
                 <thead><tr><th>#</th><th>Supplier</th><th className="text-right">Receipts</th><th className="text-right">Received Value</th><th className="text-right">Share</th></tr></thead>
                 <tbody>
@@ -208,12 +232,11 @@ export default function PurchasingReportsPage() {
                   {!topSuppliers.length && <tr><td colSpan={5} className="p-6 text-center text-slate-500">No receipts in the selected period.</td></tr>}
                 </tbody>
               </table>
-              <div className="workspace-table-caption">Top Suppliers by Received Value</div>
             </Card>
-            <Card className="workspace-data workspace-table-scroll p-0">
-              <div className="workspace-table-caption flex items-center justify-between">
+            <Card className="workspace-data workspace-table-scroll purchasing-history-card p-0">
+              <div className="workspace-table-caption">
                 <span>Purchase Price History · {num(history.data?.total_items ?? 0)} lines</span>
-                <span className="font-normal text-slate-500">{history.data?.cost_basis ?? "Posted receiving lines, unit cost before tax"}</span>
+                <span className="caption-meta">{history.data?.cost_basis ?? "Posted receiving lines, unit cost before tax"}</span>
               </div>
               {history.isError ? <p role="alert" className="p-4 text-sm text-red-700">Price history could not be loaded.</p> : history.isLoading ? <Loading /> : (
                 <table className="workspace-data-table w-full min-w-[920px] text-left text-xs">
@@ -224,8 +247,8 @@ export default function PurchasingReportsPage() {
                   <tbody>
                     {(history.data?.items ?? []).map((row) => (
                       <tr key={row.receipt_item_id}>
-                        <td><div>{row.received_at.slice(0, 10)}</div><Link className="font-medium text-emerald-700 hover:underline" to={`/receiving/${row.receipt_id}`}>{row.receipt_number}</Link>{row.purchase_order_number && <div className="text-[10px] text-slate-500">{row.purchase_order_number}</div>}</td>
-                        <td><div className="font-medium">{row.product_name}</div><div className="text-[10px] text-slate-500">{row.product_code}</div></td>
+                        <td><span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="tabular-nums">{displayDate(row.received_at)}</span><span className="text-slate-300">·</span><Link className="font-medium text-emerald-700 hover:underline" to={`/receiving/${row.receipt_id}`}>{row.receipt_number}</Link>{row.purchase_order_number && <span className="text-[10px] text-slate-500">· {row.purchase_order_number}</span>}</span></td>
+                        <td><span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="font-medium">{row.product_name}</span><span className="font-mono text-[10px] text-slate-500">{row.product_code}</span></span></td>
                         <td>{row.supplier_name}</td>
                         <td className="text-right tabular-nums">{num(row.quantity)} {row.uom}</td>
                         <td className="text-right font-medium tabular-nums">{money(row.unit_cost)}</td>

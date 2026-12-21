@@ -17,6 +17,7 @@ import PrintPreviewButton from "@/components/print/PrintPreviewButton";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { FORM_UI } from "@/config/formUi";
 import { apiErrorMessage } from "@/utils/apiError";
+import { formatMoney } from "@/utils/formatMoney";
 import { exportTrialBalanceXlsx, getTrialBalance, TrialBalanceFilters } from "./api";
 import { listBusinessUnits, listLocations, type Location } from "@/modules/admin/organization/api";
 import SearchableSelect from "@/components/form/SearchableSelect";
@@ -24,7 +25,7 @@ import ReportPicker from "@/components/reports/ReportPicker";
 
 const today = todayLocal();
 const yearStart = `${today.slice(0, 4)}-01-01`;
-const money = (value: unknown) => Number(value || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (value: unknown) => formatMoney(value);
 const input = `${FORM_UI.controlBase} ${FORM_UI.density.compact.control}`;
 
 export default function TrialBalancePage() {
@@ -143,11 +144,7 @@ export default function TrialBalancePage() {
       {query.isLoading ? <Loading message="Loading trial balance…" className="p-10" /> : query.isError ? <div role="alert" className="p-10 text-center text-sm text-red-700">{apiErrorMessage(query.error, "Trial balance could not be loaded.")}</div> : !data?.items.length ? <Empty title="No accounts match these filters" description="Adjust the date range, search or report scope." /> : <Table variant="grid" stickyHeader containerClassName="overflow-auto border-0 shadow-none print:max-h-none print:overflow-visible"><THead><TR><TH>Account</TH><TH className="text-right">Opening Balance</TH>{filters.date_from.slice(5) !== "01-01" && <><TH className="text-right">Prior Debit</TH><TH className="text-right">Prior Credit</TH></>}<TH className="text-right">Debit Movement</TH><TH className="text-right">Credit Movement</TH><TH className="text-right">Closing</TH><TH>Status</TH></TR></THead><TBody>{data?.items.map((row)=>{const glParams=new URLSearchParams({account_id:String(row.account_id),date_from:filters.date_from,date_to:filters.date_to,...(filters.location_id?{location_id:String(filters.location_id)}:{}),...(filters.business_unit_id?{business_unit_id:String(filters.business_unit_id)}:{})}).toString();return <TR key={row.account_id}><TD className="font-medium"><Link className="text-emerald-700 hover:underline" to={`/general-ledger?${glParams}`}>{row.account_code} · {row.account_name}</Link></TD><TD className={`text-right ${Number(row.opening_balance) < 0 ? "text-rose-700" : ""}`}>{money(row.opening_balance)}</TD>{filters.date_from.slice(5) !== "01-01" && <><TD className="text-right">{money(row.prior_debit)}</TD><TD className="text-right">{money(row.prior_credit)}</TD></>}<TD className="text-right">{money(row.period_debit)}</TD><TD className="text-right">{money(row.period_credit)}</TD><TD className={`text-right font-medium ${Number(row.closing_balance) < 0 ? "text-rose-700" : ""}`}>{money(row.closing_balance)}</TD><TD><Badge variant={row.status === "ABNORMAL" ? "danger" : "success"}>{row.status === "ABNORMAL" ? "Abnormal" : "Normal"}</Badge></TD></TR>})}</TBody></Table>}
     </Card>
     <div className="df-statusbar print:hidden" aria-label="Trial balance status">
-      <span><strong>{data?.total_items ?? 0}</strong> accounts</span>
-      <span>Debit <strong>{summary?.period_debit != null ? money(summary.period_debit) : "—"}</strong></span>
-      <span>Credit <strong>{summary?.period_credit != null ? money(summary.period_credit) : "—"}</strong></span>
-      <span className={summary?.is_balanced === false ? "text-red-700" : ""}>Diff <strong>{summary?.difference != null ? money(summary.difference) : "—"}</strong></span>
-      <span className={summary?.is_balanced === false ? "text-red-700" : "text-emerald-700"}>{summary?.is_balanced === undefined ? "—" : summary.is_balanced ? "Balanced" : "Out of balance"}</span>
+      <span>Showing <strong>{data?.total_items ? `${Math.min(data.total_items, ((filters.page ?? 1) - 1) * (filters.page_size ?? 50) + 1)}–${Math.min(data.total_items, (filters.page ?? 1) * (filters.page_size ?? 50))}` : "0"}</strong> of <strong>{data?.total_items ?? 0}</strong> accounts</span>
       <span className="df-spacer" />
       <label>Rows <select className="ml-1 rounded border border-slate-300 bg-white px-1" value={filters.page_size ?? 50} onChange={e => {
         const page_size = Number(e.target.value);

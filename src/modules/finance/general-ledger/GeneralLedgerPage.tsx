@@ -19,6 +19,7 @@ import Dialog, { DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTi
 import { Table, TBody, TD, TH, THead, TR, TableCellStack } from "@/components/ui/Table";
 import { TABLE_UI } from "@/config/tableUi";
 import { apiErrorMessage } from "@/utils/apiError";
+import { formatMoney } from "@/utils/formatMoney";
 import SearchableSelect from "@/components/form/SearchableSelect";
 import { getAllAccountLookup } from "@/modules/master/chart-of-accounts/api";
 import { listBusinessUnits, listDepartments, listLocations } from "@/modules/admin/organization/api";
@@ -27,7 +28,7 @@ import { getAccountSummary, getLedgerAccountBalances, getLedgerPrint, listLedger
 import { downloadGeneralLedgerReport } from "./export";
 import type { LedgerAccountBalance } from "./api";
 
-const amount = (value: unknown) => Number(value ?? 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const amount = (value: unknown) => formatMoney(value);
 
 const SKELETON_WIDTHS = ["w-16", "w-24", "w-32", "w-40", "w-24", "w-20", "w-20", "w-20", "w-24"];
 
@@ -339,12 +340,13 @@ export default function GeneralLedgerPage() {
     .gl-data-first .gl-date { flex: 0 1 132px; min-width: 120px; padding: 0 6px; border: 1px solid #d5dce2; border-radius: 6px; background: white; }
     .gl-data-first .gl-unit-select { flex: 0 1 140px; padding: 0 6px; border: 1px solid #d5dce2; border-radius: 6px; background: white; }
     .gl-data-first .gl-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 0 0 auto; }
-    .gl-data-first .gl-statusbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; flex: 0 0 auto; padding: 4px 10px !important; border-top: 1px solid #e6ebef; background: #fafbfc; font-size: 11px; line-height: 16px; color: #52616d; }
+    .gl-data-first .gl-statusbar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; flex: 0 0 auto; padding: 3px 10px !important; border-top: 1px solid #e6ebef; background: #fafbfc; font-size: 11px; line-height: 16px; color: #52616d; }
     .gl-data-first .gl-statusbar strong { color: #1f2d38; font-variant-numeric: tabular-nums; }
     .gl-data-first .gl-statusbar select { height: 24px !important; min-height: 24px !important; }
     .gl-data-first .gl-statusbar button { height: 24px !important; min-height: 24px !important; padding: 0 8px !important; }
-    .gl-data-first .workspace-data > .gl-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 2px 8px !important; border-top: 1px solid #e6ebef; background: #fafbfc; font-size: 11px; line-height: 16px; }
-    .gl-data-first .gl-summary section { flex: 1 1 auto; min-width: 0; border: 0; background: transparent; padding: 0; }
+    .gl-data-first .gl-summary { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; padding: 0 !important; border: 0; background: transparent; font-size: 11px; line-height: 16px; }
+    .gl-data-first .gl-summary section { flex: 0 1 auto; min-width: 0; border: 0; background: transparent; padding: 0; gap: 2px 10px; }
+    .gl-data-first .gl-summary section > span { gap: 3px; }
     .gl-data-first .gl-state-alert { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; border: 1px solid #fecaca; border-radius: 6px; background: #fef2f2; color: #b91c1c; text-align: left; }
     .gl-data-first .workspace-data { flex: 1 1 0 !important; min-height: 0 !important; }
     .gl-data-first .gl-ledger-viewport { min-height: 0 !important; max-height: none !important; }
@@ -470,11 +472,11 @@ export default function GeneralLedgerPage() {
           })()}
         </TBody>
       </Table>
-      <div className="gl-summary print:hidden" aria-label="Ledger summary">
-        <ModuleSummary metrics={summaryMetrics} />
-        <Badge variant={balanceVariant} title={balanceIsFiltered && balanced === false ? "Debit and credit totals cover matching entries only; running balances include complete account movements." : undefined}>{balanceStatus}</Badge>
-      </div>
-      <div className="gl-statusbar print:hidden">
+      <div className="gl-statusbar print:hidden" aria-label="Ledger summary and controls">
+        <div className="gl-summary">
+          <ModuleSummary metrics={summaryMetrics} />
+          <Badge variant={balanceVariant} title={balanceIsFiltered && balanced === false ? "Debit and credit totals cover matching entries only; running balances include complete account movements." : undefined}>{balanceStatus}</Badge>
+        </div>
         {summary.data && <span title="Account activity for the selected account and period">Account closing <strong>{amount(summary.data.closing_balance)}</strong></span>}
         {balanceIsFiltered && <span title="Running balances include complete account movements; debit/credit totals cover matching entries only." className="cursor-help text-amber-800">⚠ filtered balance</span>}
         <div className="gl-view-toggle inline-flex items-center gap-1 rounded-md border border-slate-200 p-0.5 ml-auto" role="group" aria-label="Ledger display mode">

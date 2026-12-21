@@ -6,17 +6,19 @@ export default function InventoryAccountFilter({
   value,
   onChange,
   inputClassName,
+  inline = false,
 }: {
   accounts: UseQueryResult<Awaited<ReturnType<typeof inventoryApi.accounts>>>;
   value: string;
   onChange: (value: string) => void;
   inputClassName: string;
+  inline?: boolean;
 }) {
   return (
     <div className="min-w-0 max-w-full">
-      <label className="flex flex-col gap-1 text-xs">
+      <label className={inline ? "inline-flex items-center gap-1 text-[11px] text-slate-600" : "flex flex-col gap-1 text-xs"}>
         Inventory account (COA)
-        <select className={inputClassName} value={value} onChange={(event) => onChange(event.target.value)}>
+        <select aria-label="Inventory account (COA)" className={inputClassName} value={value} onChange={(event) => onChange(event.target.value)}>
           <option value="">All inventory accounts</option>
           {accounts.data?.map((account) => (
             <option key={account.id} value={account.id}>{account.account_number} · {account.account_name}</option>

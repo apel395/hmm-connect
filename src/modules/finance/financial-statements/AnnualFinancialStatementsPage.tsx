@@ -14,6 +14,7 @@ import Loading from "@/components/ui/Loading";
 import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { listLocations } from "@/modules/admin/organization/api";
 import { apiErrorMessage } from "@/utils/apiError";
+import { formatMoney } from "@/utils/formatMoney";
 
 const tabs = {
   position: "Posisi Keuangan",
@@ -32,16 +33,14 @@ type Report = {
   notices: string[];
 };
 const endpoint = "/financial-reports/annual-statements";
-const formatAmount = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 });
 const formatDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "UTC" });
 const displayDate = (date: string) => formatDate.format(new Date(date));
 const jakartaToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", dateStyle: "short" })
   .format(new Date());
-const control = "min-h-8 rounded border border-slate-300 bg-white px-2 text-sm";
 const amountLabel = (value: string | null) => {
   if (value === null) return "—";
   const amount = Number(value);
-  return amount < 0 ? `(${formatAmount.format(-amount)})` : formatAmount.format(amount);
+  return amount < 0 ? `(${formatMoney(-amount)})` : formatMoney(amount);
 };
 
 function StatementTable({ statement, compact = false }: { statement: Statement; compact?: boolean }) {
@@ -147,7 +146,7 @@ export default function AnnualFinancialStatementsPage({ printable = false }: { p
         <ReportPicker />
         <ExportButton format="excel" label="Excel" disabled={!report} loading={download.isPending} onClick={() => download.mutate()} />
         {report && <PrintPreviewButton src={`/reports/financial-statements/print?${printParams}`}
-          title={statement?.title || "Laporan Keuangan"} label="Cetak" ariaLabel="Cetak laporan" />}
+          title={statement?.title || "Laporan Keuangan"} label="Print" ariaLabel="Print report" />}
       </>} />
     <ReportFilters key={`${asOf}:${locationId}`} asOf={asOf} locationId={locationId} locations={locations.data || []}
       onApply={(date, location) => {
@@ -188,16 +187,16 @@ function ReportFilters({ asOf, locationId, locations, onApply }: {
 }) {
   const [date, setDate] = useState(asOf);
   const [location, setLocation] = useState(locationId);
-  return <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+  return <form className="df-toolbar print:hidden" aria-label="Laporan Keuangan filters" onSubmit={event => {
     event.preventDefault();
     onApply(date, location);
   }}>
-    <label className="grid gap-1 text-xs">Tanggal laporan
-      <input type="date" required min="1900-01-01" value={date} className={control}
+    <label className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-slate-600">Tanggal laporan
+      <input type="date" required min="1900-01-01" value={date} className="df-field"
         onChange={event => setDate(event.target.value)} />
     </label>
-    <label className="grid gap-1 text-xs">Lokasi
-      <select value={location} className={control} onChange={event => setLocation(event.target.value)}>
+    <label className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-slate-600">Lokasi
+      <select value={location} className="df-field max-w-64" onChange={event => setLocation(event.target.value)}>
         <option value="">Semua lokasi yang dapat diakses</option>
         {locations.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
       </select>

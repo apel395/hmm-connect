@@ -15,6 +15,7 @@ import CoaMappingPanel from "@/components/reports/CoaMappingPanel";
 import useAuthStore from "@/store/auth";
 import { collectAllPages, numberOrBlank, writeExcelWorkbook } from "@/utils/excelWorkbook";
 import PageHeader from "@/components/common/PageHeader";
+import ModuleSummary from "@/components/common/ModuleSummary";
 import Card from "@/components/ui/Card";
 import Loading from "@/components/ui/Loading";
 import Pagination from "@/components/datatable/Pagination";
@@ -27,8 +28,9 @@ import { warehouseApi } from "@/modules/master/warehouses/api/warehouseApi";
 import { collectReportPages } from "@/utils/inventoryPrint";
 import { groupInventoryRowsByAccount } from "../accountGroups";
 import { todayLocal } from "@/utils/dateConstraints";
+import { formatMoney } from "@/utils/formatMoney";
 
-const money = (v: unknown) => "Rp " + Number(v ?? 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (v: unknown) => formatMoney(v ?? 0);
 const num = (v: unknown) => Number(v ?? 0).toLocaleString("id-ID");
 const sum = (rows: PeriodRow[], key: string) => rows.reduce((value, row) => value + Number(row[key] ?? 0), 0);
 
@@ -41,7 +43,7 @@ type PeriodRow = Record<string, any> & {
 };
 
 const LOW_STOCK_PAGE_SIZE = 100;
-const input = "h-8 w-full rounded-md border border-slate-300 bg-white px-3 text-sm";
+const compactField = "inv-field";
 
 export default function InventoryReportsPage() {
   const [unit,setUnit]=useState("");
@@ -249,6 +251,7 @@ export default function InventoryReportsPage() {
     <InventoryReportHeading title="Inventory Reports" context={context} />
       <PageHeader
         title="Inventory Reports"
+        description="Stock valuation, movement and low-stock health · IDR"
         actions={<>
           <ReportPicker />
           {canManage && <button type="button" className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50" title="COA Mapping" aria-label="COA Mapping" onClick={() => setMappingOpen(true)}><ShieldCheck size={14} /> COA Mapping</button>}
@@ -259,31 +262,30 @@ export default function InventoryReportsPage() {
           }} />
         </>}
       />
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-2 rounded-md border border-slate-200 bg-white p-2 print:hidden">
+      <div className="inventory-report-toolbar print:hidden" aria-label="Inventory report toolbar">
         <ReportUnitButtons value={unit} onChange={(value) => { setUnit(value); setLowStockPage(1); }} />
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-500">Report</span>
-            <select className={input} value={section} onChange={(e) => {
-              const next = e.target.value as Section;
-              setSection(next);
-              setLowStockPage(1);
-              setSearchParams((current) => {
-                const params = new URLSearchParams(current);
-                if (next === "valuation") params.delete("section");
-                else params.set("section", next);
-                return params;
-              }, { replace: true });
-            }}>
-              <option value="valuation">Valuation Summary</option>
-              <option value="by-warehouse">Valuation by Warehouse</option>
-              <option value="low-stock">Low Stock / Reorder</option>
-            </select>
-          </label>
-          {section !== "low-stock" && (
-            <label className="block"><span className="mb-1 block text-xs font-medium text-slate-500">From</span><input type="date" className={input} value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
-          )}
-          <label className="block"><span className="mb-1 block text-xs font-medium text-slate-500">{section === "low-stock" ? "Stock as of" : "To"}</span><input type="date" className={input} value={to} min={section === "low-stock" ? undefined : from} onChange={(e) => { setTo(e.target.value); setLowStockPage(1); }} /></label>
-        <InventoryAccountFilter accounts={accounts} value={account} onChange={(value) => { setAccount(value); setLowStockPage(1); }} inputClassName={`${input} max-w-64`} />
+        <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">Report
+          <select className={`${compactField} max-w-[190px]`} value={section} onChange={(e) => {
+            const next = e.target.value as Section;
+            setSection(next);
+            setLowStockPage(1);
+            setSearchParams((current) => {
+              const params = new URLSearchParams(current);
+              if (next === "valuation") params.delete("section");
+              else params.set("section", next);
+              return params;
+            }, { replace: true });
+          }}>
+            <option value="valuation">Valuation Summary</option>
+            <option value="by-warehouse">Valuation by Warehouse</option>
+            <option value="low-stock">Low Stock / Reorder</option>
+          </select>
+        </label>
+        {section !== "low-stock" && (
+          <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">From<input type="date" aria-label="From date" className={compactField} value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
+        )}
+        <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">{section === "low-stock" ? "As of" : "To"}<input type="date" aria-label={section === "low-stock" ? "Stock as of" : "To date"} className={compactField} value={to} min={section === "low-stock" ? undefined : from} onChange={(e) => { setTo(e.target.value); setLowStockPage(1); }} /></label>
+        <InventoryAccountFilter inline accounts={accounts} value={account} onChange={(value) => { setAccount(value); setLowStockPage(1); }} inputClassName={`${compactField} max-w-64`} />
       </div>
 
       {section !== "low-stock" && !valid ? (
@@ -306,7 +308,10 @@ export default function InventoryReportsPage() {
             <Card className="p-4"><div className="text-xs uppercase tracking-wide text-slate-500">Closing Value</div><div className="mt-2 text-2xl font-bold">{money(periodData.summary?.closing_value)}</div></Card>
           </div>
           <Card className="workspace-data workspace-table-scroll p-0">
-            <div className="border-b px-4 py-3 font-semibold">Items by inventory COA ({from} to {to})</div>
+            <div className="workspace-table-caption">
+              <span>Items by inventory COA ({from} to {to})</span>
+              <span className="caption-meta">{valuationItems.length} lines · {valuationGroups.length} {valuationGroups.length === 1 ? "account" : "accounts"}</span>
+            </div>
             <table className="inventory-report-grid w-full text-sm">
               <thead><tr className="border-b text-slate-500">
                 <th className="px-4 py-2 text-left">Item</th>
@@ -364,8 +369,16 @@ export default function InventoryReportsPage() {
         </div>
       ) : section === "by-warehouse" ? (
         <Card className="workspace-data workspace-table-scroll p-0">
+          <div className="workspace-table-caption">
+            <span>Valuation by Warehouse ({from} to {to})</span>
+            <span className="caption-meta">{byWarehouseData.length} warehouses · {accountColumns.length} {accountColumns.length === 1 ? "inventory account" : "inventory accounts"}</span>
+          </div>
           <table className="inventory-report-grid w-full text-left text-sm">
-            <thead><tr className="border-b text-slate-500"><th className="px-4 py-3">Warehouse</th><th className="px-4 py-3 text-right">Opening</th><th className="px-4 py-3 text-right">In</th><th className="px-4 py-3 text-right">Out</th><th className="px-4 py-3 text-right">Closing</th>{accountColumns.map(([code, label]) => <th key={code} className="px-4 py-3 text-right font-mono text-[11px]" title={label}>{code || "Unmapped"}</th>)}</tr></thead>
+            <thead><tr className="border-b text-slate-500"><th className="px-4 py-3">Warehouse</th><th className="px-4 py-3 text-right">Opening</th><th className="px-4 py-3 text-right">In</th><th className="px-4 py-3 text-right">Out</th><th className="px-4 py-3 text-right">Closing</th>{accountColumns.map(([code, label]) => {
+              const [codePart, ...nameParts] = label.split(" — ");
+              const name = code === "unmapped" ? "inventory account" : nameParts.join(" — ") || "Inventory";
+              return <th key={code} className="px-4 py-3 text-right align-bottom" title={label}><span className="block font-mono text-[11px]">{code === "unmapped" ? "Unmapped" : codePart}</span><span className="block text-[10px] font-normal normal-case text-slate-500">{name}</span></th>;
+            })}</tr></thead>
             <tbody>
               {byWarehouseData.map((row:any) => (
                 <tr key={row.id} className="border-t">
@@ -392,12 +405,16 @@ export default function InventoryReportsPage() {
         </Card>
       ) : (
         <div className="workspace-body">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
-          <span><strong>{num(lowStockTotal)}</strong> low stock</span>
-          <span>{num(overallSummary.stock_lines)} stock lines</span>
-          <span>Stock value <strong>{money(overallSummary.stock_value)}</strong></span>
-        </div>
+        <ModuleSummary metrics={[
+          { label: "Low Stock", value: num(lowStockTotal), note: "Stock at or below minimum threshold" },
+          { label: "Stock Lines", value: num(overallSummary.stock_lines), note: "Warehouse stock lines" },
+          { label: "Stock Value", value: money(overallSummary.stock_value), note: "Current stock value · IDR" },
+        ]} />
         <Card className="workspace-data workspace-table-scroll p-0">
+          <div className="workspace-table-caption">
+            <span>Low Stock / Reorder (as of {to})</span>
+            <span className="caption-meta">{num(lowStockTotal)} low-stock lines</span>
+          </div>
           {lowStockItems.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">No warehouse stock is at or below its minimum threshold.</div>
           ) : (
