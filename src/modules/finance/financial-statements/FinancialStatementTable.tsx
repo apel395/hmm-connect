@@ -30,7 +30,7 @@ export default function FinancialStatementTable({
         <TR>
           <TH>Account</TH>
           {isBalance ? (
-            <TH className={numeric}>Saldo (Balance)</TH>
+            <TH className={numeric}>Balance</TH>
           ) : yearly ? (
             <>
               <TH className={numeric}>Opening Amount</TH>

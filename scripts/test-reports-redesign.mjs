@@ -204,7 +204,7 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   assert.equal(await page.getByRole('heading', { name: 'Inventory', exact: true }).count(), 1);
   assert.equal(await page.getByRole('heading', { name: 'Purchasing', exact: true }).count(), 1);
   assert.ok(await page.getByRole('link', { name: /Profit & Loss/, exact: false }).count() > 0);
-  assert.equal(await page.getByRole('link', { name: /Laporan Keuangan/, exact: false }).count(), 1, 'annual financial statements appear in the Reports hub');
+  assert.equal(await page.getByRole('link', { name: /Financial Statements/, exact: false }).count(), 1, 'annual financial statements appear in the Reports hub');
   await page.getByRole('searchbox', { name: 'Search reports' }).fill('purchase price');
   await page.waitForTimeout(100);
   assert.equal(await page.getByRole('link', { name: /Purchase Price History/, exact: false }).count(), 1);
@@ -225,13 +225,19 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   assert.match(await pickerPopover.getByRole('option').innerText(), /Purchase Price History/);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.report-picker-popover').count(), 0);
-  assert.ok(await page.getByRole('button', { name: 'Excel', exact: true }).count() >= 1, 'visible Excel on Profit & Loss');
-  await page.getByRole('button', { name: 'Report filters', exact: true }).waitFor();
+  assert.ok(await page.getByRole('button', { name: 'Export Excel', exact: true }).count() >= 1, 'visible Export Excel on Profit & Loss');
+  await page.locator('.pl-statement-sheet').waitFor();
+  await page.getByLabel('Report period end', { exact: true }).waitFor();
+  await page.getByLabel('Compare against', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Report options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Report filters', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.pl-options-menu').count(), 0, 'Escape closes the report options menu');
   await page.getByRole('button', { name: 'Fullscreen table view', exact: true }).waitFor();
 
-  // Dense 18px desktop row on P&L.
+  // Comfortable statement rows on P&L (not the 18px spreadsheet density).
   const profitRowHeight = await page.locator('.workspace-profit-table tbody tr').nth(1).locator('td').first().evaluate((el) => el.getBoundingClientRect().height);
-  assert.equal(Math.round(profitRowHeight), 18, `Profit & Loss dense row should be 18px, got ${profitRowHeight}`);
+  assert.ok(Math.round(profitRowHeight) >= 30, `Profit & Loss statement row should be comfortable (>= 30px), got ${profitRowHeight}`);
 
   // 2. Contextual COA mapping: drilldown prefill, classification save, posting save.
   await page.getByRole('button', { name: 'Show accounts for Operational Expense', exact: true }).click();
@@ -254,7 +260,8 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   assert.equal(calls.puts[0].body.profit_loss_categories['20'] === undefined, true);
 
   // Posting-account mapping tab with category prefill and scope messaging.
-  await page.getByRole('button', { name: 'COA Mapping', exact: true }).click();
+  await page.getByRole('button', { name: 'Report options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'COA Mapping', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'COA Mapping' });
   await panel.getByRole('tab', { name: 'Posting accounts', exact: true }).click();
   await panel.getByLabel('Item category').waitFor();
@@ -275,7 +282,7 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   await page.getByRole('button', { name: 'Hotel', exact: true }).click();
   await page.waitForTimeout(250);
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Excel', exact: true }).click();
+  await page.getByRole('button', { name: 'Export Excel', exact: true }).click();
   const download = await downloadPromise;
   assert.match(download.suggestedFilename(), /profit[_-]loss.*\.xlsx$/);
   const profitExportRequest = calls.requests.find((r) => r.includes('/financial-reports/comparison/export'));
@@ -444,7 +451,7 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   assert.ok(restrictedOptions.some((text) => text.includes('Inventory Valuation')), 'Inventory report is in picker');
   assert.equal(restrictedOptions.some((text) => text.includes('Profit & Loss')), false, 'Financial report hidden from restricted picker');
   assert.equal(restrictedOptions.some((text) => text.includes('Purchasing Summary')), false, 'Purchasing report hidden from restricted picker');
-  assert.equal(restrictedOptions.some((text) => text.includes('Laporan Keuangan')), false, 'Financial statements report hidden from restricted picker');
+  assert.equal(restrictedOptions.some((text) => text.includes('Financial Statements')), false, 'Financial statements report hidden from restricted picker');
   await restrictedPage.keyboard.press('Escape');
   assert.deepEqual(restrictedErrors, [], 'restricted workspace renders without page errors');
   await restrictedContext.close();

@@ -11,10 +11,16 @@ import useAuthStore from "@/store/auth";
 import { apiErrorMessage } from "@/utils/apiError";
 import type { Kind, Period, Amounts, Row, Report } from "./FinancialReportPage";
 
-const labels: Record<string, string> = { REVENUE: "Pendapatan", COST_OF_REVENUE: "Beban Pokok", EXPENSES: "Beban", ASSETS: "Aset", LIABILITIES: "Liabilitas", EQUITY: "Ekuitas" };
+const labels: Record<string, string> = { REVENUE: "Revenue", COST_OF_REVENUE: "Cost of Revenue", EXPENSES: "Expenses", ASSETS: "Assets", LIABILITIES: "Liabilities", EQUITY: "Equity" };
 const metrics: (keyof Amounts)[] = ["current", "budget", "last_month", "last_year", "variance"];
 const metricNames = ["Current", "Budget", "Last Month", "Last Year", "Variance"];
-const money = (value: string | number | null | undefined) => value == null ? "—" : Number(value).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (value: string | number | null | undefined) => {
+  if (value == null) return "—";
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "—";
+  const formatted = Math.abs(amount).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return amount < 0 ? `(${formatted})` : formatted;
+};
 const sum = (data: Report, sections: string[], period: Period, metric: keyof Amounts) => {
   const values = sections.map(section => data.section_totals[section]?.[period]?.[metric]);
   return values.some(value => value == null) ? null : values.reduce<number>((total, value) => total + Number(value), 0);
@@ -40,9 +46,9 @@ const css = `
 `;
 
 function ReportHeader({ kind, data, asOf, caption }: { kind: Kind; data: Report; asOf: string; caption?: string }) {
-  const scope = Object.entries(data.scope).filter(([, value]) => value != null).map(([key]) => data.scope_labels?.[key]).filter(Boolean).join(" · ") || "Konsolidasi";
-  return <header className="statement-header"><div className="statement-company">PT. MUTIARA MERDEKA HOTEL</div><h1>{kind === "PROFIT_LOSS" ? "LAPORAN LABA RUGI" : "NERACA"}{data.header_only ? " — KAP" : ""}</h1>
-    <p>{kind === "BALANCE_SHEET" ? `Per ${asOf}` : `Periode sampai ${asOf}`} · {scope} · Rupiah (IDR)</p>{caption ? <p>{caption}</p> : null}</header>;
+  const scope = Object.entries(data.scope).filter(([, value]) => value != null).map(([key]) => data.scope_labels?.[key]).filter(Boolean).join(" · ") || "Consolidated";
+  return <header className="statement-header"><div className="statement-company">PT. MUTIARA MERDEKA HOTEL</div><h1>{kind === "PROFIT_LOSS" ? "PROFIT & LOSS" : "BALANCE SHEET"}{data.header_only ? " — KAP" : ""}</h1>
+    <p>{kind === "BALANCE_SHEET" ? `As of ${asOf}` : `For the period ended ${asOf}`} · {scope} · Rupiah (IDR)</p>{caption ? <p>{caption}</p> : null}</header>;
 }
 
 function SectionRows({ data, sections, periods, columns }: { data: Report; sections: string[]; periods: Period[]; columns: (keyof Amounts)[] }) {
@@ -63,26 +69,26 @@ function BalancePositionTable({ data, asOf }: { data: Report; asOf: string }) {
   const assets = side(["ASSETS"]), financing = side(["LIABILITIES", "EQUITY"]);
   const cells = (line?: Line) => <><td className={`account ${line?.style ?? ""}`}>{line?.name ?? ""}</td><td className={`amount ${line?.style ?? ""}`}>{line?.value == null ? "" : money(line.value)}</td></>;
   return <table className="statement-t"><colgroup><col style={{width:"31%"}}/><col style={{width:"17%"}}/><col style={{width:"4%"}}/><col style={{width:"31%"}}/><col style={{width:"17%"}}/></colgroup>
-    <thead><tr><th className="account">Akun</th><th className="amount">Saldo per {asOf}</th><th className="gutter"/><th className="account">Akun</th><th className="amount">Saldo per {asOf}</th></tr></thead>
+    <thead><tr><th className="account">Account</th><th className="amount">Balance as of {asOf}</th><th className="gutter"/><th className="account">Account</th><th className="amount">Balance as of {asOf}</th></tr></thead>
     <tbody>{Array.from({length:Math.max(assets.length,financing.length)}, (_, index) => <tr key={index}>{cells(assets[index])}<td className="gutter"/>{cells(financing[index])}</tr>)}
-      <tr className="grand-total paired-totals"><td>Total Aset</td><td className="amount">{money(sum(data,["ASSETS"],"YTD","current"))}</td><td className="gutter"/><td>Total Liabilitas + Ekuitas</td><td className="amount">{money(sum(data,["LIABILITIES","EQUITY"],"YTD","current"))}</td></tr>
+      <tr className="grand-total paired-totals"><td>Total Assets</td><td className="amount">{money(sum(data,["ASSETS"],"YTD","current"))}</td><td className="gutter"/><td>Total Liabilities + Equity</td><td className="amount">{money(sum(data,["LIABILITIES","EQUITY"],"YTD","current"))}</td></tr>
     </tbody>
   </table>;
 }
 
 export function FinancialStatementPrint({ kind, data, asOf, printedBy }: { kind: Kind; data: Report; asOf: string; printedBy?: string }) {
   const comparisons = [...metrics, "movement" as const];
-  const metadata = <div className="print-meta">{printedBy ? `Dicetak oleh ${printedBy} · ` : ""}{new Date().toLocaleString("id-ID")} · MMH-Connect</div>;
+  const metadata = <div className="print-meta">{printedBy ? `Printed by ${printedBy} · ` : ""}{new Date().toLocaleString("en-GB")} · MMH-Connect</div>;
   return <article className="statement-print print-document" data-print-ready="true"><style>{kind === "BALANCE_SHEET" && data.header_only ? css.replace("A4 landscape", "A4 portrait") : css}</style><ReportHeader kind={kind} data={data} asOf={asOf} />
     {kind === "BALANCE_SHEET" && <div className="statement-summary">{["ASSETS", "LIABILITIES", "EQUITY"].map(section => <div key={section}>{labels[section]}<b>{money(data.section_totals[section]?.YTD.current)}</b></div>)}<BalanceStatus control={data.balance_control} /></div>}
     {kind === "PROFIT_LOSS" && <ReportStatisticsTable data={data.statistics} periods={["MTD","YTD"]} printable />}
-    {kind === "PROFIT_LOSS" ? data.presentation_rows ? <ProfitLossTable data={data} periods={["MTD", "YTD"]} asOf={asOf} printable /> : <table><thead><tr><th className="account" rowSpan={2}>Akun</th>{(["MTD", "YTD"] as const).map(period => <th key={period} colSpan={metrics.length}>{period}<span className="period-range">{data.periods[period].current?.join(" — ")}</span></th>)}</tr><tr>{["MTD", "YTD"].flatMap(period => metricNames.map(name => <th className="amount" key={`${period}-${name}`}>{name}</th>))}</tr></thead><tbody>
+    {kind === "PROFIT_LOSS" ? data.presentation_rows ? <ProfitLossTable data={data} periods={["MTD", "YTD"]} asOf={asOf} printable comparison="all" /> : <table><thead><tr><th className="account" rowSpan={2}>Account</th>{(["MTD", "YTD"] as const).map(period => <th key={period} colSpan={metrics.length}>{period}<span className="period-range">{data.periods[period].current?.join(" — ")}</span></th>)}</tr><tr>{["MTD", "YTD"].flatMap(period => metricNames.map(name => <th className="amount" key={`${period}-${name}`}>{name}</th>))}</tr></thead><tbody>
       <SectionRows data={data} sections={["REVENUE", "COST_OF_REVENUE", "EXPENSES"]} periods={["MTD", "YTD"]} columns={metrics} />
-      <tr className="grand-total"><td>Laba / Rugi</td>{(["MTD", "YTD"] as const).flatMap(period => metrics.map(metric => <td className="amount" key={`${period}-${metric}`}>{money(profit(data, period, metric))}</td>))}</tr>
+      <tr className="grand-total"><td>Net Profit / (Loss)</td>{(["MTD", "YTD"] as const).flatMap(period => metrics.map(metric => <td className="amount" key={`${period}-${metric}`}>{money(profit(data, period, metric))}</td>))}</tr>
     </tbody></table> : <>
       <BalancePositionTable data={data} asOf={asOf} />
       {metadata}
-      {!data.header_only && (["MTD", "YTD"] as const).map(period => <section className="comparison-page" key={period}><ReportHeader kind={kind} data={data} asOf={asOf} caption={`Perbandingan ${period}`} /><table><thead><tr><th className="account">Akun</th>{[...metricNames, "Movement"].map((name, i) => <th className="amount" key={name}>{name}{data.periods[period][comparisons[i]] ? <span className="period-range">{data.periods[period][comparisons[i]].join(" — ")}</span> : null}</th>)}</tr></thead><tbody><SectionRows data={data} sections={["ASSETS", "LIABILITIES", "EQUITY"]} periods={[period]} columns={comparisons} /><tr className="grand-total"><td>Total Liabilitas + Ekuitas</td>{comparisons.map(metric => <td key={metric} className="amount">{money(sum(data, ["LIABILITIES", "EQUITY"], period, metric))}</td>)}</tr></tbody></table>{metadata}</section>)}
+      {!data.header_only && (["MTD", "YTD"] as const).map(period => <section className="comparison-page" key={period}><ReportHeader kind={kind} data={data} asOf={asOf} caption={`Comparison ${period}`} /><table><thead><tr><th className="account">Account</th>{[...metricNames, "Movement"].map((name, i) => <th className="amount" key={name}>{name}{data.periods[period][comparisons[i]] ? <span className="period-range">{data.periods[period][comparisons[i]].join(" — ")}</span> : null}</th>)}</tr></thead><tbody><SectionRows data={data} sections={["ASSETS", "LIABILITIES", "EQUITY"]} periods={[period]} columns={comparisons} /><tr className="grand-total"><td>Total Liabilities + Equity</td>{comparisons.map(metric => <td key={metric} className="amount">{money(sum(data, ["LIABILITIES", "EQUITY"], period, metric))}</td>)}</tr></tbody></table>{metadata}</section>)}
     </>}{kind === "PROFIT_LOSS" ? metadata : null}
   </article>;
 }

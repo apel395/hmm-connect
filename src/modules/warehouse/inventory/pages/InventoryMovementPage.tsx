@@ -152,8 +152,8 @@ export default function InventoryMovementPage() {
         </label>
         <label className="min-w-[180px] text-xs font-medium text-slate-600">History event
           <select className={input} value={sourceKind} onChange={e => setSourceKind(e.target.value as SourceFilter)}>
-            <option value="ALL">All events</option><option value="PURCHASE">Pembelian / Receiving</option>
-            <option value="USAGE">Operasional / Pemakaian</option><option value="RETURN">Retur supplier</option><option value="REPLACEMENT">Barang pengganti</option><option value="ADJUSTMENT">Penyesuaian / Stock Opname</option>
+            <option value="ALL">All events</option><option value="PURCHASE">Purchase / Receiving</option>
+            <option value="USAGE">Operations / Usage</option><option value="RETURN">Supplier return</option><option value="REPLACEMENT">Replacement item</option><option value="ADJUSTMENT">Adjustment / Stock Take</option>
           </select>
         </label>
         <Button type="button" size="sm" variant="outline" title="Filters" aria-label="Filters" aria-expanded={showFilters} onClick={() => setShowFilters(value => !value)}>
