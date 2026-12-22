@@ -11,7 +11,17 @@ try {
  await writeFile(`${root}/${name}.html`,`<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/${name}.tsx"></script></body></html>`);
  await writeFile(`${root}/${name}.tsx`,`import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,Link,useLocation,useSearchParams}from'react-router-dom';import{QueryClientProvider,QueryClient}from'@tanstack/react-query';import AppLayout from'./src/layouts/AppLayout';import FinanceSetupWorkspacePage from'./src/modules/finance/setup/FinanceSetupWorkspacePage';import useAuth from'./src/store/auth';import './src/styles/index.css';import './src/styles/workspaceDensity.css';const restricted=new URLSearchParams(window.location.search).has('restricted');useAuth.setState({user:{id:restricted?2:1,full_name:'QA User',roles:restricted?[{name:'WAREHOUSE',permissions:['inventory.view']}]:[{name:'SYSTEM_ADMINISTRATOR'}]},loading:false,authenticated:true});function Probe(){const route=useLocation();const[params,setParams]=useSearchParams();return <div><h1>Navigation QA</h1><p data-testid="route">{route.pathname+route.search}</p><button onClick={()=>setParams({search:String(Number(params.get('search')||0)+1)})}>Change filter</button><div className="flex gap-3"><Link to="/payments/48">Payment 48</Link><Link to="/payments/49">Payment 49</Link></div></div>}const client=new QueryClient({defaultOptions:{queries:{retry:false}}});createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[restricted?'/inventory':'/products']}><Routes><Route element={<AppLayout/>}><Route path="/finance-setup" element={<FinanceSetupWorkspacePage section="coa"/>}/><Route path="/finance-setup/reports" element={<FinanceSetupWorkspacePage section="reports"/>}/><Route path="*" element={<Probe/>}/></Route></Routes></MemoryRouter></QueryClientProvider>);`);
  server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:root,stdio:'pipe'});
- await Promise.race([new Promise((resolve,reject)=>{server.stdout.on('data',d=>{if(String(d).includes('Local:'))resolve()});server.once('exit',code=>reject(Error(`Vite exited ${code}`)));}),pause(20000).then(()=>{throw Error('Vite startup timeout')})]);
+ const fixtureUrl=`http://127.0.0.1:${port}/${name}.html`;
+ let serverOutput='';
+ for(const stream of [server.stdout,server.stderr]) stream.on('data',data=>{serverOutput=(serverOutput+data).slice(-4000);});
+ let ready=false;
+ for(let attempt=0;attempt<120&&!ready;attempt++){
+  if(server.exitCode!==null)break;
+  const response=await globalThis.fetch(fixtureUrl).catch(()=>null);
+  ready=Boolean(response?.ok);
+  if(!ready)await pause(250);
+ }
+ assert.ok(ready,`Vite did not serve the navigation fixture. ${serverOutput}`);
  browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']});
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',route=>['xhr','fetch'].includes(route.request().resourceType())?route.fulfill({status:404,body:'API blocked in navigation-only test'}):route.continue());
