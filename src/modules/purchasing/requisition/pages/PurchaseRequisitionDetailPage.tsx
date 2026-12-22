@@ -1,4 +1,5 @@
 import PrintPreviewButton from "@/components/print/PrintPreviewButton";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Loading from "@/components/ui/Loading";
@@ -66,17 +67,17 @@ export default function PurchaseRequisitionDetailPage() {
   const [editing, setEditing] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
 
-  if (prQuery.isLoading) return <div className="py-24"><Loading /></div>;
+  if (prQuery.isLoading) return <DataWorkspace area="Purchasing"><div className="py-24"><Loading /></div></DataWorkspace>;
   if (prQuery.isError || !data) {
     return (
-      <Card className="mx-auto mt-12 max-w-2xl">
+      <DataWorkspace area="Purchasing"><Card className="mx-auto mt-12 max-w-2xl">
         <h2 className="text-lg font-semibold text-red-700">Purchase requisition could not be displayed</h2>
         <p className="mt-2 text-sm text-slate-600">{errorMessage(prQuery.error)}</p>
         <div className="mt-5 flex gap-3">
           <WorkspaceBackButton />
           <Button onClick={() => prQuery.refetch()}>Try Again</Button>
         </div>
-      </Card>
+      </Card></DataWorkspace>
     );
   }
 
@@ -183,7 +184,7 @@ export default function PurchaseRequisitionDetailPage() {
   );
 
   return (
-    <div className="space-y-5 pb-6">
+    <DataWorkspace area="Purchasing"><div className="space-y-5 pb-6">
       <PurchasingDocumentHeader
         eyebrow="Purchase Requisition"
         number={data.pr_number}
@@ -323,6 +324,6 @@ export default function PurchaseRequisitionDetailPage() {
       {data.allowed_actions?.can_view_history !== false && (
         <DocumentActivity events={data.activity_history} />
       )}
-    </div>
+    </div></DataWorkspace>
   );
 }

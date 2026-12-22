@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { FilePenLine, Settings2 } from "lucide-react";
@@ -112,7 +113,7 @@ export default function ARInvoicePage() {
       </p>
     );
   return (
-    <div className="space-y-2">
+    <DataWorkspace area="Finance"><div className="space-y-2">
       <div className="flex flex-wrap gap-4 rounded border bg-white px-3 py-2 text-sm print:hidden"><span>Invoice: <strong>{money(data.amount)}</strong></span><span>Received: <strong>{money(data.received_amount)}</strong></span><span>Outstanding: <strong>{money(data.outstanding_amount)}</strong></span></div>
       {!!data.receipts?.length && <div className="rounded border bg-white px-3 py-2 text-xs print:hidden">{data.receipts.map(receipt => <div key={receipt.id} className="flex gap-4 py-1"><span>{receipt.payment_number}</span><span>{receipt.payment_date}</span><span>{money(receipt.amount)}</span><span>{receipt.reference_number}</span></div>)}</div>}
       <div className="flex justify-end gap-1 print:hidden">
@@ -525,6 +526,6 @@ export default function ARInvoicePage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </div></DataWorkspace>
   );
 }

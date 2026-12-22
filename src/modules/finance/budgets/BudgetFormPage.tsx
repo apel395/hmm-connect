@@ -1,4 +1,5 @@
 import api from "@/api/client";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import PageHeader from "@/components/common/PageHeader";
 import Button from "@/components/ui/Button";
 import WorkspaceBackButton from "@/components/workspace/WorkspaceBackButton";
@@ -20,7 +21,7 @@ export default function BudgetFormPage() {
   if (id && query.isLoading) return <p>Loading budget…</p>;
   if (id && query.isError) return <p role="alert">Budget could not be loaded.</p>;
   if (id && query.data?.status !== "DRAFT") return <p>Only draft budgets can be edited.</p>;
-  return <BudgetEditor key={id} id={id} initial={query.data} />;
+  return <DataWorkspace area="Finance"><BudgetEditor key={id} id={id} initial={query.data} /></DataWorkspace>;
 }
 function BudgetEditor({ id, initial }: { id: number; initial?: Budget }) {
   const [name, setName] = useState(initial?.name ?? "");

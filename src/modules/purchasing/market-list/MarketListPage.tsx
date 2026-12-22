@@ -1,4 +1,5 @@
 import PurchasingPagePrintButton from "@/components/print/PurchasingPagePrintButton";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import ListToolbar from "@/components/common/ListToolbar";
 import PageHeader from "@/components/common/PageHeader";
 import ModuleSummary from "@/components/common/ModuleSummary";
@@ -76,7 +77,7 @@ export default function MarketListPage() {
   const exportPage = () => exportCsv("market-lists.csv", ["ML Number", "Date", "Requester", "Status", "Total"], rows.map((row) => [row.ml_number, row.request_date, row.requester_name, row.status, row.total_amount]));
 
   return (
-    <div className="space-y-6">
+    <DataWorkspace area="Purchasing"><div className="space-y-6">
       <PageHeader
         title="Market List"
         description="Requests for food and beverage items purchased from the local market."
@@ -174,6 +175,6 @@ export default function MarketListPage() {
           }}
         />
       )}
-    </div>
+    </div></DataWorkspace>
   );
 }

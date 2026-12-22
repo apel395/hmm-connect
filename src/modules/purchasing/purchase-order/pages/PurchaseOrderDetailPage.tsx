@@ -1,4 +1,5 @@
 import PrintPreviewButton from "@/components/print/PrintPreviewButton";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import Loading from "@/components/ui/Loading";
@@ -154,7 +155,7 @@ export default function PurchaseOrderDetailPage() {
   );
 
   return (
-    <div className="space-y-5 pb-6">
+    <DataWorkspace area="Purchasing"><div className="space-y-5 pb-6">
       <PurchasingDocumentHeader
         eyebrow="Purchase Order"
         number={data.po_number}
@@ -299,6 +300,6 @@ export default function PurchaseOrderDetailPage() {
       )}
       {actions.can_view_history !== false && <DocumentActivity events={data.activity_history} />}
       <ReceiveGoodsDialog open={receiving} purchaseOrder={data} onClose={() => setReceiving(false)} />
-    </div>
+    </div></DataWorkspace>
   );
 }

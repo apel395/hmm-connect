@@ -1,4 +1,5 @@
 import { downloadAssetReport } from "./api";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { Link } from "react-router-dom";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import Dialog,{DialogContent,DialogHeader,DialogTitle,DialogBody} from "@/components/ui/Dialog";
@@ -80,7 +81,7 @@ export default function AmortizationPage() {
   const set = (key: string, value: any) => setForm((current: any) => ({ ...current, [key]: value }));
   const accountSelect = (key: string) => <select disabled={Boolean(form.id)} className={inputClass} value={form[key]} onChange={(event) => { const selected = accounts.data?.find(a => a.id === Number(event.target.value)); setForm({ ...form, [key]: event.target.value, ...(key === "asset_account_id" ? { accumulated_amortization_account_id: selected?.account_code.startsWith("100-400") ? event.target.value : "" } : {}) }); }}><option value="">Select account</option>{(accounts.data ?? []).filter(account => key === "asset_account_id" ? amortizationAssetAccount(account) : key === "amortization_expense_account_id" ? account.account_type === "EXPENSE" && account.normal_balance === "DEBIT" : account.id === Number(form.asset_account_id) && account.account_code.startsWith("100-400") || account.account_type === "ASSET" && account.normal_balance === "CREDIT").map((account: any) => <option key={account.id} value={account.id}>{account.account_code} — {account.account_name}</option>)}</select>;
 
-  return <div className="space-y-5">
+  return <DataWorkspace area="Finance"><div className="space-y-5">
     <PageHeader title="Amortization" description="Manage straight-line amortization for intangible assets and other amortizable costs." actions={<>
 <Button onClick={() => setShowForm((value) => !value)}><Plus size={16}/> Amortization</Button>
 <ExportButton scope="dataset" format="excel" onClick={() => downloadAssetReport("/amortizations/report/export", {}, "amortization-register.xlsx").catch(() => toast.error("Export failed"))} />
@@ -112,5 +113,5 @@ export default function AmortizationPage() {
       <table className="w-full text-sm"><thead><tr><th>Period</th><th>Opening</th><th>Amount</th><th>Closing</th><th>Status</th></tr></thead><tbody>{schedule.data?.schedule.map((r:any)=><tr key={r.period}><td>{r.period}</td><td>{Number(r.opening).toLocaleString("id-ID")}</td><td>{Number(r.amount).toLocaleString("id-ID")}</td><td>{Number(r.closing).toLocaleString("id-ID")}</td><td>{r.status}</td></tr>)}</tbody></table>
       {schedule.data?.journals.map((j:any)=><div key={j.id} className="mt-2 text-sm"><Link className="text-emerald-700 underline" to={`/journals/${j.id}`}>{j.journal_number}</Link> · {j.posting_date} · {j.status}</div>)}
     </DialogBody></DialogContent></Dialog>
-  </div>;
+  </div></DataWorkspace>;
 }

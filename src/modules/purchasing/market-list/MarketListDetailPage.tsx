@@ -1,4 +1,5 @@
 import PrintPreviewButton from "@/components/print/PrintPreviewButton";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Loading from "@/components/ui/Loading";
@@ -57,7 +58,7 @@ export default function MarketListDetailPage() {
   const data: any = query.data;
 
   if (query.isLoading) return <Loading />;
-  if (!data) return <Card>Market List could not be loaded.</Card>;
+  if (!data) return <DataWorkspace area="Purchasing"><Card>Market List could not be loaded.</Card></DataWorkspace>;
 
   const approval = approvalQuery.data;
   const pending = data.status === "PENDING_APPROVAL" && approval?.status === "PENDING";
@@ -128,7 +129,7 @@ export default function MarketListDetailPage() {
   );
 
   return (
-    <div className="space-y-5 pb-6">
+    <DataWorkspace area="Purchasing"><div className="space-y-5 pb-6">
       <PurchasingDocumentHeader
         eyebrow="Market List"
         number={data.ml_number}
@@ -266,6 +267,6 @@ export default function MarketListDetailPage() {
 
       <DocumentAttachments entityType="MARKET_LIST" entityId={id} />
       <DocumentActivity events={data.activity_history} />
-    </div>
+    </div></DataWorkspace>
   );
 }

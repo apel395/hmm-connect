@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -65,7 +66,7 @@ export default function CashAccountsPage() {
   const locationOptions=(locations.data??[]).map((row:any)=>({id:row.id,label:`${row.code} — ${row.name}`,keywords:[row.code??"",row.name??""]}));
   const coaOptions=(coa.data??[]).map((row:any)=>({id:row.id,label:`${row.account_code} — ${row.account_name}`,keywords:[row.account_code,row.account_name,row.account_type]}));
 
-  return <div className="space-y-6">
+  return <DataWorkspace area="Finance"><div className="space-y-6">
     <PageHeader  actions={<Button variant="outline" onClick={() => window.print()}><Printer size={16} /> Print</Button>} title="Cash & Bank Accounts" description="Register real bank accounts, link each account to its posting COA, and review posted cash activity." />
 
     <Card className="space-y-4">
@@ -91,5 +92,5 @@ export default function CashAccountsPage() {
       <div className="flex gap-3"><input type="date" className={input} onChange={(e) => setDates({ ...dates, date_from: e.target.value })} /><input type="date" className={input} onChange={(e) => setDates({ ...dates, date_to: e.target.value })} /></div>
       <Table className="min-w-[850px]"><THead><TR className="whitespace-nowrap"><TH>Account</TH><TH numeric>Opening</TH><TH numeric>Inflow</TH><TH numeric>Outflow</TH><TH numeric>Closing</TH><TH>Last Activity</TH><TH numeric>Action</TH></TR></THead><TBody>{activity.data?.map((row: any) => <TR key={row.account_id} className="whitespace-nowrap"><TD><TableCellStack primary={row.account_name} secondary={`${row.account_code} · ${row.account_subtype}`}/></TD><TD numeric>{money(row.opening_balance)}</TD><TD numeric>{money(row.total_inflow)}</TD><TD numeric>{money(row.total_outflow)}</TD><TD numeric className="font-semibold">{money(row.closing_balance)}</TD><TD>{row.last_transaction_date || "—"}</TD><TD><div className="flex justify-end"><button className="font-medium text-emerald-700 hover:underline" onClick={() => nav(`/cash-accounts/${row.account_id}`)}>View</button></div></TD></TR>)}</TBody></Table>
     </Card>
-  </div>;
+  </div></DataWorkspace>;
 }

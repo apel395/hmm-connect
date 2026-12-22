@@ -1,4 +1,5 @@
 import { useState } from "react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Printer } from "lucide-react";
 import { toast } from "sonner";
@@ -24,7 +25,7 @@ export default function AssetCategoryPage() {
   const selected=groups.data?.find((g:any)=>g.code===form?.fiscal_group_code);
   const save=useMutation({mutationFn:()=>saveCategory(form),onSuccess:()=>{setForm(null);qc.invalidateQueries({queryKey:["asset-categories"]});toast.success("Category saved");},
     onError:(e:any)=>toast.error(typeof e?.response?.data?.detail==="string"?e.response.data.detail:"Check category fields")});
-  return <div className="space-y-2">
+  return <DataWorkspace area="Finance"><div className="space-y-2">
     <PageHeader title="Asset Categories" actions={<><Button onClick={()=>setForm({...empty})}><Plus size={15}/>Category</Button><Button variant="outline" title="Print" aria-label="Print categories" onClick={()=>window.print()}><Printer size={15}/></Button></>}/>
     <div className="flex justify-end print:hidden"><label className="flex gap-2 text-xs"><input type="checkbox" checked={inactive} onChange={e=>setInactive(e.target.checked)}/>Show inactive categories</label></div>
     {form&&<Card className="grid gap-3 p-3 md:grid-cols-3">
@@ -43,5 +44,5 @@ export default function AssetCategoryPage() {
     <Table variant="grid" stickyHeader><THead><TR><TH>Code</TH><TH>Category</TH><TH>Fiscal useful life (months)</TH><TH>Straight line / year</TH><TH>Declining balance / year</TH><TH>Description</TH><TH>Created by</TH><TH>Status</TH><TH>Actions</TH></TR></THead><TBody>
       {q.data?.filter((c:any)=>inactive||c.is_active).map((c:any)=><TR key={c.id}><TD>{c.code}</TD><TD>{c.name}{!c.fiscal_group_code&&<span className="ml-2 text-xs text-slate-500">Existing book category</span>}</TD><TD>{c.fiscal_group_code?(c.default_useful_life_months?`${c.default_useful_life_months} months`:"Non-depreciable"):(c.default_useful_life_months?`${c.default_useful_life_months} months`:"—")}</TD><TD>{c.straight_line_rate?`${c.straight_line_rate}%`:"—"}</TD><TD>{c.declining_balance_rate?`${c.declining_balance_rate}%`:"—"}</TD><TD title={c.description??""}>{c.description||"—"}</TD><TD>{c.creator||(c.source==="MMH_SETUP_SCRIPT"?"MMH setup script":"Unconfirmed")}</TD><TD>{c.is_active?"Active":"Inactive"}</TD><TD><Button size="xs" variant="outline" onClick={()=>setForm({...empty,...c})}>Edit</Button></TD></TR>)}
     </TBody></Table>
-  </div>;
+  </div></DataWorkspace>;
 }

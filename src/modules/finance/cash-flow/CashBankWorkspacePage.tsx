@@ -1,4 +1,5 @@
 import WorkspaceSectionNavigation from "@/components/workspace/WorkspaceSectionNavigation";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import CashFlowDashboardPage from "./CashFlowDashboardPage";
 import BankTransferListPage from "./BankTransferListPage";
 import BankReconciliationListPage from "@/modules/finance/bank-reconciliation/BankReconciliationListPage";
@@ -16,12 +17,12 @@ const tabs = [
 
 export default function CashBankWorkspacePage({ section }: { section: Section }) {
   return (
-    <>
+    <DataWorkspace area="Finance"><>
       <WorkspaceSectionNavigation title="Cash & Bank" tabs={tabs} />
       {section === "overview" && <CashFlowDashboardPage />}
       {section === "transfers" && <BankTransferListPage />}
       {section === "reconciliation" && <BankReconciliationListPage />}
       {section === "cash-flow" && <CashFlowStatementPage />}
-    </>
+    </></DataWorkspace>
   );
 }

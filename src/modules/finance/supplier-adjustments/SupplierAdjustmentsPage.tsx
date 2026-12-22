@@ -1,4 +1,5 @@
 import { useState } from "react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -75,7 +76,7 @@ export default function SupplierAdjustmentsPage() {
     create.mutate();
   };
 
-  return <div className="space-y-6">
+  return <DataWorkspace area="Finance"><div className="space-y-6">
     <PageHeader actions={<Button variant="outline" onClick={() => window.print()}><Printer size={16} /> Print</Button>} title="Supplier Credit / Debit Notes" description="Create supplier adjustments and review their accounting impact." />
     <Card className="space-y-4">
       <div><h2 className="text-lg font-semibold">New Supplier Adjustment</h2><p className="text-sm text-slate-500">Save the note first, then create its draft journal.</p></div>
@@ -97,5 +98,5 @@ export default function SupplierAdjustmentsPage() {
       <DateRangeFilter from={fromDate} to={toDate} onFromChange={setFromDate} onToChange={setToDate} onApply={applyDates} onClear={clearDates} fromLabel="Adjustment Date From" toLabel="Adjustment Date To" />
       <div className="overflow-x-auto"><table className="min-w-[1120px] w-full text-sm"><thead><tr><th className="text-left">Number</th><th>Type</th><th>Supplier</th><th>Invoice</th><th>Date</th><th className="w-40 text-right">Amount</th><th>Adjustment Account</th><th>Status</th><th>Actions</th></tr></thead><tbody>{adjustments.data?.items?.map((row: any) => <tr key={row.id} className="border-t"><td>{row.adjustment_number}</td><td>{row.adjustment_type === "CREDIT_NOTE" ? "Credit Note" : "Debit Note"}</td><td>{row.supplier_name}</td><td><Link className="text-emerald-700" to={`/supplier-invoices/${row.supplier_invoice_id}`}>{row.invoice_number}</Link></td><td>{row.adjustment_date}</td><td className="w-40 text-right tabular-nums">{money(row.amount)}</td><td>{row.adjustment_account_code} — {row.adjustment_account_name}</td><td><Badge variant={(row.status === "POSTED" ? "success" : row.status === "VOID" ? "danger" : "warning") as any}>{row.status}</Badge></td><td className="space-x-2">{row.allowed_actions?.can_generate_journal && <Button size="xs" onClick={() => action.mutate({ id: row.id, name: "generate-journal" })}>Create Journal</Button>}{row.allowed_actions?.can_void && <Button size="xs" variant="danger" onClick={() => { if (window.confirm(`Void ${row.adjustment_number}?`)) action.mutate({ id: row.id, name: "void" }); }}>Void</Button>}{row.journal_entry_id && <Link className="text-emerald-700" to={`/journal-entries/${row.journal_entry_id}`}>{row.status === "DRAFT" ? "Review Journal" : admin ? "Journal" : "Journal"}</Link>}</td></tr>)}</tbody></table></div>
     </Card>
-  </div>;
+  </div></DataWorkspace>;
 }

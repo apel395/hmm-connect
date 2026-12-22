@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import {Eye, FileSearch, Plus, Upload, Printer} from "lucide-react";
 import { toast } from "sonner";
 import { ExportButton } from "@/components/common/ReportActions";
@@ -174,7 +175,7 @@ export default function PurchasingDocumentsPage() {
   }
 
   return (
-    <>
+    <DataWorkspace area="Purchasing"><>
       <div className="space-y-6">
         <PageHeader
           title="Purchasing Documents"
@@ -363,6 +364,6 @@ export default function PurchasingDocumentsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+    </></DataWorkspace>
   );
 }

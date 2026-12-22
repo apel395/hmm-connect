@@ -1,4 +1,5 @@
 import { discountFor } from "../checkoutTypes";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import CurrencyInput from "@/components/form/CurrencyInput";
 import { useMemo, useState, useRef, useEffect, useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -53,7 +54,7 @@ export default function PosRegisterPage() {
   const loaded = useQuery({queryKey:["pos-continue", owner, orderId],queryFn:async()=>(await posApi.detail(orderId!)).data,enabled:Boolean(orderId)});
   if(orderId && (loaded.isLoading || !loaded.data) && !loaded.isError) return <Loading/>;
   if(orderId && (loaded.isError || loaded.data?.status!=="DRAFT")) return <p role="alert">This order cannot be continued. <Link to="/pos/operations">Back to outlet operations</Link></p>;
-  return <PosRegister key={`${owner ?? "anonymous"}:${orderId ?? "new"}`} existing={orderId ? loaded.data : undefined} defaultLocation={Number(params.get("location"))||undefined} defaultOutlet={Number(params.get("outlet"))||undefined}/>;
+  return <DataWorkspace area="POS"><PosRegister key={`${owner ?? "anonymous"}:${orderId ?? "new"}`} existing={orderId ? loaded.data : undefined} defaultLocation={Number(params.get("location"))||undefined} defaultOutlet={Number(params.get("outlet"))||undefined}/></DataWorkspace>;
 }
 function PosRegister({existing,defaultLocation,defaultOutlet}:{existing?:any;defaultLocation?:number;defaultOutlet?:number}) {
   const queryClient = useQueryClient();

@@ -1,4 +1,5 @@
 import ReportSetupPage from "./ReportSetupPage";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import WorkspaceSectionNavigation from "@/components/workspace/WorkspaceSectionNavigation";
 import ChartOfAccountPage from "@/modules/master/chart-of-accounts/pages/ChartOfAccountPage";
 import PostingRulesPage from "@/modules/finance/posting-rules/PostingRulesPage";
@@ -21,7 +22,7 @@ const tabs = [
 
 export default function FinanceSetupWorkspacePage({ section }: { section: Section }) {
   return (
-    <>
+    <DataWorkspace area="Finance"><>
       <WorkspaceSectionNavigation title="Finance Setup" tabs={tabs} />
       {section === "reports" && <ReportSetupPage />}
       {section === "coa" && <ChartOfAccountPage />}
@@ -30,6 +31,6 @@ export default function FinanceSetupWorkspacePage({ section }: { section: Sectio
       {section === "bank-accounts" && <BankAccountsSetupPage />}
       {section === "opening-balances" && <OpeningBalancesPage />}
       {section === "accounting-periods" && <FiscalPeriodsPage embedded />}
-    </>
+    </></DataWorkspace>
   );
 }

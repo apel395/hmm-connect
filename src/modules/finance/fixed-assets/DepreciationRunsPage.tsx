@@ -1,4 +1,5 @@
 import { useState } from "react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Plus, Printer } from "lucide-react";
@@ -27,7 +28,7 @@ export default function DepreciationRunsPage() {
   const fail = (error: any) => toast.error(error?.response?.data?.detail || "Depreciation action failed");
   const create = useMutation({ mutationFn: () => createRun({ ...form, business_unit_id: Number(form.business_unit_id), location_id: Number(form.location_id) || null }), onSuccess: () => { refresh(); setShowForm(false); }, onError: fail });
   const act = useMutation({ mutationFn: ({ id, action }: { id: number; action: string }) => runAction(id, action), onSuccess: () => { refresh(); setConfirmation(null); }, onError: fail });
-  return <div className="space-y-3">
+  return <DataWorkspace area="Finance"><div className="space-y-3">
     <PageHeader title="Depreciation Runs" actions={<><WorkspaceBackButton /><Button variant="outline" onClick={() => setShowForm(!showForm)}><Plus size={15} /></Button><Button variant="outline" onClick={() => window.print()}><Printer size={15} /></Button></>} />
     {showForm && <Card className="flex flex-wrap items-end gap-3 p-3 text-sm">
       <label>Year<input className={input} type="number" value={form.period_year} onChange={e => setForm({ ...form, period_year: Number(e.target.value) })} /></label>
@@ -42,5 +43,5 @@ export default function DepreciationRunsPage() {
       <TD className="space-x-1">{["DRAFT", "CALCULATED"].includes(run.status) && <Button size="xs" disabled={act.isPending} onClick={() => act.mutate({ id: run.id, action: "calculate" })}>Calculate</Button>}{run.status === "CALCULATED" && <Button size="xs" disabled={act.isPending || !run.asset_count} onClick={() => setConfirmation({ id: run.id, action: "post", number: run.run_number })}>Post</Button>}{run.status === "POSTED" && <Button size="xs" variant="outline" disabled={act.isPending} onClick={() => setConfirmation({ id: run.id, action: "unpost", number: run.run_number })}>Unpost</Button>}</TD>
     </TR>)}</TBody></Table>
     <ConfirmDialog open={Boolean(confirmation)} title={`${confirmation?.action === "unpost" ? "Unpost" : "Post"} ${confirmation?.number || ""}`} message={confirmation?.action === "unpost" ? "Restore asset book values and remove this run's GL posting? The journal will remain void in history." : "Post the calculated depreciation for this run?"} loading={act.isPending} onClose={() => setConfirmation(null)} onConfirm={() => confirmation && act.mutate(confirmation)} />
-  </div>;
+  </div></DataWorkspace>;
 }

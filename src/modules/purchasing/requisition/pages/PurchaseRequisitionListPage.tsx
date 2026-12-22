@@ -1,4 +1,5 @@
 import PurchasingPagePrintButton from "@/components/print/PurchasingPagePrintButton";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {Plus} from "lucide-react";
@@ -52,11 +53,11 @@ export default function PurchaseRequisitionListPage() {
 
   const statusSelect = <select className="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" value={status} onChange={(event) => setStatus(event.target.value)}><option value="ALL">All statuses</option><option value="DRAFT">Draft</option><option value="PENDING_APPROVAL">Waiting Approval</option><option value="APPROVED">Approved</option><option value="CONVERTED">Converted</option><option value="REJECTED">Rejected</option><option value="CANCELLED">Cancelled</option></select>;
 
-  return <div className="space-y-6">
+  return <DataWorkspace area="Purchasing"><div className="space-y-6">
     <PageHeader title="Purchase Requisitions" description="Manage purchasing requests before creating purchase orders." actions={<div className="flex flex-wrap gap-2">{canCreate && <Button onClick={() => setOpen(true)}><Plus size={16}/> Create</Button>}<div className="flex"><Button variant={scope === "active" ? "secondary" : "outline"} onClick={() => setScope("active")}>Active</Button><Button variant={scope === "history" ? "secondary" : "outline"} onClick={() => setScope("history")}>History</Button></div><PurchasingPagePrintButton kind="PURCHASE_REQUISITION_LIST"/>
 </div>}/>
     <ModuleSummary metrics={[{label:"Waiting Approval",value:counts.PENDING_APPROVAL ?? 0},{label:"Approved",value:counts.APPROVED ?? 0},{label:"Rejected",value:counts.REJECTED ?? 0},{label:"This Month",value:summary.this_month ?? 0}]}/>
     <Card className="overflow-hidden p-0"><div className="p-3"><ListToolbar search={keyword} searchPlaceholder="Search PR number or requester..." onSearch={setKeyword} filters={statusSelect} onExport={() => exportCsv("purchase-requisitions-page.csv", ["PR Number","Date","Requester","Status","Total"], rows.map((row) => [row.pr_number,row.request_date,row.requester_name,row.status,row.subtotal ?? row.total_amount]))} exportLabel="Export current page CSV" onRefresh={() => query.refetch()} footer={<div className="text-xs text-slate-500">{total} requisition{total === 1 ? "" : "s"} match current filters</div>}/></div>{query.isLoading ? <div className="py-16"><Loading/></div> : <><PurchaseRequisitionTable rows={rows} onView={(row) => navigate(`/purchase-requisitions/${row.id}`)}/><div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"><label className="text-xs">Rows per page <select className="ml-1 rounded border border-slate-300 px-2 py-1" value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setPage(1)}}><option value={50}>50</option><option value={100}>100</option></select></label><Pagination page={page} pages={pages} total={total} pageSize={pageSize} noun="requisitions" onChange={setPage}/></div></>}</Card>
     {open && <PurchaseRequisitionForm onClose={() => setOpen(false)} onSubmit={async (payload) => {await create.mutateAsync(payload); setOpen(false);}}/>}
-  </div>;
+  </div></DataWorkspace>;
 }

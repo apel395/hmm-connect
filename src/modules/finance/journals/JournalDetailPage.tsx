@@ -1,4 +1,5 @@
 import { journalAccountingLabel } from "./journalState";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { GENERIC_JOURNAL_PRINT_NOTE } from "@/components/common/reportActionCopy";
 import CurrencyInput from "@/components/form/CurrencyInput";
 import FormRecoveryActions from "@/components/form/FormRecoveryActions";
@@ -160,7 +161,7 @@ export default function JournalDetailPage() {
     act.mutate("unpost");
   };
 
-  return <div className="space-y-6">
+  return <DataWorkspace area="Finance"><div className="space-y-6">
     <div className="flex flex-wrap justify-between gap-3">
       <div className="flex items-center gap-3"><WorkspaceBackButton /><h1 className="text-2xl font-bold">{x.journal_number}</h1><Badge>{x.status}</Badge><span className="text-xs text-slate-500" title={x.recognition_reason??undefined}>{x.period_locked?`Locked · ${x.period_name??"Accounting period"}`:`${journalAccountingLabel(x)} in accounting`}</span></div>
       <div className="flex flex-wrap gap-2">
@@ -212,5 +213,5 @@ export default function JournalDetailPage() {
         <DialogFooter><FormRecoveryActions failed={recovery.failed} disabled={save.isPending} onDiscard={() => { recovery.clear(); setEditOpen(false); }} /><Button variant="outline" disabled={save.isPending} onClick={() => setEditOpen(false)}>Close</Button><Button loading={save.isPending} disabled={!postingDate || !locationId || validLines.length < 1 } onClick={() => save.mutate()}>Save Changes</Button></DialogFooter>
       </DialogContent>
     </Dialog>
-  </div>;
+  </div></DataWorkspace>;
 }

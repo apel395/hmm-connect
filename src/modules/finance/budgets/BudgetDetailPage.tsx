@@ -1,4 +1,5 @@
 import PageHeader from "@/components/common/PageHeader";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
@@ -34,7 +35,7 @@ export default function BudgetDetailPage() {
     finally { setBusy(false); }
   };
 
-  return <div className="space-y-4">
+  return <DataWorkspace area="Finance"><div className="space-y-4">
     <PageHeader title={budget?.budget_number || "Budget"} description={`${budget?.name || ""} · ${budget?.date_from || ""} to ${budget?.date_to || ""}`} actions={<>
       <WorkspaceBackButton />
       <Button variant="outline" onClick={() => window.print()}><Printer size={15} /></Button>
@@ -47,5 +48,5 @@ export default function BudgetDetailPage() {
     <Card className="grid gap-3 p-4 md:grid-cols-4"><div>Status<br /><Badge>{budget?.status}</Badge></div><div>Fiscal Year<br /><b>{budget?.fiscal_year}</b></div><div>Total Budget<br /><b className="tabular-nums">{money(budget?.total_budget)}</b></div><div>Approved By<br /><b>{budget?.approved_by || "—"}</b></div></Card>
     <Table variant="grid" stickyHeader><THead><TR><TH>Month</TH><TH>Account</TH><TH>Business Unit</TH><TH>Location</TH><TH>Department</TH><TH className="text-right">Budget</TH><TH>Notes</TH></TR></THead><TBody>{budget?.lines?.map((line: any) => <TR key={line.id}><TD>{line.month}</TD><TD>{line.account_code} — {line.account_name}</TD><TD>{line.business_unit_name || "—"}</TD><TD>{line.location_name || "All"}</TD><TD>{line.department_name || "All"}</TD><TD className="text-right tabular-nums">{money(line.budget_amount)}</TD><TD>{line.notes}</TD></TR>)}</TBody></Table>
     <div className="grid gap-3 md:grid-cols-2"><Card className="p-4"><h2 className="font-semibold">Approval History</h2><p className="text-sm">Approved by {budget?.approved_by || "—"} at {budget?.approved_at || "—"}</p></Card><Card className="p-4"><h2 className="font-semibold">Activity & Attachments</h2><p className="text-sm text-slate-500">Budget actions are recorded in the audit trail. Document attachments use the shared document service.</p></Card></div>
-  </div>;
+  </div></DataWorkspace>;
 }

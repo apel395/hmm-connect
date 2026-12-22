@@ -23,8 +23,13 @@ export default function DataWorkspace({ area, children, className = "", defaultD
     catch { /* Storage can be unavailable in a private browser. */ }
     return next;
   });
+  // GL, Balance Sheet and P&L already define their own compact worksheet layout.
+  const classes = new Set(className.split(/\s+/).filter(Boolean));
+  const customLayout = classes.has("gl-data-first") || classes.has("balance-sheet-workspace") || classes.has("pl-report-workspace");
+  classes.add("data-workspace");
+  if (!customLayout) classes.add("data-first");
   return <DataWorkspaceContext.Provider value={{ area, dense, toggleDensity }}>
-    <section className={`data-workspace ${className}`} data-density={dense ? "dense" : "compact"} aria-label={`${area} workspace`}>
+    <section className={[...classes].join(" ")} data-density={dense ? "dense" : "compact"} aria-label={`${area} workspace`}>
       {children}
     </section>
   </DataWorkspaceContext.Provider>;

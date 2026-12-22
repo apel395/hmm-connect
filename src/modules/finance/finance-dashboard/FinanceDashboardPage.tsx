@@ -1,4 +1,5 @@
 import ReportUnitPicker from "@/components/reports/ReportUnitPicker";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -25,7 +26,7 @@ export default function FinanceDashboardPage() {
   const data = query.data;
   const set = (key: keyof FinanceDashboardFilters, value: string) => setDraft((current) => ({ ...current, [key]: value }));
 
-  return <div className="space-y-5">
+  return <DataWorkspace area="Finance"><div className="space-y-5">
     <PageHeader title="Finance Dashboard" inlineControls={<ReportUnitPicker value={filters.business_unit_id} onChange={id=>{const next={...filters,business_unit_id:id,location_id:"",department_id:""};setDraft(next);setFilters(next);}}/>} description="Cash position, Accounts Payable, purchasing commitments, profitability, and finance exceptions." actions={<>
 <Button variant="outline" onClick={() => query.refetch()}><RefreshCw size={15}/> Refresh</Button>
 <Button variant="outline" onClick={() => window.print()}><Printer size={16}/> Print</Button>
@@ -49,7 +50,7 @@ export default function FinanceDashboardPage() {
       {data.alerts?.length>0&&<Card className="p-4"><h2 className="mb-3 font-semibold">Finance Exceptions</h2><div className="grid gap-2 md:grid-cols-2">{data.alerts.map((alert:any,index:number)=><Link key={`${alert.alert_type}-${index}`} to={alert.target_route||"/finance-dashboard"} className="flex gap-3 rounded-lg border p-3 hover:bg-slate-50"><AlertTriangle size={18} className={alert.severity==="CRITICAL"?"text-red-600":"text-amber-600"}/><div className="min-w-0 flex-1"><div className="flex justify-between gap-2"><span className="font-medium">{alert.title}</span><Badge variant={alert.severity==="CRITICAL"?"danger":"warning"}>{alert.count??1}</Badge></div><div className="text-xs text-slate-500">{alert.description}{alert.amount!=null?` · ${money(alert.amount)}`:""}</div></div></Link>)}</div></Card>}
       {data.bank_reconciliation&&<Link to="/bank-reconciliations"><Card className="grid gap-3 p-4 sm:grid-cols-3"><Forecast label="Pending Reconciliations" value={data.bank_reconciliation.pending_count} plain/><Forecast label="Oldest Statement" value={data.bank_reconciliation.oldest_unreconciled_statement_date||"—"} plain/><Forecast label="Reconciliation Difference" value={data.bank_reconciliation.total_difference}/></Card></Link>}
     </>}
-  </div>;
+  </div></DataWorkspace>;
 }
 
 function Metric({label,value,warning=false}:{label:string;value:unknown;warning?:boolean}){return <Card className="p-4"><div className="text-xs uppercase tracking-wide text-slate-500">{label}</div><div className={`mt-2 text-xl font-semibold ${warning?"text-amber-700":""}`}>{money(value)}</div></Card>}
