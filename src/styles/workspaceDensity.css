@@ -221,3 +221,41 @@
     [data-workspace-content] .data-workspace[data-density="dense"] .workspace-data td button svg { width: 12px; height: 12px; }
   }
 }
+
+/* Inventory uses both shared tables and custom report grids. */
+@media screen and (min-width: 1024px) {
+  [data-inventory-workspace] { font-size: 11px; }
+  [data-inventory-workspace] :is(.text-sm, .text-xs):not(:is([data-print-ready], [data-print-ready] *)) {
+    font-size: 11px;
+  }
+
+  [data-inventory-workspace] table:not([data-print-ready] *) :is(th, td) {
+    font-size: 11px;
+    line-height: 15px;
+  }
+
+  [data-inventory-workspace] .data-workspace[data-density="dense"] .workspace-data table :is(th, td),
+  [data-inventory-workspace] .stock-table-dense .stock-data-table td {
+    height: 20px;
+    padding-block: 1px !important;
+    font-size: 10px;
+    line-height: 14px;
+  }
+
+  [data-inventory-workspace] .data-workspace .workspace-data .inventory-report-grid :is(th, td):first-child:not([colspan]) {
+    min-width: 155px;
+  }
+
+  [data-inventory-workspace] table :is(th, td) :is(.text-xs, .text-sm, .stock-item-name, .stock-status),
+  [data-inventory-workspace] .inventory-report-grid td[colspan] button > span {
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  [data-inventory-workspace] .inventory-report-grid td[colspan] nav { width: max-content; max-width: 100%; }
+  [data-inventory-workspace] .inventory-report-grid td[colspan] nav :is(button, span) { font-size: inherit; }
+  [data-inventory-workspace] .inventory-report-grid td[colspan] button svg { width: 12px; height: 12px; }
+  [data-inventory-workspace] :is(.stock-search, .inventory-report-toolbar, .workspace-filter-fields) :is(input, select, button) {
+    font-size: 11px !important;
+  }
+}
