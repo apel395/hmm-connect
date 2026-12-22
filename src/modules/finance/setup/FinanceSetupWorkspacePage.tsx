@@ -1,5 +1,5 @@
 import ReportSetupPage from "./ReportSetupPage";
-import ModuleWorkspaceHeader from "@/components/workspace/ModuleWorkspaceHeader";
+import WorkspaceSectionNavigation from "@/components/workspace/WorkspaceSectionNavigation";
 import ChartOfAccountPage from "@/modules/master/chart-of-accounts/pages/ChartOfAccountPage";
 import PostingRulesPage from "@/modules/finance/posting-rules/PostingRulesPage";
 import BankAccountsSetupPage from "./BankAccountsSetupPage";
@@ -21,19 +21,15 @@ const tabs = [
 
 export default function FinanceSetupWorkspacePage({ section }: { section: Section }) {
   return (
-    <div className="space-y-5">
-      <ModuleWorkspaceHeader
-        title="Finance Setup"
-        description="Configure chart of accounts, direct master mappings, bank accounts, opening balances, and accounting periods."
-        tabs={tabs}
-      />
+    <>
+      <WorkspaceSectionNavigation title="Finance Setup" tabs={tabs} />
       {section === "reports" && <ReportSetupPage />}
       {section === "coa" && <ChartOfAccountPage />}
       {section === "posting-rules" && <PostingRulesPage />}
       {section === "category-accounts" && <CategoryAccountsPage />}
       {section === "bank-accounts" && <BankAccountsSetupPage />}
       {section === "opening-balances" && <OpeningBalancesPage />}
-      {section === "accounting-periods" && <FiscalPeriodsPage />}
-    </div>
+      {section === "accounting-periods" && <FiscalPeriodsPage embedded />}
+    </>
   );
 }

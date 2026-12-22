@@ -142,26 +142,22 @@ export default function DashboardPage() {
 
   return <div className="mx-auto max-w-[1600px] space-y-7 pb-10">
     {hasPermission(user, "finance.view") && <ManagementDashboard />}
-    <header className="relative overflow-hidden rounded-2xl bg-slate-900 px-6 py-7 text-white sm:px-8 sm:py-8">
-      <div className="pointer-events-none absolute -right-16 -top-32 h-80 w-80 rounded-full bg-emerald-500/15 blur-3xl" />
-      <div className="relative flex flex-wrap items-end justify-between gap-5">
-        <div><p className="text-xs font-medium uppercase tracking-[0.18em] text-emerald-300">{today}</p>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{greeting}, {firstName}.</h1>
-          <p className="mt-2 max-w-xl text-sm text-slate-300">Your operations at a glance. Follow the queues below to keep purchasing, stock, and payables moving.</p>
-          <p className="mt-4 flex items-center gap-2 text-xs text-slate-400">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            {data?.scope.location_name ?? (data?.scope.location_id ? "Assigned location" : "All locations")}
-            {data?.generated_at && " · Updated " + new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date(data.generated_at)) + " WIB"}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => void query.refetch()} disabled={query.isFetching}
-            className="inline-flex items-center gap-2 rounded-lg border border-white/20 px-3 py-2 text-sm font-medium text-white hover:bg-white/10 disabled:opacity-60">
-            <RefreshCw size={15} className={query.isFetching ? "animate-spin" : ""} /> Refresh
-          </button>
-          {hasPermission(user, "pr.view") && <Link to="/purchase-requisitions" className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400">
-            Purchase requests <ArrowRight size={15} /></Link>}
-        </div>
+    <header className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h1 className="text-base font-semibold tracking-tight">{greeting}, {firstName}.</h1>
+        <p className="text-xs text-slate-600">
+          {today} · {data?.scope.location_name ?? (data?.scope.location_id ? "Assigned location" : "All locations")}
+          {data?.generated_at && " · Updated " + new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date(data.generated_at)) + " WIB"}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        <button type="button" onClick={() => void query.refetch()} disabled={query.isFetching}
+          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-60">
+          <RefreshCw size={13} className={query.isFetching ? "animate-spin" : ""} /> Refresh
+        </button>
+        {hasPermission(user, "pr.view") && <Link to="/purchase-requisitions"
+          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-xs font-medium hover:bg-slate-50">
+          Purchase requests <ArrowRight size={13} /></Link>}
       </div>
     </header>
 

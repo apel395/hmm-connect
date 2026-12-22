@@ -86,7 +86,7 @@
     .module-topbar { height: 26px; padding-inline: 7px; background: #f7f8f9; }
     .module-topbar :is(a, button) { font-size: 10px; }
     .module-topbar :is(.module-top-picker, .open-tabs-trigger) { height: 21px; padding-inline: 6px; }
-    .report-compact-navigation svg { width: 12px; height: 12px; }
+    .module-topbar svg { width: 12px; height: 12px; }
     .module-topbar .workspace-accounting-nav a { padding-inline: 8px; font-size: 10px; }
 
     .data-workspace:is(.gl-data-first, .balance-sheet-workspace) { height: 100%; gap: 5px; }
@@ -126,5 +126,98 @@
     .balance-sheet-workspace .workspace-report-table :is(th, td):first-child { width: 34%; min-width: 0; max-width: none; }
     .data-workspace.balance-sheet-workspace .workspace-report-table .report-section-row td { font-size: 9px; letter-spacing: 0; }
     .balance-sheet-workspace .workspace-report-table td button { font-size: 8px; }
+  }
+}
+
+@media screen {
+  .workspace-section-slot { min-width: 0; flex: 0 1 auto; height: 100%; }
+  .workspace-section-slot:empty { display: none; }
+  .workspace-section-nav { min-width: 0; height: 100%; }
+  .workspace-section-links {
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .workspace-section-links a {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    padding: 3px 7px;
+    border-bottom: 1px solid transparent;
+    color: #525252;
+    white-space: nowrap;
+  }
+  .workspace-section-links a:hover { color: #262626; background: #f1f1f1; }
+  .workspace-section-links a[aria-current="page"] {
+    border-bottom-color: #086b5a;
+    color: #17594b;
+    font-weight: 650;
+  }
+  .workspace-section-select { display: none; }
+  .module-topbar .workspace-section-slot { max-width: 100%; }
+  [data-workspace-content] {
+    --workspace-rule: #dedede;
+    --workspace-table-head: #f4f4f4;
+  }
+  [data-workspace-content] [data-table-viewport] { border-color: var(--workspace-rule); }
+  [data-workspace-content] :is(table[data-table-density], table.table-grid, table.table-standard) thead th {
+    border-color: var(--workspace-rule);
+    background-color: var(--workspace-table-head);
+  }
+  [data-workspace-content] [data-badge-variant] { border-radius: 4px; white-space: nowrap; }
+  [data-workspace-content] [data-badge-variant]:is([data-badge-variant="primary"], [data-badge-variant="info"], [data-badge-variant="success"]) {
+    background: #f0f1f1;
+    color: #404544;
+  }
+
+  @media (max-width: 1023px) {
+    .module-topbar .workspace-section-slot { flex: 0 1 12rem; }
+    .workspace-section-links { display: none; }
+    .workspace-section-select {
+      display: block;
+      width: 100%;
+      height: 28px;
+      margin-top: 1px;
+      border: 1px solid #d4d4d4;
+      border-radius: 4px;
+      padding-inline: 5px;
+      background: #fff;
+      color: #262626;
+      font-size: 11px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    /* Dedicated print routes bypass the workspace shell. Embedded documents keep their template typography. */
+    [data-workspace-content] h1:not(:is([data-print-ready], [data-print-ready] *)) {
+      font-size: 16px;
+      line-height: 1.25;
+    }
+    [data-workspace-content] h2:not(:is([data-print-ready], [data-print-ready] *, .workspace-page-header *)) {
+      font-size: min(1em, 14px);
+    }
+    [data-workspace-content] :is(.workspace-list-toolbar, .workspace-filter-heading, .workspace-toolbar) {
+      padding-block: 3px;
+    }
+    [data-workspace-content] .workspace-list-controls { gap: 5px; }
+    [data-workspace-content] .workspace-list-search-icon { top: 6px; width: 13px; height: 13px; }
+    [data-workspace-content] :is(.workspace-list-controls, .workspace-toolbar, .workspace-filter-heading) :is(button, input, select) {
+      min-height: 25px;
+      height: 25px;
+      font-size: 11px;
+      padding-block: 0;
+    }
+    [data-workspace-content] [data-badge-variant] { padding: 1px 5px; font-size: 10px; line-height: 14px; }
+    [data-workspace-content] table[data-table-density="compact"] :is(th, td) { font-variant-numeric: tabular-nums; }
+    [data-workspace-content] .data-workspace[data-density="dense"] .workspace-data td button {
+      font-size: 10px;
+      min-height: 18px;
+      height: 18px;
+      padding-block: 0;
+    }
+    [data-workspace-content] .data-workspace[data-density="dense"] .workspace-data td button svg { width: 12px; height: 12px; }
   }
 }

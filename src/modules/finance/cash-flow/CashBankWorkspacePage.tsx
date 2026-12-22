@@ -1,4 +1,4 @@
-import ModuleWorkspaceHeader from "@/components/workspace/ModuleWorkspaceHeader";
+import WorkspaceSectionNavigation from "@/components/workspace/WorkspaceSectionNavigation";
 import CashFlowDashboardPage from "./CashFlowDashboardPage";
 import BankTransferListPage from "./BankTransferListPage";
 import BankReconciliationListPage from "@/modules/finance/bank-reconciliation/BankReconciliationListPage";
@@ -16,16 +16,12 @@ const tabs = [
 
 export default function CashBankWorkspacePage({ section }: { section: Section }) {
   return (
-    <div className="space-y-5">
-      <ModuleWorkspaceHeader
-        title="Cash & Bank"
-        description="Review cash activity, transfers, reconciliation, and cash flow. Bank account configuration is managed in Administration → Finance Setup."
-        tabs={tabs}
-      />
+    <>
+      <WorkspaceSectionNavigation title="Cash & Bank" tabs={tabs} />
       {section === "overview" && <CashFlowDashboardPage />}
       {section === "transfers" && <BankTransferListPage />}
       {section === "reconciliation" && <BankReconciliationListPage />}
       {section === "cash-flow" && <CashFlowStatementPage />}
-    </div>
+    </>
   );
 }

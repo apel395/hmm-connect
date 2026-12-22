@@ -171,7 +171,7 @@ has(apAging, [
 
 const fiscalHeader = read("src/modules/finance/fiscal/FiscalWorkspaceHeader.tsx");
 has(fiscalHeader, [
-  '<nav className="flex min-w-max gap-6 overflow-x-auto border-b border-slate-200" aria-label="Fiscal workspace">',
+  '<WorkspaceSectionNavigation title="Fiscal" tabs={tabs}',
   'label: "COA & Mapping"',
   'label: "Reconciliation"',
   'label: "Lampiran 1D"',
