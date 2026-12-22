@@ -6,11 +6,11 @@ const tabs = [
   { key: "trial-balance" as const, label: "Trial Balance", to: "/journal/trial-balance" },
 ];
 
-export default function AccountingNavigation({ compact = false }: { compact?: boolean }) {
+export default function AccountingNavigation() {
   const navigate = useNavigate();
   const location = useLocation();
   return (
-    <nav className={`workspace-accounting-nav print:hidden ${compact ? "accounting-navigation-inline" : ""}`} aria-label="Accounting modules">
+    <nav className="workspace-accounting-nav print:hidden" aria-label="Accounting modules">
       <div className="workspace-accounting-tabs">
         {tabs.map((tab) => (
           <NavLink key={tab.to} to={tab.to} end={tab.exact} className={({ isActive }) => isActive ? "is-active" : ""}>

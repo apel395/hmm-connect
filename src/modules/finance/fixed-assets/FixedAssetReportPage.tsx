@@ -8,7 +8,7 @@ import { ExportButton } from "@/components/common/ReportActions";
 import Button from "@/components/ui/Button";
 import PageHeader from "@/components/common/PageHeader";
 import { Table, THead, TBody, TR, TH, TD } from "@/components/ui/Table";
-import AssetReportFilters, { type AssetFilters } from "./AssetReportFilters";
+import AssetReportFilters, { AssetReportUnitPicker, type AssetFilters } from "./AssetReportFilters";
 import { downloadAssetReport, getAssetReport } from "./api";
 const money = (x: unknown) => x == null ? "—" : Number(x).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export default function FixedAssetReportPage() {
@@ -17,7 +17,7 @@ export default function FixedAssetReportPage() {
   const q = useQuery({ queryKey: ["fixed-asset-report", filters], queryFn: () => getAssetReport(filters), enabled: view === "book" });
   const totals = q.data?.totals;
   return <div className="space-y-2">
-    <PageHeader title="Fixed Asset Register" actions={view === "book" ? <><Button variant="outline" aria-label="Refresh" title="Refresh" onClick={() => q.refetch()}><RefreshCw size={15}/></Button><ExportButton scope="filtered" format="excel" onClick={() => downloadAssetReport("/reports/fixed-assets/export", filters, "fixed-assets.xlsx").catch(() => toast.error("Export failed"))} /><Button variant="outline" aria-label="Print" title="Print" onClick={() => window.print()}><Printer size={15}/></Button></> : undefined}/>
+    <PageHeader title="Fixed Asset Register" inlineControls={view === "book" ? <AssetReportUnitPicker value={filters} onChange={setFilters}/> : undefined} actions={view === "book" ? <><Button variant="outline" aria-label="Refresh" title="Refresh" onClick={() => q.refetch()}><RefreshCw size={15}/></Button><ExportButton scope="filtered" format="excel" onClick={() => downloadAssetReport("/reports/fixed-assets/export", filters, "fixed-assets.xlsx").catch(() => toast.error("Export failed"))} /><Button variant="outline" aria-label="Print" title="Print" onClick={() => window.print()}><Printer size={15}/></Button></> : undefined}/>
     <div className="flex gap-2 print:hidden"><Button variant={view === "book" ? "primary" : "outline"} onClick={() => setView("book")}>Book register</Button><Button variant={view === "fiscal" ? "primary" : "outline"} onClick={() => setView("fiscal")}>Fiscal comparison</Button></div>
     {view === "fiscal" ? <AssetFiscalReport/> : <>
     <AssetReportFilters value={filters} onChange={setFilters}/>

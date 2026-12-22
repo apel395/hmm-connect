@@ -14,7 +14,7 @@ import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 import Empty from "@/components/ui/Empty";
 import Loading from "@/components/ui/Loading";
-import ReportUnitButtons from "@/components/reports/ReportUnitButtons";
+import ReportUnitPicker from "@/components/reports/ReportUnitPicker";
 import InventoryPrintButton from "@/components/print/InventoryPrintButton";
 import { FORM_UI } from "@/config/formUi";
 import { warehouseApi } from "@/modules/master/warehouses/api/warehouseApi";
@@ -341,7 +341,13 @@ export default function InventoryPeriodReportPage() {
   return (
     <DataWorkspace area="Inventory" className="data-first">
       <PageHeader
-        title="Stock Movement Summary"
+        title="Stock Movement Summary" inlineControls={<ReportUnitPicker
+        value={unit}
+        onChange={(value) => {
+          setUnit(value);
+          setWarehouse("");
+        }}
+      />}
         actions={
           <>
             <ReportPicker />
@@ -364,13 +370,6 @@ export default function InventoryPeriodReportPage() {
         }
       />
       <WorkspaceFilters context={`${context} · ${measure === "value" ? "Value (IDR)" : "Quantity"}`}>
-      <ReportUnitButtons
-        value={unit}
-        onChange={(value) => {
-          setUnit(value);
-          setWarehouse("");
-        }}
-      />
       <Card className="flex flex-wrap items-end gap-3 p-3">
         <label className="flex flex-col gap-1 text-xs">
           From

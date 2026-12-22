@@ -52,7 +52,7 @@ export default function Sidebar({ open = false, onClose }: Props) {
         })}
       </nav>
     </aside>
-    {tooltip && !selected && createPortal(<div id={tooltipId} role="tooltip" className="pointer-events-none fixed z-[100] hidden -translate-y-1/2 whitespace-nowrap rounded-md bg-[#103E36] px-3 py-2 text-xs font-medium text-white shadow-lg lg:block" style={{left:72,top:tooltip.top}}>{tooltip.title}</div>, document.body)}
+    {tooltip && !selected && createPortal(<div id={tooltipId} role="tooltip" className="module-rail-tooltip pointer-events-none fixed z-[100] hidden -translate-y-1/2 whitespace-nowrap rounded-md bg-[#103E36] px-3 py-2 text-xs font-medium text-white shadow-lg lg:block" style={{top:tooltip.top}}>{tooltip.title}</div>, document.body)}
     <Dialog.Root open={Boolean(selected) || open} onOpenChange={next => { if (!next) close(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/10"/>

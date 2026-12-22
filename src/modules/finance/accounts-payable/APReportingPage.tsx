@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import ReportUnitButtons from "@/components/reports/ReportUnitButtons";
+import ReportUnitPicker from "@/components/reports/ReportUnitPicker";
 import ListToolbar from "@/components/common/ListToolbar";
 import ModuleSummary, { type SummaryMetric } from "@/components/common/ModuleSummary";
 import PageHeader from "@/components/common/PageHeader";
@@ -167,7 +167,7 @@ export default function APReportingPage() {
     <DataWorkspace area="Accounting" className="data-first">
       <div className="space-y-2">
         <PageHeader
-          title={isDetail ? "Payables Detail" : "Payables Summary"}
+          title={isDetail ? "Payables Detail" : "Payables Summary"} inlineControls={<ReportUnitPicker value={unit} onChange={setUnit} />}
           description={
             isDetail
               ? "Invoice-level supplier liability and settlement history."
@@ -189,7 +189,6 @@ export default function APReportingPage() {
 
         <Card className="overflow-hidden p-0">
           <div className="space-y-2 p-3 print:hidden">
-            <ReportUnitButtons value={unit} onChange={setUnit} />
             <ListToolbar
               search={searchInput}
               searchPlaceholder={isDetail ? "Search invoice or supplier..." : "Search supplier..."}

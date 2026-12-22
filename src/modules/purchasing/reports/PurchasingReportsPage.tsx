@@ -1,5 +1,5 @@
 import PurchasingPagePrintButton from "@/components/print/PurchasingPagePrintButton";
-import ReportUnitButtons from "@/components/reports/ReportUnitButtons";
+import ReportUnitPicker from "@/components/reports/ReportUnitPicker";
 import ReportPicker from "@/components/reports/ReportPicker";
 import PurchasingExceptionPanel from "./PurchasingExceptionPanel";
 import { useState } from "react";
@@ -161,7 +161,7 @@ export default function PurchasingReportsPage() {
   return (
     <DataWorkspace area="Reports" className="data-first">
       <PageHeader
-        title="Purchasing Reports"
+        title="Purchasing Reports" inlineControls={<ReportUnitPicker value={unit} onChange={(id) => { setUnit(id); setHistoryPage(1); }} />}
         description="Purchase requisition, purchase order and receiving activity summarized for the selected period · IDR"
         actions={<>
           <ReportPicker />
@@ -170,7 +170,6 @@ export default function PurchasingReportsPage() {
         </>}
       />
       <div className="df-toolbar print:hidden" aria-label="Purchasing report toolbar">
-        <ReportUnitButtons value={unit} onChange={(id) => { setUnit(id); setHistoryPage(1); }} />
         <label className="flex items-center gap-1 text-[11px] text-slate-600">From<input type="date" aria-label="From date" className="df-field" value={dateFrom} max={dateTo || undefined} onChange={(event) => { setDateFrom(event.target.value); setHistoryPage(1); }} /></label>
         <label className="flex items-center gap-1 text-[11px] text-slate-600">To<input type="date" aria-label="To date" className="df-field" value={dateTo} min={dateFrom || undefined} onChange={(event) => { setDateTo(event.target.value); setHistoryPage(1); }} /></label>
         <div className="relative flex w-[200px] items-center sm:w-[260px]">

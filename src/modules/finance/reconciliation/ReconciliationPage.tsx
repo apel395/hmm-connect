@@ -1,4 +1,4 @@
-import ReportUnitButtons from "@/components/reports/ReportUnitButtons";
+import ReportUnitPicker from "@/components/reports/ReportUnitPicker";
 import { Fragment, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -80,7 +80,7 @@ export default function ReconciliationPage() {
   };
 
   return <div className="space-y-6">
-    <PageHeader title="Financial Reconciliation"
+    <PageHeader title="Financial Reconciliation" inlineControls={<ReportUnitPicker value={unit} onChange={id=>{setUnit(id);setExpandedModule(null);}}/>}
       description="Read-only overview by finance and inventory module. Review documents in their owning module."
       actions={<div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={() => query.refetch()} disabled={query.isFetching}>
@@ -89,7 +89,6 @@ export default function ReconciliationPage() {
         <Button variant="outline" onClick={() => window.print()}><Printer size={16}/> Print</Button>
       </div>}
     />
-    <ReportUnitButtons value={unit} onChange={id=>{setUnit(id);setExpandedModule(null);}}/>
     <Card className="p-4">
       <label className="block max-w-sm text-xs font-medium text-slate-600">As of date
         <input className={input} type="date" value={dateTo}

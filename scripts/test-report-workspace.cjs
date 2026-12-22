@@ -28,7 +28,7 @@ has(shared, [
   '"/financial-reports/comparison/export"',
   '["financial-report-comparison", kind, applied]',
   "PrintPreviewButton",
-  "ReportUnitButtons",
+  "ReportUnitPicker",
   '"MTD"',
   '"YTD"',
 ], "report API, print and period contracts");
@@ -138,7 +138,7 @@ has(apReport, [
   "Empty",
   "apiErrorMessage",
   "Badge",
-  "ReportUnitButtons",
+  "ReportUnitPicker",
   "ListToolbar",
   "<Pagination",
   "<APWorkspaceHeader />",

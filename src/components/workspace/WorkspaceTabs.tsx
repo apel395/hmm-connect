@@ -15,14 +15,13 @@ export default function WorkspaceTabs() {
   const user = useAuth(state => state.user);
   const active = activeNavigation(visibleNavigation(user), location.pathname, location.search);
   const pathname = location.pathname.replace(/\/+$/, "");
-  const compactLedger = pathname === "/journal/general-ledger";
-  const compactBalanceSheet = pathname === "/balance-sheet";
-  const compactReport = compactLedger || compactBalanceSheet;
+  const accounting = ["/journal", "/journal/general-ledger", "/journal/trial-balance"].includes(pathname);
+  const balanceSheet = pathname === "/balance-sheet";
   const currentPath = `${location.pathname}${location.search}`;
   const title = workspaceTitle(location.pathname, location.search);
   const { tabs, closedTabs, ensureTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, reopenLastClosed } = useWorkspaceTabs();
   const [open, setOpen] = useState(false), [search, setSearch] = useState("");
-  const searchRef = useRef<HTMLInputElement>(null), linksRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!open) return;
     const frame = requestAnimationFrame(() => searchRef.current?.focus());
@@ -41,7 +40,6 @@ export default function WorkspaceTabs() {
     ensureTab({ id:currentPath, path:currentPath, title, pinned:location.pathname === "/dashboard", group:workspaceTabGroup(location.pathname, location.search) });
     document.title = `${title} · MMH-Connect`;
     setOpen(false);
-    linksRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
   }, [currentPath, ensureTab, location.pathname, location.search, title]);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
@@ -58,19 +56,18 @@ export default function WorkspaceTabs() {
   };
   const reopen = () => { const path = reopenLastClosed(); if (path) navigate(path); };
   const visible = tabs.filter(tab => `${tab.title} ${tab.path}`.toLowerCase().includes(search.trim().toLowerCase()));
-  return <div className={`mmh-workspace-tabs module-topbar print:hidden ${compactReport ? "report-compact-navigation" : ""}`}>
+  return <div className="mmh-workspace-tabs module-topbar print:hidden">
     <WorkspaceBackButton/>
-    {!compactBalanceSheet && (active?.group.children ? <>
+    {!balanceSheet && (active?.group.children ? <>
       <Dropdown.Root>
         <Dropdown.Trigger className="module-top-picker" aria-label={`${active.group.title} modules`} title={`${active.group.title} modules`}><active.group.icon size={15}/><span>{active.group.title}</span><ChevronDown size={13}/></Dropdown.Trigger>
         <Dropdown.Portal><Dropdown.Content align="start" sideOffset={6} className="module-top-popup" aria-label={`${active.group.title} modules`}>
           <Dropdown.Label className="px-3 pt-3 text-xs font-semibold text-slate-500">{active.group.title}</Dropdown.Label>
-          <div className="module-launcher-grid">{active.group.children.filter(child=>!child.disabled).map(child=>{const Icon=navigationIcon(child);return <Dropdown.Item key={child.title} asChild><Link to={child.url!} className={`module-launcher-tile ${active.child.url===child.url ? "is-active" : ""}`}><Icon size={22}/><span>{child.title}</span></Link></Dropdown.Item>;})}</div>
+          <div className="module-launcher-grid">{active.group.children.filter(child=>!child.disabled).map(child=>{const Icon=navigationIcon(child);return <Dropdown.Item key={child.title} asChild><Link to={child.url!} aria-current={active.child.url === child.url ? "page" : undefined} className={`module-launcher-tile ${active.child.url===child.url ? "is-active" : ""}`}><Icon size={22}/><span>{child.title}</span></Link></Dropdown.Item>;})}</div>
         </Dropdown.Content></Dropdown.Portal>
       </Dropdown.Root>
-      {!compactLedger && <nav ref={linksRef} className="module-top-links" aria-label={`${active.group.title} menus`}>{active.group.children.filter(child=>!child.disabled).map(child=><Link key={child.title} to={child.url!} title={child.title} aria-current={active.child.url===child.url?"page":undefined}>{child.title}</Link>)}</nav>}
     </> : <span className="module-top-current" title={title}>{title}</span>)}
-    {compactLedger && <AccountingNavigation compact />}
+    {accounting && <AccountingNavigation />}
     <div className="module-tab-controls">
       <Dropdown.Root open={open} onOpenChange={next=>{setOpen(next);if(!next)setSearch("");}}>
         <Dropdown.Trigger className="open-tabs-trigger" aria-label={`Open tabs (${tabs.length})`} title="Open documents and workspaces"><Layers size={15}/><span>Open tabs</span><b>{tabs.length}</b><ChevronDown size={12}/></Dropdown.Trigger>
@@ -88,8 +85,6 @@ export default function WorkspaceTabs() {
           <Dropdown.Item className="tab-command" disabled={!closedTabs.length} onSelect={reopen}><RotateCcw size={13}/>Reopen last closed<span className="ml-auto text-[10px] text-slate-400">Ctrl+Shift+T</span></Dropdown.Item>
         </Dropdown.Content></Dropdown.Portal>
       </Dropdown.Root>
-      {!compactReport && <><button type="button" className="module-tab-icon" aria-label="Close current tab" title="Close current tab" disabled={!current||current.pinned} onClick={()=>current&&close(current.id)}><X size={15}/></button>
-      <button type="button" className="module-tab-icon" aria-label="Reopen closed tab" title="Reopen closed tab (Ctrl+Shift+T)" disabled={!closedTabs.length} onClick={reopen}><RotateCcw size={15}/></button></>}
     </div>
   </div>;
 }
