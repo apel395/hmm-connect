@@ -21,6 +21,7 @@ import { formatMoney } from "@/utils/formatMoney";
 import { exportTrialBalanceXlsx, getTrialBalance, TrialBalanceFilters } from "./api";
 import { listBusinessUnits, listLocations, type Location } from "@/modules/admin/organization/api";
 import SearchableSelect from "@/components/form/SearchableSelect";
+import ReportUnitPicker from "@/components/reports/ReportUnitPicker";
 import ReportPicker from "@/components/reports/ReportPicker";
 import CoaMappingPanel from "@/components/reports/CoaMappingPanel";
 import useAuthStore from "@/store/auth";
@@ -61,13 +62,6 @@ export default function TrialBalancePage() {
       setFilters((current) => ({ ...current, location_id, page: 1 }));
     }
   }, [locations.data, draft.location_id]);
-  useEffect(() => {
-    if (businessUnits.data?.length === 1 && !filters.business_unit_id) {
-      const business_unit_id = businessUnits.data[0].id;
-      setDraft((current) => ({ ...current, business_unit_id }));
-      setFilters((current) => ({ ...current, business_unit_id, location_id: undefined, page: 1 }));
-    }
-  }, [businessUnits.data, filters.business_unit_id]);
   const query = useQuery({ queryKey: ["trial-balance", filters], queryFn: () => getTrialBalance(filters) });
   const data = query.data;
   const summary = data?.summary as Record<string, string | number | boolean> | undefined;
@@ -111,15 +105,14 @@ export default function TrialBalancePage() {
   };
 
   return <DataWorkspace area="Accounting" className="data-first">
-    <PageHeader title="Trial Balance" description="Opening, movement and closing balances for the selected period and scope." actions={<ReportPicker />} />
+    <PageHeader title="Trial Balance" description="Opening, movement and closing balances for the selected period and scope."
+      inlineControls={<>
+        <ReportUnitPicker value={filters.business_unit_id} onChange={id => changeFilters({ business_unit_id: Number(id) || undefined, location_id: undefined, department_id: undefined })} />
+      <label className="flex items-center gap-1 text-[11px] text-slate-600">From<input aria-label="From date" type="date" data-form-control className="report-header-control" value={filters.date_from} onChange={e => changeFilters({ date_from: e.target.value })} /></label>
+      <label className="flex items-center gap-1 text-[11px] text-slate-600">To<input aria-label="To date" type="date" data-form-control className="report-header-control" value={filters.date_to} onChange={e => changeFilters({ date_to: e.target.value })} /></label>
+      </>} actions={<ReportPicker />} />
     <div className="df-toolbar print:hidden" aria-label="Trial balance toolbar">
-      <label className="flex items-center gap-1 text-[11px] text-slate-600">From<input aria-label="From date" type="date" className="df-field" value={filters.date_from} onChange={e => changeFilters({ date_from: e.target.value })} /></label>
-      <label className="flex items-center gap-1 text-[11px] text-slate-600">To<input aria-label="To date" type="date" className="df-field" value={filters.date_to} onChange={e => changeFilters({ date_to: e.target.value })} /></label>
       <input className="df-search" aria-label="Search accounts" placeholder="Account code or name" value={filters.search || ""} onChange={e => changeFilters({ search: e.target.value })} />
-      <select aria-label="Report business unit" className="df-field" value={filters.business_unit_id ?? ""} onChange={e => changeFilters({ business_unit_id: Number(e.target.value) || undefined, location_id: undefined, department_id: undefined })}>
-        <option value="">Consolidated</option>
-        {businessUnits.data?.map(unit => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
-      </select>
       <WorkspaceFilters context={activeChips.length ? activeChips.join(" · ") : "No secondary filters"}>
         <form className="grid gap-2 md:grid-cols-6" onSubmit={applyDraftFilters}>
           <label className="text-xs">Fiscal year<select className={`${input} mt-1 w-full`} value={draft.date_from.slice(0, 4)} onChange={(e) => {
