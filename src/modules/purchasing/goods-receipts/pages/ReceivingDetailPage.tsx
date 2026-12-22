@@ -237,12 +237,12 @@ export default function ReceivingDetailPage() {
   };
   return (
     <div className="space-y-5 pb-6">
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-5 border-b border-slate-200 px-4 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+      <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+        <div className="flex flex-col gap-2 border-b border-slate-200 px-3 py-2 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
-            <p className="mb-1 text-xs font-medium uppercase tracking-wider text-slate-500">Receiving Report</p>
-            <h1 className="break-words text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{data.receipt_number}</h1>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
+            <p className="text-[10px] font-medium text-slate-600">Receiving Report</p>
+            <h1 className="break-words text-base font-semibold tracking-tight text-slate-900">{data.receipt_number}</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
               <PurchasingStatusBadge value={data.status} />
               {data.approval_status && <PurchasingStatusBadge value={data.approval_status} />}
               {data.supplier_invoice_status && (
@@ -261,7 +261,7 @@ export default function ReceivingDetailPage() {
             menuActions={menuActions}
           />
         </div>
-        <dl className="grid grid-cols-2 gap-x-5 gap-y-5 px-4 py-5 sm:grid-cols-3 sm:px-6 lg:grid-cols-4 xl:grid-cols-6">
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-2 px-3 py-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
           <Info label="Supplier">{data.supplier_name ?? "—"}</Info>
           <Info label="Receiving Date">{receivingDate(data.received_at)}</Info>
           <Info label="Source Document">

@@ -10,7 +10,7 @@ import useAuth from "@/store/auth";
 import { activeNavigation, navigationIcon, visibleNavigation } from "@/components/navigation/navigationConfig";
 import { workspaceTabGroup, workspaceTitle } from "./workspaceTitle";
 
-export default function WorkspaceTabs() {
+export default function WorkspaceTabs({ sectionNavigationRef }: { sectionNavigationRef: (element: HTMLDivElement | null) => void }) {
   const location = useLocation(), navigate = useNavigate(), client = useQueryClient();
   const user = useAuth(state => state.user);
   const active = activeNavigation(visibleNavigation(user), location.pathname, location.search);
@@ -68,6 +68,7 @@ export default function WorkspaceTabs() {
       </Dropdown.Root>
     </> : <span className="module-top-current" title={title}>{title}</span>)}
     {accounting && <AccountingNavigation />}
+    <div className="workspace-section-slot" ref={sectionNavigationRef} />
     <div className="module-tab-controls">
       <Dropdown.Root open={open} onOpenChange={next=>{setOpen(next);if(!next)setSearch("");}}>
         <Dropdown.Trigger className="open-tabs-trigger" aria-label={`Open tabs (${tabs.length})`} title="Open documents and workspaces"><Layers size={15}/><span>Open tabs</span><b>{tabs.length}</b><ChevronDown size={12}/></Dropdown.Trigger>

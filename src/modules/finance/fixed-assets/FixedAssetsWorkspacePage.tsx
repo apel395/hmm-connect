@@ -1,4 +1,4 @@
-import ModuleWorkspaceHeader from "@/components/workspace/ModuleWorkspaceHeader";
+import WorkspaceSectionNavigation from "@/components/workspace/WorkspaceSectionNavigation";
 import FixedAssetListPage from "./FixedAssetListPage";
 import AssetCategoryPage from "./AssetCategoryPage";
 import DepreciationRunsPage from "./DepreciationRunsPage";
@@ -17,17 +17,13 @@ const tabs = [
 
 export default function FixedAssetsWorkspacePage({ section }: { section: Section }) {
   return (
-    <div className="space-y-5">
-      <ModuleWorkspaceHeader
-        title="Fixed Assets"
-        description="Manage assets, categories, depreciation, amortization, and asset reporting."
-        tabs={tabs}
-      />
+    <>
+      <WorkspaceSectionNavigation title="Fixed Assets" tabs={tabs} />
       {section === "assets" && <FixedAssetListPage />}
       {section === "categories" && <AssetCategoryPage />}
       {section === "depreciation" && <DepreciationRunsPage />}
       {section === "amortization" && <AmortizationPage />}
       {section === "reports" && <FixedAssetReportPage />}
-    </div>
+    </>
   );
 }

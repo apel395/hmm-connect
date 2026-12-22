@@ -14,7 +14,7 @@ Jika menu atau lokasi tidak muncul, minta administrator memeriksa permission dan
 
 - Desktop menggunakan sidebar ikon yang tetap kecil. Arahkan kursor atau fokus keyboard untuk melihat nama modul.
 - Klik ikon modul untuk membuka pilihan submodul; pilih submodul untuk masuk ke halaman.
-- Buka menu modul aktif dari bar navigasi atas untuk pindah halaman. **Journal**, **General Ledger**, dan **Trial Balance** tersedia sebagai pintasan pada bar yang sama. **Open tabs** menampilkan daftar tab yang bisa dicari.
+- Buka menu modul aktif dari bar navigasi atas untuk pindah halaman. **Journal**, **General Ledger**, dan **Trial Balance** tersedia sebagai pintasan pada bar yang sama. Bagian Finance Setup, Cash & Bank, Fixed Assets, AP, AR, dan Fiscal juga memakai bar tersebut. Pada layar sempit, pilih bagian dari dropdown. **Open tabs** menampilkan daftar tab yang bisa dicari.
 - **Back** menutup tab aktif dan kembali ke tab sebelumnya. Dashboard tetap tersedia.
 - Gunakan menu tab untuk menutup tab lain atau membuka kembali tab terakhir. Shortcut membuka kembali: **Ctrl+Shift+T**.
 - Pada layar kecil, gunakan tombol **Open modules** di header.

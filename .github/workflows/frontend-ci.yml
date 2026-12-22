@@ -61,3 +61,5 @@ jobs:
         run: node scripts/test-phr-invoice-browser.mjs
       - name: Verify self-hosted Roboto on screen and browser PDF
         run: node scripts/test-roboto-browser.mjs
+      - name: Verify compact workspace navigation
+        run: node scripts/test-navigation-workspace.mjs

@@ -37,14 +37,14 @@ export function PurchasingDocumentHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-col gap-4 border-b border-slate-200 px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+    <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+      <div className="flex flex-col gap-2 border-b border-slate-200 px-3 py-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+          <p className="text-[10px] font-medium text-slate-600">
             {eyebrow}
           </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-3">
-            <h1 className="break-words text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="break-words text-base font-semibold tracking-tight text-slate-900">
               {number}
             </h1>
             {status && (
@@ -52,7 +52,7 @@ export function PurchasingDocumentHeader({
             )}
           </div>
           {meta && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
               {meta}
             </div>
           )}
@@ -61,7 +61,7 @@ export function PurchasingDocumentHeader({
           <div className="flex flex-wrap items-center gap-2 print:hidden">{actions}</div>
         )}
       </div>
-      {children && <div className="px-5 py-5 sm:px-6">{children}</div>}
+      {children && <div className="px-3 py-2">{children}</div>}
     </div>
   );
 }
