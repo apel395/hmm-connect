@@ -236,7 +236,7 @@ export default function GeneralLedgerPage() {
   const rowVirtualizer = useVirtualizer({
     count: groupedItems.length,
     getScrollElement: () => scrollEl,
-    estimateSize: () => denseRows ? 27 : 35,
+    estimateSize: () => denseRows ? 20 : 35,
     overscan: 8,
     scrollMargin,
   });
@@ -255,7 +255,6 @@ export default function GeneralLedgerPage() {
   const accountTitle = selectedAccount?.account_name ?? selectedGroup?.account_name ?? summary.data?.account_name;
   const accountCode = selectedAccount?.account_code ?? selectedGroup?.account_code ?? summary.data?.account_code;
   const printHeader = [`${filters.date_from || "…"} to ${filters.date_to || "…"}`, accountTitle].filter(Boolean).join(" · ");
-  const scopeLabels = activeChips.filter(chip => chip.key === "department_id" || chip.key === "location_id");
   const renderLedgerRow = (row: WorksheetRow, virtualIndex?: number) => {
     const context = [row.supplier_name, row.department_name, row.location_name].filter(Boolean).join(" · ") || row.business_unit_name;
     const source = sourceDocumentPath(row.reference_type, Number(row.reference_id));
@@ -309,20 +308,8 @@ export default function GeneralLedgerPage() {
 
   return <DataWorkspace area="Accounting" className="print-document gl-data-first">
     <style>{`@page { size: landscape; margin: 10mm; }`}</style>
-    <PageHeader className="print:hidden" title="General Ledger" actions={<>
-      <ReportPicker />
-      <PrintPreviewButton src={printSrc} title="General Ledger" ariaLabel="Preview general ledger" label="Print" />
-      <ExportButton scope="filtered" format="excel" label="Export Excel" loading={exporting} onClick={handleExport} />
-    </>} />
-    <div className="hidden print:block"><h1 className="text-2xl font-bold">MMH-Connect</h1><h2 className="text-xl font-semibold">General Ledger</h2><p className="text-xs text-slate-600">{printHeader}</p><p className="text-xs text-slate-500">Printed {new Date().toLocaleString()}</p></div>
-    <div className="gl-toolbar print:hidden">
-      <fieldset className="gl-period">
-        <legend className="sr-only">Period</legend>
-        <label>From <input className="gl-date" aria-label="From date" type="date" value={filters.date_from} onChange={event => change("date_from", event.target.value)} /></label>
-        <label>To <input className="gl-date" aria-label="To date" type="date" value={filters.date_to} onChange={event => change("date_to", event.target.value)} /></label>
-      </fieldset>
-      <label className="gl-unit">Unit
-        <select aria-label="Business unit" value={filters.business_unit_id} onChange={event => {
+    <PageHeader className="print:hidden compact-report-header" title="General Ledger" inlineControls={<>
+      <select data-form-control className="report-header-control" aria-label="Business unit" value={filters.business_unit_id} onChange={event => {
           const business_unit_id = event.target.value;
           setFilters(current => ({ ...current, business_unit_id, location_id: "", department_id: "" }));
           setPage(1);
@@ -330,28 +317,37 @@ export default function GeneralLedgerPage() {
           {businessUnits.data?.map(unit => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
           <option value="">Consolidated</option>
         </select>
-      </label>
+      <fieldset className="gl-period">
+        <legend className="sr-only">Period</legend>
+        <label>From <input data-form-control className="gl-date" aria-label="From date" type="date" value={filters.date_from} onChange={event => change("date_from", event.target.value)} /></label>
+        <label>To <input data-form-control className="gl-date" aria-label="To date" type="date" value={filters.date_to} onChange={event => change("date_to", event.target.value)} /></label>
+      </fieldset>
+    </>} actions={<>
       <Button type="button" variant="outline" aria-expanded={showFilters} onClick={() => setShowFilters(true)}>
         <SlidersHorizontal size={14} /> Filters{activeAdvancedFilters ? ` (${activeAdvancedFilters})` : ""}
       </Button>
       <label className="gl-search">
         <Search size={14} aria-hidden="true" />
-        <input aria-label="Search general ledger" placeholder="Search journal, document or description" value={filters.search} onChange={event => change("search", event.target.value)} />
+        <input data-form-control aria-label="Search general ledger" placeholder="Search" value={filters.search} onChange={event => change("search", event.target.value)} />
       </label>
-      {canManage && <Button type="button" variant="outline" title="COA Mapping" aria-label="COA Mapping" onClick={() => setMappingOpen(true)}><ShieldCheck size={14} /> COA Mapping</Button>}
+      {canManage && <Button type="button" variant="outline" title="COA Mapping" aria-label="COA Mapping" onClick={() => setMappingOpen(true)}><ShieldCheck size={14} /></Button>}
+      <ReportPicker />
+      <PrintPreviewButton src={printSrc} title="General Ledger" ariaLabel="Preview general ledger" label="Print" />
+      <ExportButton scope="filtered" format="excel" label="Excel" loading={exporting} onClick={handleExport} />
+    </>} />
+    <div className="hidden print:block"><h1 className="text-2xl font-bold">MMH-Connect</h1><h2 className="text-xl font-semibold">General Ledger</h2><p className="text-xs text-slate-600">{printHeader}</p><p className="text-xs text-slate-500">Printed {new Date().toLocaleString()}</p></div>
+    <div className="gl-report-meta print:hidden">
+      <div className="gl-scope">
+        <span>Includes posted entries and recognized drafts</span>
+        {balanceIsFiltered && <span>Balances include all movements in scope</span>}
+      </div>
+      {activeChips.length > 0 && <div className="gl-chips">
+        {activeChips.map(chip => <button key={chip.key} type="button" onClick={() => change(chip.key, "")} title={`Remove ${chip.label} filter`} className="gl-chip">
+          <span>{chip.label} · {chip.value}</span><X size={11} aria-hidden="true" />
+        </button>)}
+        <button type="button" onClick={clearAllChips} className="text-[11px] text-neutral-700 underline underline-offset-2">Clear all</button>
+      </div>}
     </div>
-    <div className="gl-scope print:hidden">
-      <span>Includes posted entries and recognized drafts</span>
-      {scopeLabels.map(chip => <span key={chip.key}>{chip.label} · {chip.value}</span>)}
-      {balanceIsFiltered && <span>Balances include all movements in scope</span>}
-
-    </div>
-    {activeChips.length > 0 && <div className="gl-chips print:hidden">
-      {activeChips.map(chip => <button key={chip.key} type="button" onClick={() => change(chip.key, "")} title={`Remove ${chip.label} filter`} className="gl-chip">
-        <span>{chip.label} · {chip.value}</span><X size={11} aria-hidden="true" />
-      </button>)}
-      <button type="button" onClick={clearAllChips} className="text-[11px] text-neutral-700 underline underline-offset-2">Clear all</button>
-    </div>}
     {exportError && <p role="alert" className="rounded border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-800 print:hidden">{exportError}</p>}
     <Dialog open={showFilters} onOpenChange={setShowFilters}>
       <DialogContent className="max-w-3xl">
@@ -419,7 +415,7 @@ export default function GeneralLedgerPage() {
             </h2>
             <div className="gl-view-tools">
               <span>Amounts in IDR</span>
-              <select aria-label="Ledger view" value={groupByAccount ? "accounts" : "transactions"} onChange={event => {
+              <select data-form-control aria-label="Ledger view" value={groupByAccount ? "accounts" : "transactions"} onChange={event => {
                 setGroupByAccount(event.target.value === "accounts");
                 setPage(1);
               }}>

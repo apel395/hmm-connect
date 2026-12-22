@@ -39,7 +39,7 @@ export default function LedgerAccountPicker({ accounts, activeId, loading, onSel
         <h2>Accounts</h2>
         <label className="gl-search">
           <Search size={14} aria-hidden="true" />
-          <input aria-label="Find account" placeholder="Find code or account" value={search} onChange={event => setSearch(event.target.value)} />
+          <input data-form-control aria-label="Find account" placeholder="Find code or account" value={search} onChange={event => setSearch(event.target.value)} />
         </label>
       </div>
       <div className="gl-accounts-list">

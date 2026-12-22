@@ -97,6 +97,18 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
   const budgets = useQuery({ queryKey: ["report-budgets", draft.as_of_date.slice(0, 4)], queryFn: async () => (await api.get("/budgets", { params: { fiscal_year: draft.as_of_date.slice(0, 4), page_size: 500 } })).data, enabled: showFilters });
   const title = kind === "PROFIT_LOSS" ? "Profit & Loss" : "Balance Sheet";
   const data = report.data;
+  const changeUnit = (id: string) => {
+    const next = { ...filters, business_unit_id: id, report_scope: reportUnitKind(units.data?.find(unit => String(unit.id) === id)), location_id: "", department_id: "" };
+    setFilters(next);
+    setDraft(next);
+  };
+  useEffect(() => {
+    const unit = units.data?.length === 1 ? units.data[0] : undefined;
+    if (!isProfitLoss && unit && !filters.business_unit_id) {
+      setFilters(current => ({ ...current, business_unit_id: String(unit.id), report_scope: reportUnitKind(unit), location_id: "", department_id: "" }));
+      setDraft(current => ({ ...current, business_unit_id: String(unit.id), report_scope: reportUnitKind(unit), location_id: "", department_id: "" }));
+    }
+  }, [isProfitLoss, units.data, filters.business_unit_id]);
   const scopeNames = data ? Object.entries(data.scope).filter(([, value]) => value != null).map(([key]) => data.scope_labels?.[key]).filter(Boolean) : [];
   const scopeLabel = scopeNames.join(" · ") || "Consolidated";
   const periodRange = (() => {
@@ -161,8 +173,24 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
     ? <PrintPreviewButton src="/balance-sheet/print" title="Balance Sheet" ariaLabel="Print balance sheet" layouts={(["KAP", "DETAIL"] as const).map(layout => ({label: layout === "KAP" ? "KAP summary" : "Detail", title: `Balance Sheet — ${layout}`, src: `/balance-sheet/print?${new URLSearchParams(Object.fromEntries(Object.entries({...params, kap:layout === "KAP", detail:layout === "DETAIL"}).map(([key,value])=>[key,String(value)])))}`}))} />
     : <PrintPreviewButton src={`/profit-loss/print?${new URLSearchParams(Object.fromEntries(Object.entries(params).map(([key,value])=>[key,String(value)])))}`} title={title} ariaLabel="Print profit and loss" label="Print" />;
 
-  return <DataWorkspace area="Reports" className={isProfitLoss ? "print-document pl-report-workspace" : "print-document"} defaultDensity={isProfitLoss ? "compact" : "dense"}>
-    <PageHeader title={title} description={isProfitLoss ? `${periodRange} · ${scopeLabel} · Rupiah (IDR)` : `${filters.as_of_date} · ${period} · ${scopeLabel}${filters.kap ? " · KAP" : ""} · IDR`} actions={<div className="flex flex-wrap items-center gap-1 print:hidden">
+  return <DataWorkspace area="Reports" className={isProfitLoss ? "print-document pl-report-workspace" : "print-document balance-sheet-workspace"} defaultDensity={isProfitLoss ? "compact" : "dense"}>
+    <PageHeader title={title} className={isProfitLoss ? undefined : "compact-report-header"} description={isProfitLoss ? `${periodRange} · ${scopeLabel} · Rupiah (IDR)` : undefined} inlineControls={!isProfitLoss && <>
+      {units.isError ? <span role="alert" className="text-xs text-red-700">Business units could not be loaded.</span> :
+        <select data-form-control className="report-header-control" aria-label="Business unit" value={applied.business_unit_id}
+          disabled={units.isLoading} onChange={event => changeUnit(event.target.value)}>
+          {units.data?.map(unit => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+          {(!units.data || units.data.length !== 1 || !applied.business_unit_id) && <option value="">Consolidated</option>}
+        </select>}
+      <label className="report-as-of">As of <input data-form-control className="report-header-control" type="date" aria-label="As-of date" value={filters.as_of_date} onChange={event => {
+        const value = event.target.value;
+        if (!value) return;
+        setFilters(current => ({ ...current, as_of_date: value }));
+        setDraft(current => ({ ...current, as_of_date: value }));
+      }} /></label>
+      <select data-form-control className="report-header-control" aria-label="Period basis" value={period} onChange={event => setPeriod(event.target.value as Period)}>
+        <option>MTD</option><option>YTD</option>
+      </select>
+    </>} actions={<div className="flex flex-wrap items-center gap-1 print:hidden">
       <ReportPicker />
       {isProfitLoss ? <>
         <div className="pl-options-wrap" ref={optionsRef}>
@@ -202,11 +230,10 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
         <option value="budget">Budget</option>
         <option value="none">None</option>
       </select></label>
-      <div className="pl-control-field"><span className="pl-control-label">Scope</span><ReportUnitButtons value={applied.business_unit_id} onChange={id => { const next = { ...filters, business_unit_id: id, report_scope: reportUnitKind(units.data?.find(unit => String(unit.id) === id)), location_id: "", department_id: "" }; setFilters(next); setDraft(next); }} /></div>
+      <div className="pl-control-field"><span className="pl-control-label">Scope</span><ReportUnitButtons value={applied.business_unit_id} onChange={changeUnit} /></div>
       <span className="workspace-scope-label">{scopeLabel} · Rupiah (IDR)</span>
-    </div> : <div className="workspace-report-controls"><ReportUnitButtons value={applied.business_unit_id} onChange={id=>{const next={...filters,business_unit_id:id,report_scope:reportUnitKind(units.data?.find(unit=>String(unit.id)===id)),location_id:"",department_id:""};setFilters(next);setDraft(next);}}/>
-    <div className="flex items-center gap-1 print:hidden">{(["MTD", "YTD"] as const).map(value => <Button key={value} size="sm" variant={period === value ? "primary" : "outline"} onClick={() => setPeriod(value)}>{value}</Button>)}</div>
-    <span className="workspace-scope-label">{filters.as_of_date} · {scopeLabel}</span></div>}
+    </div> : null}
+    {!isProfitLoss && (applied.location_id || applied.department_id) && <p className="balance-sheet-scope print:hidden">{scopeLabel}</p>}
     {report.isLoading ? <Loading message="Loading report…" /> : report.isError ? <div role="alert" className="rounded border border-red-200 p-3 text-sm text-red-700">{apiErrorMessage(report.error, "Report could not be loaded")}</div> : !data ? <Empty title="Report unavailable" description="Adjust the filters or run the report again." /> : isProfitLoss ? <>
       <div className="pl-statement-shell">
         <article className="pl-statement-sheet" aria-label="Profit and loss statement">

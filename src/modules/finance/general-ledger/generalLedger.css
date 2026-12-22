@@ -4,38 +4,19 @@
     gap: 8px;
     color: #262626;
   }
-  .gl-data-first .workspace-module-icon { display: none; }
-  .gl-data-first .workspace-page-header h1 { font-size: 22px; line-height: 1.2; }
-  .gl-toolbar, .gl-scope, .gl-chips {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-  .gl-toolbar, .gl-scope {
-    padding: 6px 8px;
-    border: 1px solid #dedede;
-    background: #fff;
-  }
-  .gl-toolbar { border-radius: 5px 5px 0 0; }
-  .gl-toolbar :is(input, select, button), .gl-search {
-    height: 30px;
-    min-height: 30px;
-    font-size: 12px;
-  }
   .gl-period { display: flex; flex-wrap: wrap; gap: 6px; }
-  .gl-period label, .gl-unit {
+  .gl-period label {
     display: flex;
     align-items: center;
     gap: 5px;
-    padding-inline: 7px;
+    padding-inline: 5px;
     border: 1px solid #d4d4d4;
     border-radius: 4px;
     color: #525252;
     font-size: 11px;
   }
-  .gl-date, .gl-unit select { border: 0; background: transparent; color: #262626; }
-  .gl-unit select { max-width: 12rem; }
+  .gl-date { min-height: 28px; border: 0; background: transparent; color: #262626; }
+  .gl-report-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px; }
   .gl-search {
     display: flex;
     align-items: center;
@@ -46,16 +27,17 @@
     border-radius: 4px;
     background: white;
   }
-  .gl-toolbar .gl-search { width: min(100%, 285px); margin-left: auto; }
+  .compact-report-header .gl-search { width: 130px; }
   .gl-search input { width: 100%; min-width: 0; background: transparent; font-size: 12px; }
   .gl-search svg { flex-shrink: 0; }
   .gl-search:focus-within { outline: 2px solid #16745d; outline-offset: 1px; }
   .gl-search input:focus { outline: 0; }
   .gl-scope {
-    margin-top: -8px !important;
-    border-top: 0;
-    border-radius: 0 0 5px 5px;
-    background: #fafafa;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-inline: 2px;
     color: #525252;
     font-size: 11px;
   }
@@ -70,6 +52,7 @@
     background: #fafafa;
     font-size: 11px;
   }
+  .gl-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
   .gl-chip span { max-width: min(240px, 64vw); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .gl-chip:hover { background: #ededed; }
   .gl-worksheet {
@@ -85,6 +68,7 @@
   .gl-accounts-heading { padding: 8px; border-bottom: 1px solid #dedede; }
   .gl-accounts-heading h2 { margin-bottom: 6px; font-size: 13px; font-weight: 600; }
   .gl-accounts-list { overflow-y: auto; padding-bottom: 5px; }
+  .gl-account-option > span:first-child { flex-shrink: 0; white-space: nowrap; }
   .gl-accounts-list h3 {
     padding: 7px 10px 3px;
     color: #525252;
@@ -134,7 +118,7 @@
   .gl-account-metrics dt { color: #525252; font-size: 11px; }
   .gl-account-metrics dd { margin-top: 1px; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .gl-ledger-viewport { min-height: 0; }
-  .gl-ledger-viewport .workspace-ledger-table { min-width: 990px; font-variant-numeric: tabular-nums; }
+  .gl-ledger-viewport .workspace-ledger-table { width: 100%; min-width: 990px; font-variant-numeric: tabular-nums; }
   .gl-ledger-viewport .gl-single-account { min-width: 860px; }
   .gl-data-first .workspace-data .workspace-ledger-table thead th { background: #f2f2f2; color: #424242; }
   .gl-data-first .workspace-data .workspace-ledger-table td { color: #262626; }
@@ -155,11 +139,35 @@
   .gl-pagination { margin-left: auto; }
   .gl-pagination select { border: 1px solid #d4d4d4; border-radius: 4px; background: white; padding: 0 2px; }
   .gl-pagination :is(select,button) { min-height: 25px; height: 25px; }
+  @media (min-width: 1024px) {
+    .gl-worksheet { grid-template-columns: 178px minmax(0, 1fr); }
+    .gl-data-first .compact-report-header :is(.gl-date, .gl-search, .gl-search input),
+    .gl-data-first .gl-search, .gl-data-first .gl-search input,
+    .gl-data-first .workspace-data .gl-view-tools :is(select, button) { height: 23px; min-height: 23px; font-size: 10px; }
+    .gl-data-first .compact-report-header .gl-search { width: 100px; }
+    .gl-scope, .gl-chip, .gl-view-tools { font-size: 9px; }
+    .gl-accounts-heading { padding: 5px 6px; }
+    .gl-accounts-heading h2 { margin-bottom: 4px; font-size: 11px; }
+    .gl-accounts-list h3 { font-size: 8px; }
+    .gl-account-option { min-height: 21px; font-size: 10px; }
+    .gl-account-option > span:first-child { font-size: 8px; }
+    .gl-account-header h2 { font-size: 12px; }
+    .gl-account-code, .gl-account-metrics dt { font-size: 9px; }
+    .gl-account-metrics > div { padding-block: 4px; }
+    .gl-account-metrics dd { font-size: 12px; }
+    .gl-ledger-viewport .workspace-ledger-table { min-width: 760px; }
+    .gl-ledger-viewport .gl-single-account { min-width: 660px; }
+    .gl-data-first .workspace-data .workspace-ledger-table :is(th,td):first-child:not([colspan]) { width: 80px; min-width: 80px; max-width: 80px; }
+    .gl-data-first .workspace-data .workspace-ledger-table :is(th,td):nth-child(2) { left: 80px; }
+    .data-workspace.gl-data-first .workspace-data .workspace-ledger-table :is(th,td) { font-size: 10px; line-height: 14px; }
+    .data-workspace.gl-data-first .workspace-data .gl-compact-ledger :is(th,td) { height: 20px; padding: 1px 6px !important; }
+    .gl-data-first .workspace-data .gl-group-toggle { min-height: 18px; height: 18px; }
+    .gl-statusbar .workspace-summary span { font-size: 10px; }
+  }
   @media (max-width: 900px) {
     .gl-worksheet { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(220px, 1fr); }
     .gl-accounts { display: none; }
     .gl-accounts-mobile { display: block; padding: 5px 8px; border-bottom: 1px solid #dedede; }
-    .gl-toolbar .gl-search { flex: 1 1 200px; }
   }
   @media (max-width: 640px) {
     .gl-account-metrics { grid-template-columns: repeat(2, minmax(max-content, 1fr)); }
