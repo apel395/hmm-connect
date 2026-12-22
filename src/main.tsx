@@ -5,7 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 
 import "./styles/index.css";
-import "./styles/compactFinanceReports.css";
+import "./styles/workspaceDensity.css";
 
 import router from "@/router/routes";
 import queryClient from "@/lib/query";

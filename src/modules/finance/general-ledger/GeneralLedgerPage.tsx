@@ -8,6 +8,7 @@ import { ChevronDown, ChevronRight, RotateCw, Search, ShieldCheck, SlidersHorizo
 import { ExportButton } from "@/components/common/ReportActions";
 import ModuleSummary, { type SummaryMetric } from "@/components/common/ModuleSummary";
 import PageHeader from "@/components/common/PageHeader";
+import ReportUnitPicker from "@/components/reports/ReportUnitPicker";
 import ReportPicker from "@/components/reports/ReportPicker";
 import CoaMappingPanel from "@/components/reports/CoaMappingPanel";
 import useAuthStore from "@/store/auth";
@@ -23,7 +24,7 @@ import { apiErrorMessage } from "@/utils/apiError";
 import { formatMoney } from "@/utils/formatMoney";
 import SearchableSelect from "@/components/form/SearchableSelect";
 import { getAllAccountLookup } from "@/modules/master/chart-of-accounts/api";
-import { listBusinessUnits, listDepartments, listLocations } from "@/modules/admin/organization/api";
+import { listDepartments, listLocations } from "@/modules/admin/organization/api";
 import { useSuppliers } from "@/modules/master/suppliers/hooks/useSuppliers";
 import { getAccountSummary, getLedgerPrint, listLedger, type LedgerAmount, type LedgerEntry, type LedgerPrintAccount } from "./api";
 import { downloadGeneralLedgerReport } from "./export";
@@ -87,7 +88,6 @@ export default function GeneralLedgerPage() {
   const [exportError, setExportError] = useState<string | null>(null);
   const params = Object.fromEntries(Object.entries({ ...filters, page, page_size: pageSize }).filter(([, value]) => value !== ""));
   const ledger = useQuery({ queryKey: ["general-ledger", params], queryFn: () => listLedger(params), enabled: !groupByAccount });
-  const businessUnits = useQuery({ queryKey: ["report-units"], queryFn: listBusinessUnits });
   const locations = useQuery({ queryKey: ["ledger-filter-locations", filters.business_unit_id], queryFn: () => listLocations({ is_active: true, business_unit_id:Number(filters.business_unit_id)||undefined }) });
   const departments = useQuery({ queryKey: ["ledger-filter-departments", filters.business_unit_id], queryFn: () => listDepartments({ is_active: true, business_unit_id: Number(filters.business_unit_id) || undefined }) });
   const suppliers = useSuppliers("", 100, showFilters);
@@ -102,12 +102,6 @@ export default function GeneralLedgerPage() {
     setCollapsedAccounts([]);
     setPage(1);
   };
-  useEffect(() => {
-    const units = businessUnits.data;
-    if (units?.length === 1 && !filters.business_unit_id) {
-      setFilters(current => ({ ...current, business_unit_id: String(units[0].id), location_id: "", department_id: "" }));
-    }
-  }, [businessUnits.data, filters.business_unit_id]);
   useEffect(() => window.localStorage.setItem("ledger-page-size", String(pageSize)), [pageSize]);
   useEffect(() => window.localStorage.setItem("gl-row-density", denseRows ? "dense" : "comfortable"), [denseRows]);
   useEffect(() => {
@@ -309,14 +303,10 @@ export default function GeneralLedgerPage() {
   return <DataWorkspace area="Accounting" className="print-document gl-data-first">
     <style>{`@page { size: landscape; margin: 10mm; }`}</style>
     <PageHeader className="print:hidden compact-report-header" title="General Ledger" inlineControls={<>
-      <select data-form-control className="report-header-control" aria-label="Business unit" value={filters.business_unit_id} onChange={event => {
-          const business_unit_id = event.target.value;
-          setFilters(current => ({ ...current, business_unit_id, location_id: "", department_id: "" }));
-          setPage(1);
-        }}>
-          {businessUnits.data?.map(unit => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
-          <option value="">Consolidated</option>
-        </select>
+      <ReportUnitPicker value={filters.business_unit_id} onChange={id => {
+        setFilters(current => ({ ...current, business_unit_id: id, location_id: "", department_id: "" }));
+        setPage(1);
+      }} />
       <fieldset className="gl-period">
         <legend className="sr-only">Period</legend>
         <label>From <input data-form-control className="gl-date" aria-label="From date" type="date" value={filters.date_from} onChange={event => change("date_from", event.target.value)} /></label>

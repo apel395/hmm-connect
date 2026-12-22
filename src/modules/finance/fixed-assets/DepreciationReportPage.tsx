@@ -7,13 +7,13 @@ import { ExportButton } from "@/components/common/ReportActions";
 import Button from "@/components/ui/Button";
 import PageHeader from "@/components/common/PageHeader";
 import { Table, THead, TBody, TR, TH, TD } from "@/components/ui/Table";
-import AssetReportFilters, { type AssetFilters } from "./AssetReportFilters";
+import AssetReportFilters, { AssetReportUnitPicker, type AssetFilters } from "./AssetReportFilters";
 import { downloadAssetReport, getDepreciationReport } from "./api";
 const money = (x: unknown) => Number(x || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export default function DepreciationReportPage() {
   const [filters, setFilters] = useState<AssetFilters>({ status: "POSTED" });
   const q = useQuery({ queryKey: ["depreciation-report", filters], queryFn: () => getDepreciationReport(filters) });
-  return <div className="space-y-2"><PageHeader title="Depreciation Report" actions={<><Button variant="outline" aria-label="Refresh" title="Refresh" onClick={() => q.refetch()}><RefreshCw size={15}/></Button><ExportButton scope="filtered" format="excel" onClick={() => downloadAssetReport("/reports/depreciation/export", filters, "depreciation.xlsx").catch(() => toast.error("Export failed"))} /><Button variant="outline" aria-label="Print" title="Print" onClick={() => window.print()}><Printer size={15}/></Button></>}/>
+  return <div className="space-y-2"><PageHeader title="Depreciation Report" inlineControls={<AssetReportUnitPicker value={filters} onChange={setFilters}/>} actions={<><Button variant="outline" aria-label="Refresh" title="Refresh" onClick={() => q.refetch()}><RefreshCw size={15}/></Button><ExportButton scope="filtered" format="excel" onClick={() => downloadAssetReport("/reports/depreciation/export", filters, "depreciation.xlsx").catch(() => toast.error("Export failed"))} /><Button variant="outline" aria-label="Print" title="Print" onClick={() => window.print()}><Printer size={15}/></Button></>}/>
     <AssetReportFilters value={filters} onChange={setFilters} depreciation/>
     <div className="flex flex-wrap gap-x-6 text-sm tabular-nums"><span>Posted <b>{money(q.data?.posted_depreciation)}</b></span><span>Planned <b>{money(q.data?.planned_depreciation)}</b></span></div>
     {q.isError && <p role="alert">Could not load depreciation report.</p>}{q.isLoading && <p>Loading…</p>}

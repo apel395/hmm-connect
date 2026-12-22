@@ -2,7 +2,7 @@ import { ExportButton } from "@/components/common/ReportActions";
 import BalanceStatus from "./BalanceStatus";
 import DataWorkspace from "@/components/workspace/DataWorkspace";
 import ModuleSummary from "@/components/common/ModuleSummary";
-import ReportUnitButtons from "@/components/reports/ReportUnitButtons";
+import ReportUnitPicker from "@/components/reports/ReportUnitPicker";
 import { normalizeReportUnit, reportUnitKind } from "@/components/reports/unitScope";
 import { useEffect, useRef, useState } from "react";
 import { loadReportPreferences, saveReportPreferences } from "./reportState";
@@ -102,13 +102,6 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
     setFilters(next);
     setDraft(next);
   };
-  useEffect(() => {
-    const unit = units.data?.length === 1 ? units.data[0] : undefined;
-    if (!isProfitLoss && unit && !filters.business_unit_id) {
-      setFilters(current => ({ ...current, business_unit_id: String(unit.id), report_scope: reportUnitKind(unit), location_id: "", department_id: "" }));
-      setDraft(current => ({ ...current, business_unit_id: String(unit.id), report_scope: reportUnitKind(unit), location_id: "", department_id: "" }));
-    }
-  }, [isProfitLoss, units.data, filters.business_unit_id]);
   const scopeNames = data ? Object.entries(data.scope).filter(([, value]) => value != null).map(([key]) => data.scope_labels?.[key]).filter(Boolean) : [];
   const scopeLabel = scopeNames.join(" · ") || "Consolidated";
   const periodRange = (() => {
@@ -174,13 +167,10 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
     : <PrintPreviewButton src={`/profit-loss/print?${new URLSearchParams(Object.fromEntries(Object.entries(params).map(([key,value])=>[key,String(value)])))}`} title={title} ariaLabel="Print profit and loss" label="Print" />;
 
   return <DataWorkspace area="Reports" className={isProfitLoss ? "print-document pl-report-workspace" : "print-document balance-sheet-workspace"} defaultDensity={isProfitLoss ? "compact" : "dense"}>
-    <PageHeader title={title} className={isProfitLoss ? undefined : "compact-report-header"} description={isProfitLoss ? `${periodRange} · ${scopeLabel} · Rupiah (IDR)` : undefined} inlineControls={!isProfitLoss && <>
-      {units.isError ? <span role="alert" className="text-xs text-red-700">Business units could not be loaded.</span> :
-        <select data-form-control className="report-header-control" aria-label="Business unit" value={applied.business_unit_id}
-          disabled={units.isLoading} onChange={event => changeUnit(event.target.value)}>
-          {units.data?.map(unit => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
-          {(!units.data || units.data.length !== 1 || !applied.business_unit_id) && <option value="">Consolidated</option>}
-        </select>}
+    <PageHeader title={title} className={isProfitLoss ? undefined : "compact-report-header"} description={isProfitLoss ? `${periodRange} · ${scopeLabel} · Rupiah (IDR)` : undefined}
+      inlineControls={<>
+        <ReportUnitPicker value={applied.business_unit_id} onChange={changeUnit} />
+        {!isProfitLoss && <>
       <label className="report-as-of">As of <input data-form-control className="report-header-control" type="date" aria-label="As-of date" value={filters.as_of_date} onChange={event => {
         const value = event.target.value;
         if (!value) return;
@@ -190,7 +180,8 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
       <select data-form-control className="report-header-control" aria-label="Period basis" value={period} onChange={event => setPeriod(event.target.value as Period)}>
         <option>MTD</option><option>YTD</option>
       </select>
-    </>} actions={<div className="flex flex-wrap items-center gap-1 print:hidden">
+        </>}
+      </>} actions={<div className="flex flex-wrap items-center gap-1 print:hidden">
       <ReportPicker />
       {isProfitLoss ? <>
         <div className="pl-options-wrap" ref={optionsRef}>
@@ -230,7 +221,6 @@ export default function FinancialReportPage({ kind }: { kind: Kind }) {
         <option value="budget">Budget</option>
         <option value="none">None</option>
       </select></label>
-      <div className="pl-control-field"><span className="pl-control-label">Scope</span><ReportUnitButtons value={applied.business_unit_id} onChange={changeUnit} /></div>
       <span className="workspace-scope-label">{scopeLabel} · Rupiah (IDR)</span>
     </div> : null}
     {!isProfitLoss && (applied.location_id || applied.department_id) && <p className="balance-sheet-scope print:hidden">{scopeLabel}</p>}

@@ -1,5 +1,5 @@
 import DataWorkspace from "@/components/workspace/DataWorkspace";
-import ReportUnitButtons from "@/components/reports/ReportUnitButtons";
+import ReportUnitPicker from "@/components/reports/ReportUnitPicker";
 import InventoryPrintButton from "@/components/print/InventoryPrintButton";
 import { inventoryPeriodValuationReport, lowStockReport, warehouseMovementReport } from "@/modules/warehouse/inventory/print/reports";
 import InventoryReportHeading from "@/components/print/InventoryReportHeading";
@@ -250,7 +250,7 @@ export default function InventoryReportsPage() {
     <DataWorkspace area="Inventory" className="inventory-print-report ">
     <InventoryReportHeading title="Inventory Reports" context={context} />
       <PageHeader
-        title="Inventory Reports"
+        title="Inventory Reports" inlineControls={<ReportUnitPicker value={unit} onChange={(value) => { setUnit(value); setLowStockPage(1); }} />}
         description="Stock valuation, movement and low-stock health · IDR"
         actions={<>
           <ReportPicker />
@@ -263,7 +263,6 @@ export default function InventoryReportsPage() {
         </>}
       />
       <div className="inventory-report-toolbar print:hidden" aria-label="Inventory report toolbar">
-        <ReportUnitButtons value={unit} onChange={(value) => { setUnit(value); setLowStockPage(1); }} />
         <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">Report
           <select className={`${compactField} max-w-[190px]`} value={section} onChange={(e) => {
             const next = e.target.value as Section;

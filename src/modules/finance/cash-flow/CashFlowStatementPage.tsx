@@ -6,7 +6,7 @@ import DataWorkspace from "@/components/workspace/DataWorkspace";
 import ModuleSummary from "@/components/common/ModuleSummary";
 import PageHeader from "@/components/common/PageHeader";
 import { ExportButton } from "@/components/common/ReportActions";
-import ReportUnitButtons from "@/components/reports/ReportUnitButtons";
+import ReportUnitPicker from "@/components/reports/ReportUnitPicker";
 import ReportPicker from "@/components/reports/ReportPicker";
 import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
@@ -93,7 +93,7 @@ export default function CashFlowStatementPage() {
   return (
     <DataWorkspace area="Reports" className="data-first">
       <PageHeader
-        title="Cash Flow Statement"
+        title="Cash Flow Statement" inlineControls={<ReportUnitPicker value={filters.business_unit_id ? String(filters.business_unit_id) : ""} onChange={(id) => setFilters({ ...filters, business_unit_id: Number(id) || undefined, location_id: undefined })} />}
         description="Direct method · posted cash transactions · IDR"
         actions={<>
           <ReportPicker />
@@ -102,7 +102,6 @@ export default function CashFlowStatementPage() {
         </>}
       />
       <div className="df-toolbar cash-flow-toolbar print:hidden" aria-label="Cash flow toolbar">
-        <ReportUnitButtons value={filters.business_unit_id ? String(filters.business_unit_id) : ""} onChange={(id) => setFilters({ ...filters, business_unit_id: Number(id) || undefined, location_id: undefined })} />
         <label className="flex items-center gap-1 text-[11px] text-slate-600">From<input type="date" aria-label="Date from" className="df-field" value={filters.date_from} onChange={(event) => setFilters({ ...filters, date_from: event.target.value })} /></label>
         <label className="flex items-center gap-1 text-[11px] text-slate-600">To<input type="date" aria-label="Date to" className="df-field" value={filters.date_to} onChange={(event) => setFilters({ ...filters, date_to: event.target.value })} /></label>
         <div className="min-w-[220px]">

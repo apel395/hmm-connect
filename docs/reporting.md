@@ -4,7 +4,9 @@
 
 ## Pilih scope dahulu
 
-Gunakan tombol unit **Hotel / Catering / Consolidated**. Location dan department hanya menampilkan scope yang diizinkan; export mengikuti pemeriksaan akses yang sama.
+Pada laporan dengan pemilih **Business unit**, pilih **Hotel**, **Project Catering**, atau **Consolidated** sesuai akses akun. Pemilih berada di samping judul laporan ketika tersedia pada halaman utama.
+
+Location dan department hanya menampilkan scope yang diizinkan; export mengikuti pemeriksaan akses yang sama.
 
 | Unit | Pemisahan laporan |
 | --- | --- |

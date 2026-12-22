@@ -1,0 +1,130 @@
+@media screen {
+  .module-topbar .workspace-accounting-nav {
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    padding: 0 2px;
+    border: 0;
+  }
+
+  .module-topbar .workspace-accounting-nav a,
+  .module-topbar .workspace-accounting-nav a.is-active {
+    height: 100%;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .module-topbar .workspace-accounting-nav .workspace-accounting-tabs { height: 100%; }
+  .module-topbar .workspace-accounting-nav .workspace-accounting-select { margin: 0; }
+  .module-topbar .workspace-accounting-nav select { height: 28px; }
+  .module-topbar .module-top-picker { flex: 0 0 auto; }
+  .module-topbar .workspace-accounting-nav select { max-width: 100%; }
+
+  [data-workspace-content] .workspace-page-header {
+    min-height: 29px;
+    padding: 3px 6px;
+    border: 1px solid #dedede;
+    border-radius: 4px;
+    background: #fff;
+  }
+
+  [data-workspace-content] .workspace-page-header :is(.workspace-eyebrow, .workspace-module-icon, .report-picker-prefix, .report-picker-separator) { display: none; }
+  [data-workspace-content] .workspace-page-header .report-picker-trigger { color: #404040; }
+  [data-workspace-content] .workspace-page-header h1 { margin-right: 3px; white-space: normal; }
+  .report-header-control {
+    max-width: 100%;
+    height: 29px;
+    padding-inline: 5px;
+    border: 1px solid #d4d4d4;
+    border-radius: 4px;
+    background: #fff;
+    color: #262626;
+    font-size: 12px;
+  }
+
+  .report-header-control:disabled { color: #737373; }
+  .workspace-page-header :is(.report-as-of, .gl-period label) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: #525252;
+    white-space: nowrap;
+  }
+
+  [data-workspace-content] .data-workspace .workspace-data tbody tr:hover td { background-color: #f5f5f5; }
+
+  .balance-sheet-scope { padding-inline: 2px; color: #525252; font-size: 11px; }
+  .balance-sheet-workspace .workspace-report-table :is(thead th, td:first-child) { background: #f7f7f7; box-shadow: none; }
+  .balance-sheet-workspace .workspace-report-table :is(.report-section-row, .report-total-row) > td { background: #efefef; color: #404040; }
+  .balance-sheet-workspace .workspace-report-table td:first-child a {
+    color: #262626;
+    text-decoration: underline;
+    text-decoration-color: #a3a3a3;
+    text-underline-offset: 2px;
+  }
+  .balance-sheet-workspace [aria-label="Balance sheet status"].bg-emerald-50 { color: #404040; background: #f5f5f5; }
+
+  @media (max-width: 640px) {
+    [data-workspace-content] .workspace-page-header { display: flex; }
+    [data-workspace-content] .workspace-page-header .workspace-page-identity { flex-basis: 100%; }
+    .module-topbar .open-tabs-trigger > span { display: none; }
+  }
+
+  @media (min-width: 1024px) {
+    [data-app-print-shell] .module-icon-rail { width: 48px; }
+    [data-app-print-shell] .module-icon-rail > a { height: 30px; font-size: 9px; }
+    [data-app-print-shell] .module-icon-rail nav { padding: 4px; }
+    [data-app-print-shell] .module-icon-rail nav > :is(a, button) { height: 28px; }
+    [data-app-print-shell] .module-icon-rail nav svg { width: 16px; height: 16px; }
+    [data-app-print-content] > header { height: 30px; padding-inline: 12px; }
+    [data-app-print-content] > header > div > :is(a, button, div),
+    [data-app-print-content] > header > div > div > span { font-size: 10px; }
+    [data-app-print-content] > header > div > :is(a, button) { padding-block: 2px; }
+    [data-app-print-content] > header > div > :is(a, button) svg { width: 13px; height: 13px; }
+    [data-app-print-content] > header [aria-hidden="true"].rounded-full { width: 21px; height: 21px; }
+    [data-workspace-content]:has(> :is(.gl-data-first, .balance-sheet-workspace)) { height: 100%; }
+    .module-topbar { height: 26px; padding-inline: 7px; background: #f7f8f9; }
+    .module-topbar :is(a, button) { font-size: 10px; }
+    .module-topbar :is(.module-top-picker, .open-tabs-trigger) { height: 21px; padding-inline: 6px; }
+    .report-compact-navigation svg { width: 12px; height: 12px; }
+    .module-topbar .workspace-accounting-nav a { padding-inline: 8px; font-size: 10px; }
+
+    .data-workspace:is(.gl-data-first, .balance-sheet-workspace) { height: 100%; gap: 5px; }
+    .module-launcher { top: 38px; left: 56px; }
+    .module-rail-tooltip { left: 56px; }
+    [data-app-print-shell] { font-size: 12px; }
+    [data-workspace-content] table[data-table-density="compact"] { font-size: 11px; }
+    [data-workspace-content] .data-workspace[data-density="dense"]:not(.gl-data-first, .balance-sheet-workspace) :is(.workspace-data, .workspace-report-table) table:not(.workspace-journal-table) :is(th,td) {
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    [data-workspace-content] .data-workspace[data-density="dense"] .workspace-summary span { font-size: 10px; }
+    [data-workspace-content] .workspace-page-header { padding-block: 2px; }
+    [data-workspace-content] .workspace-page-header .workspace-page-identity { flex: 0 1 auto; }
+    [data-workspace-content] .workspace-page-header h1 { font-size: 16px; line-height: 1.2; }
+    [data-workspace-content] .workspace-page-header :is(a, button, .report-header-control),
+    .report-header-control {
+      height: 23px;
+      min-height: 23px;
+      padding-block: 0;
+      font-size: 10px;
+    }
+    [data-workspace-content] .workspace-page-header .workspace-tool { width: 23px; }
+    [data-workspace-content] .workspace-page-header :is(button,a) svg { width: 12px; height: 12px; }
+    .workspace-page-header :is(.report-as-of, .gl-period label) { font-size: 9px; }
+
+    .balance-sheet-workspace .workspace-summary span,
+    .balance-sheet-workspace [aria-label="Balance sheet status"] { font-size: 10px; }
+    .balance-sheet-workspace .workspace-report-table table { table-layout: fixed; }
+    .data-workspace.balance-sheet-workspace .workspace-report-table :is(th, td) {
+      height: 25px;
+      padding: 2px 4px !important;
+      font-size: 10px;
+      line-height: 14px;
+    }
+    .data-workspace.balance-sheet-workspace[data-density="dense"] .workspace-report-table :is(th, td) { height: 21px; }
+    .balance-sheet-workspace .workspace-report-table :is(th, td):first-child { width: 34%; min-width: 0; max-width: none; }
+    .data-workspace.balance-sheet-workspace .workspace-report-table .report-section-row td { font-size: 9px; letter-spacing: 0; }
+    .balance-sheet-workspace .workspace-report-table td button { font-size: 8px; }
+  }
+}

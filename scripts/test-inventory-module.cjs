@@ -94,7 +94,7 @@ const stubs = {
   "@/utils/dateConstraints": "export const todayLocal=()=>'2026-11-25';",
   "@/components/common/ReportActions": "export const ExportButton=()=>null;",
   "@/components/print/InventoryPrintButton": componentStub,
-  "@/components/reports/ReportUnitButtons": componentStub,
+  "@/components/reports/ReportUnitPicker": componentStub,
   "@/components/common/ModuleSummary": componentStub,
   "@/components/workspace/DataWorkspace": `import React from 'react';export default p=>React.createElement('div',null,p.children);export const WorkspaceFilters=p=>React.createElement('div',null,p.context,p.children);`,
   "@/config/formUi": "export const FORM_UI={controlBase:'control',density:{compact:{control:'compact'}}};",
