@@ -3,6 +3,7 @@ import { BookOpen, ChevronDown, Layers, RotateCcw, X } from "lucide-react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import AccountingNavigation from "./AccountingNavigation";
 import WorkspaceBackButton from "./WorkspaceBackButton";
 import useWorkspaceTabs from "@/store/workspaceTabs";
 import useAuth from "@/store/auth";
@@ -13,6 +14,10 @@ export default function WorkspaceTabs() {
   const location = useLocation(), navigate = useNavigate(), client = useQueryClient();
   const user = useAuth(state => state.user);
   const active = activeNavigation(visibleNavigation(user), location.pathname, location.search);
+  const pathname = location.pathname.replace(/\/+$/, "");
+  const compactLedger = pathname === "/journal/general-ledger";
+  const compactBalanceSheet = pathname === "/balance-sheet";
+  const compactReport = compactLedger || compactBalanceSheet;
   const currentPath = `${location.pathname}${location.search}`;
   const title = workspaceTitle(location.pathname, location.search);
   const { tabs, closedTabs, ensureTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, reopenLastClosed } = useWorkspaceTabs();
@@ -53,9 +58,9 @@ export default function WorkspaceTabs() {
   };
   const reopen = () => { const path = reopenLastClosed(); if (path) navigate(path); };
   const visible = tabs.filter(tab => `${tab.title} ${tab.path}`.toLowerCase().includes(search.trim().toLowerCase()));
-  return <div className="mmh-workspace-tabs module-topbar print:hidden">
+  return <div className={`mmh-workspace-tabs module-topbar print:hidden ${compactReport ? "report-compact-navigation" : ""}`}>
     <WorkspaceBackButton/>
-    {active?.group.children ? <>
+    {!compactBalanceSheet && (active?.group.children ? <>
       <Dropdown.Root>
         <Dropdown.Trigger className="module-top-picker" aria-label={`${active.group.title} modules`} title={`${active.group.title} modules`}><active.group.icon size={15}/><span>{active.group.title}</span><ChevronDown size={13}/></Dropdown.Trigger>
         <Dropdown.Portal><Dropdown.Content align="start" sideOffset={6} className="module-top-popup" aria-label={`${active.group.title} modules`}>
@@ -63,8 +68,9 @@ export default function WorkspaceTabs() {
           <div className="module-launcher-grid">{active.group.children.filter(child=>!child.disabled).map(child=>{const Icon=navigationIcon(child);return <Dropdown.Item key={child.title} asChild><Link to={child.url!} className={`module-launcher-tile ${active.child.url===child.url ? "is-active" : ""}`}><Icon size={22}/><span>{child.title}</span></Link></Dropdown.Item>;})}</div>
         </Dropdown.Content></Dropdown.Portal>
       </Dropdown.Root>
-      <nav ref={linksRef} className="module-top-links" aria-label={`${active.group.title} menus`}>{active.group.children.filter(child=>!child.disabled).map(child=><Link key={child.title} to={child.url!} title={child.title} aria-current={active.child.url===child.url?"page":undefined}>{child.title}</Link>)}</nav>
-    </> : <span className="module-top-current" title={title}>{title}</span>}
+      {!compactLedger && <nav ref={linksRef} className="module-top-links" aria-label={`${active.group.title} menus`}>{active.group.children.filter(child=>!child.disabled).map(child=><Link key={child.title} to={child.url!} title={child.title} aria-current={active.child.url===child.url?"page":undefined}>{child.title}</Link>)}</nav>}
+    </> : <span className="module-top-current" title={title}>{title}</span>)}
+    {compactLedger && <AccountingNavigation compact />}
     <div className="module-tab-controls">
       <Dropdown.Root open={open} onOpenChange={next=>{setOpen(next);if(!next)setSearch("");}}>
         <Dropdown.Trigger className="open-tabs-trigger" aria-label={`Open tabs (${tabs.length})`} title="Open documents and workspaces"><Layers size={15}/><span>Open tabs</span><b>{tabs.length}</b><ChevronDown size={12}/></Dropdown.Trigger>
@@ -82,8 +88,8 @@ export default function WorkspaceTabs() {
           <Dropdown.Item className="tab-command" disabled={!closedTabs.length} onSelect={reopen}><RotateCcw size={13}/>Reopen last closed<span className="ml-auto text-[10px] text-slate-400">Ctrl+Shift+T</span></Dropdown.Item>
         </Dropdown.Content></Dropdown.Portal>
       </Dropdown.Root>
-      <button type="button" className="module-tab-icon" aria-label="Close current tab" title="Close current tab" disabled={!current||current.pinned} onClick={()=>current&&close(current.id)}><X size={15}/></button>
-      <button type="button" className="module-tab-icon" aria-label="Reopen closed tab" title="Reopen closed tab (Ctrl+Shift+T)" disabled={!closedTabs.length} onClick={reopen}><RotateCcw size={15}/></button>
+      {!compactReport && <><button type="button" className="module-tab-icon" aria-label="Close current tab" title="Close current tab" disabled={!current||current.pinned} onClick={()=>current&&close(current.id)}><X size={15}/></button>
+      <button type="button" className="module-tab-icon" aria-label="Reopen closed tab" title="Reopen closed tab (Ctrl+Shift+T)" disabled={!closedTabs.length} onClick={reopen}><RotateCcw size={15}/></button></>}
     </div>
   </div>;
 }

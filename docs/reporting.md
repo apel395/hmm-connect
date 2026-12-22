@@ -47,7 +47,7 @@ Cutoff pembanding disesuaikan untuk bulan yang lebih pendek. P&L budget merupaka
 
 ## Balance Sheet / Neraca
 
-Neraca menampilkan aset di satu sisi dan liabilities/equity di sisi lain. Saldo dihitung dari opening tahunan manual dan aktivitas posted sampai tanggal laporan.
+Tentukan unit bisnis, tanggal laporan, dan periode MTD atau YTD pada baris judul **Balance Sheet**. Neraca menampilkan aset di satu sisi dan liabilities/equity di sisi lain. Saldo dihitung dari opening tahunan manual dan aktivitas posted sampai tanggal laporan.
 
 Credit-normal contra asset mengurangi aset. Hasil tahun berjalan ditampilkan tanpa menggandakan akun/hasil yang sama. Drilldown menggunakan identitas akun yang tepat; gunakan link yang disediakan untuk menelusuri sumber nilai.
 
@@ -59,7 +59,7 @@ Neraca tidak membuat equity otomatis untuk menutupi selisih. Jika total berbeda,
 
 Trial Balance memisahkan opening, prior activity bila rentang dipersempit, period debit/credit, dan closing. Opening 2026 adalah closing 2025, bukan akumulasi ulang transaksi Januari–September.
 
-**General Ledger** menampilkan periode dan unit di toolbar, dengan filter department, location, supplier, dan rentang akun di **Filters**. Cari kode atau nama di **Accounts** untuk membuka satu akun. **By account** menampilkan saldo awal, transaksi, dan saldo akhir. **Transactions** menampilkan daftar transaksi per halaman. Klik nomor jurnal untuk meninjau debit, kredit, dan dokumen sumber melalui panel samping. **Open journal** membuka halaman jurnal lengkap.
+**General Ledger** menampilkan periode dan unit pada baris judul. Gunakan baris navigasi di atasnya untuk membuka **Journal**, **Trial Balance**, atau daftar **Open tabs**. Gunakan **Filters** memilih department, location, supplier, dan rentang akun. Cari kode atau nama di **Accounts** untuk membuka satu akun. **By account** menampilkan saldo awal, transaksi, dan saldo akhir. **Transactions** menampilkan daftar transaksi per halaman. Klik nomor jurnal untuk meninjau debit, kredit, dan dokumen sumber melalui panel samping. **Open journal** membuka halaman jurnal lengkap.
 
 Saldo awal akun berlaku untuk tanggal awal periode yang dipilih, termasuk periode setelah Januari. Pencarian, supplier, dan tipe dokumen membatasi baris dan total yang cocok. Saldo berjalan dan saldo akhir tetap mencakup mutasi akun dalam cakupan unit, lokasi, departemen, dan periode yang dipilih.
 

@@ -12,6 +12,7 @@ export interface PageHeaderProps {
   title: string;
   description?: string;
   actions?: ReactNode;
+  inlineControls?: ReactNode;
   children?: ReactNode;
   className?: string;
 }
@@ -20,6 +21,7 @@ export default function PageHeader({
   title,
   description,
   actions,
+  inlineControls,
   children,
   className,
 }: PageHeaderProps) {
@@ -43,7 +45,7 @@ export default function PageHeader({
       <div className="workspace-page-identity min-w-0 flex-1">
         {ModuleIcon && <span className="workspace-module-icon print:hidden"><ModuleIcon size={20}/></span>}
         <div className="min-w-0">{workspace && <div className="workspace-eyebrow print:hidden">{workspace.area}</div>}
-        <div className="flex items-center gap-2"><h1 className="text-[17px] font-semibold tracking-tight text-slate-900">{title}</h1>{description && <button type="button" className="text-slate-400 hover:text-slate-700" title={description} aria-label={description}><Info size={14}/></button>}</div>
+        <div className={clsx("flex items-center gap-2", inlineControls && "flex-wrap")}><h1 className="text-[17px] font-semibold tracking-tight text-slate-900">{title}</h1>{description && <button type="button" className="text-slate-400 hover:text-slate-700" title={description} aria-label={description}><Info size={14}/></button>}{inlineControls}</div>
 
 
 
