@@ -6,6 +6,7 @@ import {
   type ReactElement,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowDownUp,
@@ -292,7 +293,7 @@ export default function InventoryPage() {
     setSelected(null);
   };
   return (
-    <section className={`inventory-workspace inventory-print-report ${fullscreen ? "is-fullscreen" : ""}`.trim()}>
+    <DataWorkspace area="Warehouse"><section className={`inventory-workspace inventory-print-report ${fullscreen ? "is-fullscreen" : ""}`.trim()}>
       <InventoryReportHeading
         title="Inventory"
         context={context}
@@ -825,6 +826,6 @@ export default function InventoryPage() {
           </DialogBody>
         </DialogContent>
       </Dialog>
-    </section>
+    </section></DataWorkspace>
   );
 }

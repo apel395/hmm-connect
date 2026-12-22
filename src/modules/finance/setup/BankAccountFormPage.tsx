@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -50,7 +51,7 @@ export default function BankAccountFormPage() {
   const valid = Boolean(form.bank_name?.trim() && form.account_name?.trim() && form.account_number?.trim() && form.business_unit_id && form.coa_account_id);
 
   return (
-    <div className="space-y-5">
+    <DataWorkspace area="Finance"><div className="space-y-5">
       <PageHeader  actions={<Button variant="outline" onClick={() => window.print()}><Printer size={16} /> Print</Button>} title={editingId ? "Edit Bank Account" : "Create Bank Account"} description="Link a real funding account to one posting COA. Use Global / all locations for a corporate account shared by locations in the Business Unit." />
       <Card className="space-y-4">
         <div className="grid gap-4 md:grid-cols-2">
@@ -66,6 +67,6 @@ export default function BankAccountFormPage() {
         </div>
         <div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>navigate("/finance-setup/bank-accounts")}>Cancel</Button><Button disabled={!valid} loading={save.isPending} onClick={()=>save.mutate()}>{editingId?"Update Bank Account":"Create Bank Account"}</Button></div>
       </Card>
-    </div>
+    </div></DataWorkspace>
   );
 }

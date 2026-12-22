@@ -1,4 +1,5 @@
 import {Building2, KeyRound, Landmark, Network, ShieldCheck, Users, Printer, Store} from "lucide-react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { Link } from "react-router-dom";
 import PageHeader from "@/components/common/PageHeader";
 import Card from "@/components/ui/Card";
@@ -9,7 +10,7 @@ import Button from "@/components/ui/Button";
 export default function SettingPage() {
   const user=useAuthStore(s=>s.user);
   const posSetup=hasPermission(user,"pos.view")&&(hasPermission(user,"finance.manage")||hasPermission(user,"admin.settings.manage"));
-  return <div className="space-y-6">
+  return <DataWorkspace area="Admin"><div className="space-y-6">
     <PageHeader  actions={<Button variant="outline" onClick={() => window.print()}><Printer size={16} /> Print</Button>} title="System Settings" description="Configure organization, security, approvals, finance policy, and system behavior from one place."/>
 
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -56,5 +57,5 @@ export default function SettingPage() {
         <Link className="mt-4 inline-block text-sm font-semibold text-emerald-700 hover:underline" to="/active-sessions">Manage Active Sessions</Link>
       </Card>
     </div>
-  </div>;
+  </div></DataWorkspace>;
 }

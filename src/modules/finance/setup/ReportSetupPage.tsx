@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import api from "@/api/client";
@@ -51,7 +52,7 @@ export default function ReportSetupPage() {
   }, [search, query.data]);
   const kindLabel = kind === "PROFIT_LOSS" ? "Profit & Loss" : "Balance Sheet";
   return (
-    <div className="space-y-2">
+    <DataWorkspace area="Finance"><div className="space-y-2">
       <PageHeader title="Report Setup" actions={<select aria-label="Report type" className={controlClass} value={kind} onChange={event => setKind(event.target.value)}><option value="PROFIT_LOSS">Profit &amp; Loss</option><option value="BALANCE_SHEET">Balance Sheet</option></select>} />
       <p className={FORM_UI.helpText}>Scope: finance-wide chart-of-accounts mappings for {kindLabel}. Report setup applies to every location and department.</p>
       {query.isLoading
@@ -61,7 +62,7 @@ export default function ReportSetupPage() {
           : query.data
             ? <SetupForm key={kind} kind={kind} setup={query.data} />
             : <Empty title="Report setup is unavailable." description="No chart-of-accounts configuration was returned for this workspace." />}
-    </div>
+    </div></DataWorkspace>
   );
 }
 

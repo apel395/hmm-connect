@@ -1,4 +1,5 @@
 import WorkspaceSectionNavigation from "@/components/workspace/WorkspaceSectionNavigation";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import FixedAssetListPage from "./FixedAssetListPage";
 import AssetCategoryPage from "./AssetCategoryPage";
 import DepreciationRunsPage from "./DepreciationRunsPage";
@@ -17,13 +18,13 @@ const tabs = [
 
 export default function FixedAssetsWorkspacePage({ section }: { section: Section }) {
   return (
-    <>
+    <DataWorkspace area="Finance"><>
       <WorkspaceSectionNavigation title="Fixed Assets" tabs={tabs} />
       {section === "assets" && <FixedAssetListPage />}
       {section === "categories" && <AssetCategoryPage />}
       {section === "depreciation" && <DepreciationRunsPage />}
       {section === "amortization" && <AmortizationPage />}
       {section === "reports" && <FixedAssetReportPage />}
-    </>
+    </></DataWorkspace>
   );
 }

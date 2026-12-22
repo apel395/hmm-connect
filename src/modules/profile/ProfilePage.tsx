@@ -1,4 +1,5 @@
 import PageHeader from "@/components/common/PageHeader";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { Printer } from "lucide-react";
 import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
@@ -7,7 +8,7 @@ export default function ProfilePage(){
 
 return(
 
-<div className="space-y-6">
+<DataWorkspace area="Profile"><div className="space-y-6">
 
 <PageHeader
 
@@ -46,7 +47,7 @@ Update Profile
 
 </Card>
 
-</div>
+</div></DataWorkspace>
 
 );
 

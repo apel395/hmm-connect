@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -106,7 +107,7 @@ export default function StockConsolidationPage() {
   }));
 
   return (
-    <div className="space-y-5">
+    <DataWorkspace area="Finance"><div className="space-y-5">
       <PageHeader
         title="Stock Consolidation"
         description="Reconcile 2026 opening stock against source ending stock while excluding pre-2026 receiving."
@@ -170,7 +171,7 @@ export default function StockConsolidationPage() {
           <DialogFooter><Button variant="outline" onClick={() => setRequestRow(null)}>Cancel</Button><Button loading={request.isPending} disabled={!Number(requestQty)} onClick={() => request.mutate()}>Submit Request</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </div></DataWorkspace>
   );
 }
 

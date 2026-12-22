@@ -1,4 +1,5 @@
 import { filterBusinessUnits, listDepartments, listLocations } from "@/modules/admin/organization/api";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -42,7 +43,7 @@ export default function FixedAssetListPage() {
   const total = assets.data?.total_items ?? 0;
   const pages = Math.max(assets.data?.total_pages ?? 0, 1);
 
-  return <div className="space-y-5">
+  return <DataWorkspace area="Finance"><div className="space-y-5">
     <PageHeader
       title="Fixed Assets"
       description="Manage tangible assets, depreciation, and amortizable costs from one finance workspace."
@@ -81,5 +82,5 @@ export default function FixedAssetListPage() {
       {!assets.isLoading && !rows.length && <div className="p-10 text-center text-sm text-slate-500">No fixed assets registered.</div>}
       {!assets.isLoading && total > 0 && <div className="border-t px-4 py-3"><Pagination page={page} pages={pages} total={total} pageSize={pageSize} noun="assets" onChange={setPage}/></div>}
     </Card>
-  </div>;
+  </div></DataWorkspace>;
 }

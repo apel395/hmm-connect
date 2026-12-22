@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Save } from "lucide-react";
 import { toast } from "sonner";
@@ -115,7 +116,7 @@ export default function OpeningBalancesPage() {
   const canSave = saved || totals.debit > 0 || totals.credit > 0;
 
   return (
-    <div className="space-y-6">
+    <DataWorkspace area="Finance"><div className="space-y-6">
       <PageHeader
         title="Opening Balances"
         description="Set the starting debit or credit value for each balance-sheet account."
@@ -176,6 +177,6 @@ export default function OpeningBalancesPage() {
           </>
         )}
       </Card>
-    </div>
+    </div></DataWorkspace>
   );
 }

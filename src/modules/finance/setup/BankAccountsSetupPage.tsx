@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useNavigate } from "react-router-dom";
 import PageHeader from "@/components/common/PageHeader";
 import Card from "@/components/ui/Card";
@@ -15,7 +16,7 @@ export default function BankAccountsSetupPage() {
   });
 
   return (
-    <div className="space-y-5">
+    <DataWorkspace area="Finance"><div className="space-y-5">
       <PageHeader
         title="Bank Accounts"
         description="Configure bank/cash funding accounts and their linked posting COA."
@@ -41,6 +42,6 @@ export default function BankAccountsSetupPage() {
           </TBody>
         </Table>
       </Card>
-    </div>
+    </div></DataWorkspace>
   );
 }

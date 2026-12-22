@@ -1,4 +1,5 @@
 import { Printer } from "lucide-react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -266,7 +267,7 @@ export default function PaymentListPage() {
 
   const submit=()=>{if(!form.supplier_id)return toast.error("Select a supplier");if(!form.payment_date)return toast.error("Payment Date is required");if(!form.allocations.length||allocated<=0)return toast.error("Select at least one supplier invoice");if(invoices.isFetching)return toast.error("Invoice balances are still refreshing");if(invoices.isError)return toast.error("Invoice balances could not be loaded. Retry before saving.");if(unavailableAllocations.length)return toast.error("Remove unavailable invoice selections before saving.");if(form.allocations.some((row:any)=>Number(row.allocated_amount)>availableBalance(invoiceRows.find((invoice:any)=>invoice.id===row.supplier_invoice_id))))return toast.error("An allocated invoice is no longer available. Clear or correct it before saving.");if(bankAccounts.isLoading)return toast.error("Funding accounts are still loading");if(bankAccounts.isError)return toast.error("Funding accounts could not be loaded");if(!eligibleBankAccounts.length)return toast.error("No active payment account with a linked COA is available for this currency");if(Math.abs(funded-expectedFunding)>0.005)return toast.error("Funding must equal allocations + bank charge + signed short/over");if((Math.abs(allocated-selectedBalance)>0.005||form.bank_charge_amount||form.short_over_amount)&&!form.difference_reason.trim())return toast.error("Enter a reason for the payment difference");if(form.bank_charge_amount&&!form.bank_charge_account_id)return toast.error("Select bank charge expense account");if(form.short_over_amount&&!form.short_over_account_id)return toast.error("Select short/over expense account");if(form.funding_lines.some((row:any)=>!row.bank_account_id||row.amount<=0))return toast.error("Complete every funding line");if(form.funding_lines.some((row:any)=>!eligibleBankAccountIds.has(row.bank_account_id)))return toast.error("Select only payment accounts with a valid linked COA");save.mutate()};
 
-  return <>
+  return <DataWorkspace area="Finance"><>
     <PageHeader title="AP Payments" description="Select accounted supplier invoices ready for payment. Approval also creates a draft journal; finalize it from Journal." actions={<>
 <Button onClick={()=>{if(editId)navigate("/payments",{replace:true,state:null});setEditingId(undefined);setEditingInvoices([]);const saved=recovery.load("payment:create");setForm({...emptyForm(), ...(saved??{})});if(saved)recovery.notifyRestored();setOpen(true)}}>Create Payment</Button>
 <Button variant="outline" onClick={() => window.print()}><Printer size={16}/> Print</Button>
@@ -392,5 +393,5 @@ export default function PaymentListPage() {
       <div className="grid gap-3 rounded border border-slate-200 bg-slate-50 p-4 text-right md:grid-cols-4"><div className="text-left"><div className="text-xs font-medium uppercase tracking-wide text-slate-500">Payment Total</div><div className="mt-1 text-2xl font-bold tabular-nums">{money(allocated)}</div></div><div>Expected bank/cash<br/><strong>{money(expectedFunding)}</strong></div><div>Funding Total<br/><strong>{money(funded)}</strong></div><div>Funding difference<br/><strong className={Math.abs(funded-expectedFunding)<0.005?"text-emerald-700":"text-amber-700"}>{money(funded-expectedFunding)}</strong></div></div>
       <label className="block text-sm">Notes<textarea className="mt-1 min-h-20 w-full rounded border p-2" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></label>
     </DialogBody><DialogFooter><FormRecoveryActions failed={recovery.failed} disabled={save.isPending} onDiscard={()=>{recovery.clear();closeEditor();setEditingId(undefined);setEditingInvoices([]);setForm(emptyForm())}} /><Button variant="outline" disabled={save.isPending} onClick={closeEditor}>Close</Button><Button loading={save.isPending} disabled={Boolean(form.supplier_id) && invoices.isFetching} onClick={submit}>{editingId?"Save Changes":"Save Draft"}</Button></DialogFooter></DialogContent></Dialog>
-  </>;
+  </></DataWorkspace>;
 }

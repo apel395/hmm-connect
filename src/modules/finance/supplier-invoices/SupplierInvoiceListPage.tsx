@@ -1,4 +1,5 @@
 import { Printer } from "lucide-react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -430,7 +431,7 @@ export default function SupplierInvoiceListPage() {
     }
   };
 
-  return <>
+  return <DataWorkspace area="Finance"><>
     <PageHeader title="Supplier Invoices" description="Catering receiving verifies complete supplier documents automatically. Use Supplier Invoices for exceptions and controlled corrections; AP payments remain separate." actions={<>
 {hasPermission("supplier_invoice.create") ? <Button variant="outline" onClick={() => { const next = emptyForm(); if (businessUnits.data?.length === 1) next.business_unit_id = businessUnits.data[0].id; setEditingId(null); setSubmitError(""); setFieldErrors({}); const saved = recovery.load("supplier-invoice:create"); setForm(saved ?? next); if (saved) recovery.notifyRestored(); setOpen(true); }}>Manual Invoice</Button> : null}
 {hasPermission("payment.manage") && <Button variant="outline" disabled={!Object.values(selectedInvoices).some(Boolean) || makeVoucher.isPending} loading={makeVoucher.isPending} onClick={() => makeVoucher.mutate()}>Payment Voucher</Button>}
@@ -559,5 +560,5 @@ export default function SupplierInvoiceListPage() {
       <label className="block text-sm">Notes<textarea className="mt-1 min-h-20 w-full rounded border p-2" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></label>
       {submitError && <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{submitError}</div>}
     </DialogBody><DialogFooter><FormRecoveryActions failed={recovery.failed} disabled={save.isPending} onDiscard={() => { recovery.clear(); setOpen(false); setEditingId(null); setForm(emptyForm()); }} /><Button variant="outline" disabled={save.isPending} onClick={() => setOpen(false)}>Close</Button><Button type="button" loading={save.isPending} onClick={submit}>{editingId ? "Save Changes" : "Save Draft"}</Button></DialogFooter></DialogContent></Dialog>
-  </>;
+  </></DataWorkspace>;
 }

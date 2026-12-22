@@ -1,4 +1,5 @@
 import Card from "@/components/ui/Card";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import Button from "@/components/ui/Button";
 import PageHeader from "@/components/common/PageHeader";
 import { Printer } from "lucide-react";
@@ -18,7 +19,7 @@ const cards=[
 
 return(
 
-<div className="space-y-6">
+<DataWorkspace area="Warehouse"><div className="space-y-6">
 
 <PageHeader
 
@@ -56,7 +57,7 @@ cards.map(([title,value])=>(
 
 </div>
 
-</div>
+</div></DataWorkspace>
 
 );
 

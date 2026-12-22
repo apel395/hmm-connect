@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useState } from "react";
 import {
   AlertCircle, ArrowRight, Box, CheckCircle2, ClipboardCheck, ClipboardList,
@@ -140,7 +141,7 @@ export default function DashboardPage() {
     })) },
   ] : [];
 
-  return <div className="mx-auto max-w-[1600px] space-y-7 pb-10">
+  return <DataWorkspace area="Dashboard"><div className="mx-auto max-w-[1600px] space-y-7 pb-10">
     {hasPermission(user, "finance.view") && <ManagementDashboard />}
     <header className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -279,5 +280,5 @@ export default function DashboardPage() {
         <p className="mt-1 text-sm">Your dashboard will show the areas available to your role.</p>
       </Card>}
     </>}
-  </div>;
+  </div></DataWorkspace>;
 }

@@ -1,4 +1,5 @@
 import PrintPreviewButton from "@/components/print/PrintPreviewButton";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
@@ -33,7 +34,7 @@ export default function BankTransferDetailPage() {
   const admin = isSuperuser();
   const adminRecoverable = admin && x.status === "POSTED" && Boolean(x.journal_entry_id);
   return (
-    <div className="space-y-6">
+    <DataWorkspace area="Finance"><div className="space-y-6">
       <div className="flex flex-wrap justify-between gap-3">
         <div className="flex items-center gap-3">
           <WorkspaceBackButton />
@@ -65,6 +66,6 @@ export default function BankTransferDetailPage() {
         </div>
         {x.journal_entry_id && <p className="mt-4">Related Journal: <Link className="text-emerald-700" to={`/journal-entries/${x.journal_entry_id}`}>{x.journal_number}</Link></p>}
       </Card>
-    </div>
+    </div></DataWorkspace>
   );
 }

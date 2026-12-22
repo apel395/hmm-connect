@@ -1,4 +1,5 @@
 import PageHeader from "@/components/common/PageHeader";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { Printer } from "lucide-react";
 import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
@@ -7,7 +8,7 @@ export default function NotificationPage(){
 
 return(
 
-<div className="space-y-6">
+<DataWorkspace area="Admin"><div className="space-y-6">
 
 <PageHeader
 
@@ -53,7 +54,7 @@ No notifications yet.
 
 </Card>
 
-</div>
+</div></DataWorkspace>
 
 );
 

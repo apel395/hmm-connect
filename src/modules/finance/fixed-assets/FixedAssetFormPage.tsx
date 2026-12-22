@@ -9,6 +9,7 @@ import {
   depreciationExpenseAccount,
 } from "./accountRules";
 import PageHeader from "@/components/common/PageHeader";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import WorkspaceBackButton from "@/components/workspace/WorkspaceBackButton";
@@ -236,7 +237,7 @@ export default function FixedAssetFormPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <DataWorkspace area="Finance"><div className="space-y-4">
       <PageHeader
         title={
           registrationId ? "Complete Asset Registration" : "New Fixed Asset"
@@ -573,6 +574,6 @@ export default function FixedAssetFormPage() {
           </Button>
         </div>
       </Card>
-    </div>
+    </div></DataWorkspace>
   );
 }

@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -67,7 +68,7 @@ export default function FiscalPeriodsPage({ embedded = false }: { embedded?: boo
     reopenPeriod.mutate({id:period.id,reason});
   };
 
-  return <div className="space-y-5">
+  return <DataWorkspace area="Finance"><div className="space-y-5">
     {closingPeriod && <Card className="space-y-3 p-3"><h2 className="font-semibold">Closing {closingPeriod.period_name}</h2>{closingDocuments.isLoading?<p>Loading purchasing documents…</p>:closingDocuments.isError?<p role="alert">Purchasing documents could not be checked.</p>:<><div className="max-h-64 overflow-auto">{closingDocuments.data?.items.length?<table className="table-standard w-full text-xs"><thead><tr><th>Unfinished document</th><th>Status</th></tr></thead><tbody>{closingDocuments.data.items.map(document=><tr key={`${document.entity_type}-${document.id}`}><td><Link className="text-blue-700 hover:underline" to={document.url}>{document.number}</Link></td><td>{document.status}</td></tr>)}</tbody></table>:<p>No unfinished purchasing documents in this period.</p>}</div><Button disabled={closePeriod.isPending} onClick={()=>closePeriod.mutate(closingPeriod.id)}>Close period and create closing journal</Button></>}<Button variant="outline" onClick={()=>setClosingPeriod(null)}>Cancel</Button></Card>}
 
     {!embedded && <FiscalWorkspaceHeader />}
@@ -89,5 +90,5 @@ export default function FiscalPeriodsPage({ embedded = false }: { embedded?: boo
       </table>
     </Card>
     <p className="text-xs text-slate-500">Backdated entries are allowed only when the selected date’s period is open and its backdate setting is enabled. Administrators and Finance users may manage periods. Reopening requires a reason and is recorded in the audit trail. Closed periods are never bypassed automatically.</p>
-  </div>;
+  </div></DataWorkspace>;
 }

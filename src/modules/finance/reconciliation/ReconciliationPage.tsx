@@ -1,4 +1,5 @@
 import ReportUnitPicker from "@/components/reports/ReportUnitPicker";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { Fragment, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -79,7 +80,7 @@ export default function ReconciliationPage() {
     return `/journal/general-ledger?${params.toString()}`;
   };
 
-  return <div className="space-y-6">
+  return <DataWorkspace area="Finance"><div className="space-y-6">
     <PageHeader title="Financial Reconciliation" inlineControls={<ReportUnitPicker value={unit} onChange={id=>{setUnit(id);setExpandedModule(null);}}/>}
       description="Read-only overview by finance and inventory module. Review documents in their owning module."
       actions={<div className="flex flex-wrap gap-2">
@@ -213,5 +214,5 @@ export default function ReconciliationPage() {
       </div></Card>
       <p className="text-xs text-slate-500">This overview does not create or adjust journals. Review supporting records in each module.</p>
     </>}
-  </div>;
+  </div></DataWorkspace>;
 }

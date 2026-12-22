@@ -1,4 +1,5 @@
 import { useState } from "react";
+import DataWorkspace from "@/components/workspace/DataWorkspace";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {CheckCircle2, Clock3, FileCheck2, XCircle, Printer} from "lucide-react";
@@ -74,7 +75,7 @@ export default function ApprovalCenterPage() {
     setPage(1);
   };
 
-  return <div className="space-y-5">
+  return <DataWorkspace area="Admin"><div className="space-y-5">
     <PageHeader  actions={<Button variant="outline" onClick={() => window.print()}><Printer size={16} /> Print</Button>} title="Approval Center" description="One inbox for approval work across purchasing, finance, and future business modules." />
     <Card className="p-0 overflow-hidden">
       <div className="flex min-w-max gap-6 overflow-x-auto border-b px-4 pt-3">
@@ -86,5 +87,5 @@ export default function ApprovalCenterPage() {
     </Card>
 
     <Dialog open={Boolean(decision)} onOpenChange={(open) => !open && setDecision(null)}><DialogContent><DialogHeader><DialogTitle>{decision?.action === "APPROVE" ? "Approve Document" : "Reject Document"}</DialogTitle></DialogHeader><DialogBody><label className="block text-sm font-medium">Comment {decision?.action === "REJECT" ? "*" : ""}<textarea className="mt-2 min-h-28 w-full rounded-md border border-slate-300 p-3 text-sm" value={comment} onChange={(event) => setComment(event.target.value)} placeholder={decision?.action === "REJECT" ? "Reason for rejection" : "Optional approval comment"}/></label></DialogBody><DialogFooter><Button variant="outline" onClick={() => setDecision(null)}>Cancel</Button><Button variant={decision?.action === "REJECT" ? "danger" : "primary"} loading={act.isPending} disabled={decision?.action === "REJECT" && !comment.trim()} onClick={() => act.mutate()}>{decision?.action === "REJECT" ? "Reject" : "Approve"}</Button></DialogFooter></DialogContent></Dialog>
-  </div>;
+  </div></DataWorkspace>;
 }
