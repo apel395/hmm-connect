@@ -96,7 +96,7 @@ export default function InventoryPrintButton({
           }
         }}
       >
-        <DialogContent className="max-w-6xl">
+        <DialogContent className="inventory-ui-dialog max-w-6xl">
           <DialogHeader>
             <DialogTitle>{reportLabel} print preview</DialogTitle>
           </DialogHeader>

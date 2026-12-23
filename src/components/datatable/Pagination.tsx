@@ -15,7 +15,7 @@ export default function Pagination({ page, pages, onChange, total, pageSize, nou
   const end = total && pageSize ? Math.min(page * pageSize, total) : undefined;
 
   return (
-    <div className="mt-1 flex flex-col gap-1.5 border-t border-slate-100 pt-1.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+    <div className="workspace-pagination mt-1 flex flex-col gap-1.5 border-t border-slate-100 pt-1.5 text-xs sm:flex-row sm:items-center sm:justify-between">
       <span className="text-slate-500">
         {typeof total === "number" && typeof start === "number" && typeof end === "number"
           ? total === 0 ? `0 ${noun}` : `Showing ${start}-${end} of ${total} ${noun}`

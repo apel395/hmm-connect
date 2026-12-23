@@ -380,7 +380,7 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   await page.getByRole('button', { name: 'Excel', exact: true }).waitFor();
   await page.locator('.inventory-report-grid').waitFor();
   const inventoryReportRowHeight = await page.locator('.inventory-report-grid tbody tr').nth(1).locator('td').first().evaluate((el) => el.getBoundingClientRect().height);
-  assert.equal(Math.round(inventoryReportRowHeight), 18, `Inventory report dense row should be 18px, got ${inventoryReportRowHeight}`);
+  assert.equal(Math.round(inventoryReportRowHeight), 20, `Inventory report dense row should be 20px, got ${inventoryReportRowHeight}`);
 
   // Inventory valuation export collects both server pages.
   calls.inventoryPages.length = 0;

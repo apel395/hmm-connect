@@ -124,7 +124,7 @@ export default function StockOpnamePage() {
         { label: "Draft", value: num(rows.filter((row) => row.status === "DRAFT").length), note: "On this page" },
         { label: "Posted", value: num(rows.filter((row) => row.status === "POSTED").length), note: "On this page" },
       ]} />
-      <Card className="p-2 print:hidden"><div className="flex gap-2"><input className={input} aria-label="Search opname number" placeholder="Search opname number" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} /></div>
+      <Card className="inventory-filter-card p-2 print:hidden"><div className="flex gap-2"><input className={input} aria-label="Search opname number" placeholder="Search opname number" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} /></div>
         <WorkspaceFilters label="Filters" context={`Search: ${search || "All"} · Status: ${status} · ${rows.length} of ${data?.total_items ?? 0}`}>
           <select aria-label="Status" className={input} value={status} onChange={(e) => { setStatus(e.target.value as StockOpnameStatus | "ALL"); setPage(1); }}>{statusOptions.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}</select>
         </WorkspaceFilters>

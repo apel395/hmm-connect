@@ -1570,3 +1570,1066 @@ h6 {
   .stock-ui-dialog .stock-account-total small { color: #737373; font-size: 9px; }
   .stock-ui-dialog .stock-account-total strong { color: #262626; font-size: 10.5px; font-weight: 650; }
 }
+
+/* Inventory module (all screens except Stock's own stock-* worksheet): GL-style compact desktop worksheet density. */
+@media screen and (min-width: 1024px) {
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace {
+    height: calc(100dvh - 78px) !important;
+    min-height: 420px;
+    gap: 4px !important;
+    color: #262626;
+    font-size: 11px;
+    line-height: 15px;
+    overflow: auto;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace > *,
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace > * + * {
+    margin-top: 0 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.space-y-2, .space-y-3, .space-y-4, .space-y-5, .space-y-6) {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.space-y-2, .space-y-3, .space-y-4, .space-y-5, .space-y-6) > * {
+    margin-top: 0 !important;
+  }
+
+  /* Compact type scale */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.text-sm) {
+    font-size: 11px;
+    line-height: 15px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.text-xs, .text-\[11px\], .text-\[10px\]) {
+    font-size: 10px;
+    line-height: 14px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.text-base) {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.text-lg) {
+    font-size: 13px;
+    line-height: 17px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.text-xl, .text-2xl) {
+    font-size: 14px;
+    line-height: 18px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace h2 {
+    color: #262626;
+    font-size: 12px;
+    font-weight: 650;
+    line-height: 16px;
+    letter-spacing: -.01em;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace h3 {
+    color: #262626;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 15px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.text-slate-400, .text-slate-500) {
+    color: #737373 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.text-slate-600, .text-slate-700) {
+    color: #525252;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.text-emerald-700, .text-emerald-800) {
+    color: #17614e !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.text-amber-700, .text-amber-800) {
+    color: #8a641a !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.text-red-600, .text-red-700, .text-rose-700) {
+    color: #9b3b34 !important;
+  }
+
+  /* Compact page heading */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header {
+    min-height: 29px;
+    margin: 0;
+    padding: 2px 6px;
+    gap: 4px 6px;
+    border: 1px solid #dedede !important;
+    border-radius: 4px;
+    background: #fff;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header .workspace-page-identity {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header :is(.workspace-eyebrow, .workspace-module-icon) {
+    display: none;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header h1 {
+    margin: 0;
+    color: #262626;
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 19px;
+    letter-spacing: -.02em;
+    white-space: normal;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header > div:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header :is(a, button, select) {
+    height: 23px !important;
+    min-height: 23px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    padding-left: 7px;
+    padding-right: 7px;
+    border-radius: 4px;
+    font-size: 10px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header :is(a, button, select):not([class*="bg-emerald"]):not([class*="bg-red"]):not([class*="bg-amber"]) {
+    border-color: #d4d4d4;
+    background-color: #fff;
+    color: #404040;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header :is(button, a) svg {
+    width: 12px;
+    height: 12px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header :is(.workspace-tool, [title="Refresh data"]) {
+    width: 23px;
+    min-width: 23px;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header .report-picker-trigger {
+    height: 23px !important;
+    padding: 0 6px !important;
+    border: 1px solid #d4d4d4;
+    border-radius: 4px;
+    background: #fff;
+    color: #262626;
+    font-size: 10px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header .report-picker-trigger svg {
+    width: 12px;
+    height: 12px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header .report-picker-trigger > svg:first-child {
+    color: #17614e;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header :is(.report-picker-prefix, .report-picker-separator) {
+    display: none;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header .report-header-control {
+    max-width: 180px;
+    padding: 0 5px !important;
+    border: 1px solid #d4d4d4 !important;
+    border-radius: 4px;
+    background: #fff;
+    color: #262626;
+    font-size: 10px !important;
+  }
+
+  /* Neutral scrollable cards and compact inner spacing */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .rounded-xl {
+    border-color: #dedede !important;
+    border-radius: 5px !important;
+    box-shadow: none !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .rounded-xl.p-4 {
+    padding: 6px 8px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .rounded-xl.p-3 {
+    padding: 4px 6px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .rounded-xl.p-2 {
+    padding: 3px 6px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.rounded-xl.p-6, .p-6) {
+    padding: 10px 12px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .rounded-xl > div.border-b {
+    padding: 4px 8px !important;
+    border-bottom-color: #dedede !important;
+    background: #f7f7f7;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .rounded-xl > div.border-t {
+    padding: 4px 8px !important;
+    border-top-color: #dedede !important;
+    background: #fafafa;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .rounded-xl > div.divide-y > div {
+    padding: 4px 8px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.gap-2, .gap-3, .gap-4) {
+    gap: 4px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.gap-5, .gap-6) {
+    gap: 5px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.mt-2, .mt-3, .mt-4, .mt-5, .mt-6) {
+    margin-top: 4px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.mb-2, .mb-3, .mb-4, .mb-5, .mb-6) {
+    margin-bottom: 4px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.pt-3, .pt-4) {
+    padding-top: 4px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace details {
+    padding: 4px 6px !important;
+    border: 1px solid #dedede !important;
+    border-radius: 4px;
+    background: #fafafa;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace summary {
+    color: #404040;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.border-t.pt-3) {
+    padding-top: 4px !important;
+    border-top-color: #dedede;
+  }
+
+  /* Shared compact form controls and buttons */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+    height: 25px !important;
+    min-height: 25px !important;
+    padding: 0 5px !important;
+    border: 1px solid #d4d4d4 !important;
+    border-radius: 4px !important;
+    background: #fff !important;
+    color: #262626 !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+    box-shadow: none !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace textarea {
+    min-height: 48px !important;
+    padding: 3px 5px !important;
+    border: 1px solid #d4d4d4 !important;
+    border-radius: 4px !important;
+    background: #fff !important;
+    color: #262626 !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+    box-shadow: none !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(input[type="checkbox"], input[type="radio"]) {
+    accent-color: #17614e;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(input, select, textarea):focus {
+    outline: none;
+    border-color: #8a8a8a !important;
+    box-shadow: 0 0 0 2px rgb(23 97 78 / 12%) !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace label {
+    color: #6b6b6b;
+    font-size: 10px;
+    font-weight: 600;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace button:not(.block) {
+    height: 23px !important;
+    min-height: 23px !important;
+    padding: 0 7px !important;
+    border-radius: 4px !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace button svg {
+    width: 12px;
+    height: 12px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace button:not([class*="bg-emerald"]):not([class*="bg-red"]):not([class*="bg-amber"]):not([class*="bg-slate-50"]) {
+    border-color: #d4d4d4;
+  }
+
+  /* 30px summary strips (ModuleSummary and KPI card strips) */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace [aria-label="Page summary"] {
+    min-height: 30px;
+    gap: 2px 14px !important;
+    padding: 3px 8px !important;
+    border: 1px solid #dedede;
+    border-radius: 5px;
+    background: #fafafa;
+    color: #6b6b6b;
+    font-size: 10px;
+    box-shadow: none;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace [aria-label="Page summary"] > span {
+    gap: 5px;
+    color: #6b6b6b;
+    font-size: 10px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace [aria-label="Page summary"] strong {
+    color: #262626;
+    font-size: 11px;
+    font-weight: 650;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0 !important;
+    min-height: 30px;
+    overflow: hidden;
+    border: 1px solid #dedede !important;
+    border-radius: 5px !important;
+    background: #fafafa !important;
+    box-shadow: none !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-summary > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 6px;
+    min-height: 28px;
+    margin: 0;
+    padding: 3px 8px !important;
+    border: 0 !important;
+    border-right: 1px solid #dedede !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-summary > div:last-child {
+    border-right: 0 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-summary > div > div:first-child {
+    margin: 0 !important;
+    color: #6b6b6b !important;
+    font-size: 9.5px !important;
+    font-weight: 650;
+    letter-spacing: .03em;
+    line-height: 15px;
+    text-transform: uppercase;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-summary > div > div:last-child {
+    margin: 0 !important;
+    color: #262626 !important;
+    font-size: 11px !important;
+    font-weight: 650;
+    line-height: 15px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* Filter cards, toolbars and opt-in collapsible filters */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .inventory-filter-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 4px 6px;
+    padding: 4px 6px !important;
+    border: 1px solid #dedede !important;
+    border-radius: 5px !important;
+    background: #fafafa !important;
+    box-shadow: none !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .inventory-filter-card > div {
+    width: 100%;
+    min-width: 0;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .inventory-filter-card :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+    height: 25px !important;
+    min-height: 25px !important;
+    font-size: 10px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .inventory-filter-card input.mt-1 {
+    margin-top: 2px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .inventory-filter-card:has(> .workspace-filter-panel) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    background: #fff !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .inventory-filter-card:has(> .workspace-filter-panel) > .workspace-filter-panel {
+    border: 0 !important;
+    border-radius: 0;
+    background: transparent;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .inventory-filter-card:has(> .workspace-filter-panel) > .workspace-filter-panel .workspace-filter-heading {
+    min-height: 23px;
+    padding: 3px 0 0 !important;
+    border-top: 1px solid #ededed;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .inventory-report-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 31px;
+    padding: 3px 6px !important;
+    border: 1px solid #dedede !important;
+    border-radius: 5px !important;
+    background: #fff !important;
+    color: #525252;
+    font-size: 10px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .inventory-report-toolbar label {
+    gap: 4px;
+    color: #6b6b6b;
+    font-size: 10px !important;
+    font-weight: 600;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .inventory-report-toolbar :is(input, select, button) {
+    height: 23px !important;
+    min-height: 23px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    font-size: 10px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .inventory-report-toolbar :is(input, select) {
+    height: 23px !important;
+    min-height: 23px !important;
+    padding: 0 5px !important;
+    border: 1px solid #d4d4d4;
+    border-radius: 4px;
+    background: #fff;
+    color: #262626;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-panel {
+    padding: 0;
+    border: 1px solid #dedede !important;
+    border-radius: 5px !important;
+    background: #fff;
+    box-shadow: none;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-panel:not(:has(> .workspace-filter-heading)) {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 6px !important;
+    background: #fafafa;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 29px;
+    padding: 3px 6px !important;
+    color: #737373;
+    font-size: 10px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-heading > span {
+    min-width: 0;
+    overflow: hidden;
+    color: #737373;
+    font-size: 10px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-heading .workspace-tool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 23px !important;
+    min-width: 23px;
+    height: 23px !important;
+    padding: 0 !important;
+    border: 1px solid #d4d4d4 !important;
+    border-radius: 4px !important;
+    background: #fff !important;
+    color: #525252 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-heading .workspace-tool svg {
+    width: 13px;
+    height: 13px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-fields {
+    padding: 5px 6px !important;
+    overflow: auto;
+    max-height: 35dvh;
+    border-top: 1px solid #dedede;
+    background: #fafafa;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-fields :is(input:not([type="checkbox"]):not([type="radio"]), select),
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-panel :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+    height: 25px !important;
+    min-height: 25px !important;
+    padding: 0 5px !important;
+    font-size: 10px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-panel input.mt-1 {
+    margin-top: 2px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-panel :is(.mt-2, .mt-3) {
+    margin-top: 3px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-panel .pt-3 {
+    padding-top: 4px !important;
+  }
+
+  /* Data cards: neutral 5px worksheet panels with fixed headers */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data {
+    display: flex;
+    flex: 1 1 240px;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0 !important;
+    overflow: hidden;
+    border: 1px solid #dedede !important;
+    border-radius: 5px !important;
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data.workspace-table-scroll {
+    overflow: auto !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data > [data-table-viewport],
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data .workspace-table-scroll {
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data > .workspace-table-caption {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 10px;
+    min-height: 22px;
+    padding: 3px 8px !important;
+    border-bottom: 1px solid #dedede !important;
+    background: #f7f7f7 !important;
+    color: #404040;
+    font-size: 10px;
+    font-weight: 650;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-table-caption .caption-meta {
+    color: #737373;
+    font-size: 10px;
+    font-weight: 400;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data > div:not([data-table-viewport]):not(.workspace-table-scroll):not(.workspace-table-caption):not(.workspace-toolbar):not(.p-10):not(.py-8) {
+    padding: 3px 8px !important;
+    font-size: 10px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data > div:first-child:not([data-table-viewport]):not(.workspace-table-scroll):not(.workspace-table-caption):not(.p-10):not(.py-8) {
+    border-bottom: 1px solid #dedede;
+    background: #f7f7f7;
+    color: #404040;
+    font-weight: 600;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data > div + div:not([data-table-viewport]):not(.workspace-table-scroll):not(.workspace-table-caption):not(.p-10):not(.py-8) {
+    border-top: 1px solid #dedede;
+    background: #fafafa;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data > .p-10 {
+    padding: 14px 8px !important;
+    color: #737373;
+    font-size: 11px;
+    text-align: center;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data > .py-8 {
+    padding: 18px 8px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data > div:last-child select {
+    height: 22px !important;
+    min-height: 22px !important;
+  }
+
+  /* Compact pagination footer */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-pagination {
+    margin-top: 0 !important;
+    padding-top: 0 !important;
+    gap: 4px;
+    border-top: 0 !important;
+    color: #6b6b6b;
+    font-size: 10px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-pagination > span {
+    color: #6b6b6b;
+    font-size: 10px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-pagination > div {
+    gap: 4px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-pagination button {
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 7px !important;
+    border-color: #d4d4d4 !important;
+    border-radius: 3px !important;
+    font-size: 10px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-pagination span.min-w-20 {
+    min-width: 58px !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* GL-style dense tables: 22px headers, 20px rows, 10px tabular text, neutral zebra */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table {
+    color: #3f3f3f;
+    font-size: 10px;
+    line-height: 14px;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table thead th {
+    height: 22px !important;
+    padding: 1px 6px !important;
+    border-top: 0 !important;
+    border-bottom: 1px solid #d6d6d6 !important;
+    background: #f2f2f2 !important;
+    color: #525252 !important;
+    font-size: 10px !important;
+    font-weight: 650;
+    line-height: 14px;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+    vertical-align: middle;
+    box-shadow: none !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody td {
+    height: 20px !important;
+    padding: 1px 6px !important;
+    border-bottom: 1px solid #ededed !important;
+    background-color: #fff;
+    font-size: 10px !important;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+    vertical-align: middle;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data table thead th {
+    height: 22px !important;
+    padding: 1px 6px !important;
+    border-bottom: 1px solid #d6d6d6 !important;
+    background: #f2f2f2 !important;
+    color: #525252 !important;
+    font-size: 10px !important;
+    line-height: 14px;
+    font-weight: 650;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data table tbody td {
+    height: 20px !important;
+    padding: 1px 6px !important;
+    border-bottom: 1px solid #ededed !important;
+    background-color: #fff;
+    font-size: 10px !important;
+    line-height: 14px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody tr:nth-child(even) td {
+    background-color: #fafafa;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody tr:hover td {
+    background-color: #f4f4f4;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody tr:is(.bg-slate-50, .bg-slate-100, .bg-emerald-50, .bg-amber-50) td {
+    background-color: #f0f0f0 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody tr.bg-slate-50 td {
+    background-color: #f6f6f6 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody tr:is(.bg-slate-50, .bg-slate-100) {
+    background-color: #f0f0f0 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tfoot td {
+    height: 20px !important;
+    padding: 1px 6px !important;
+    border-top: 1px solid #d0d0d0 !important;
+    border-bottom: 1px solid #dedede !important;
+    background: #f0f0f0 !important;
+    color: #262626;
+    font-size: 10px !important;
+    font-weight: 650;
+    line-height: 14px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody td[colspan] {
+    position: static !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody td[colspan]:is(.py-10, .py-6) {
+    padding: 14px 8px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody td :is(.text-xs, .text-sm, .text-\[11px\], .text-\[10px\]) {
+    font-size: 10px !important;
+    line-height: 14px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table a {
+    color: #17614e !important;
+    text-decoration: none;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table a:hover {
+    text-decoration: underline;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table :is(td, th) :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+    height: 18px !important;
+    min-height: 18px !important;
+    padding: 0 4px !important;
+    font-size: 10px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody td button:not(.block) {
+    height: 18px !important;
+    min-height: 18px !important;
+    padding: 0 4px !important;
+    border-radius: 3px !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody td button svg {
+    width: 11px;
+    height: 11px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace :is(.workspace-data, .workspace-table-scroll) table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data table tbody td:first-child,
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data table thead th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background-color: #fff;
+    box-shadow: 1px 0 0 #e3e3e3 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data table thead th:first-child {
+    z-index: 6;
+    background-color: #f2f2f2 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data table tbody tr:nth-child(even) td:first-child {
+    background-color: #fafafa;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data table tbody tr:hover td:first-child {
+    background-color: #f4f4f4;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data table tbody tr:is(.bg-slate-50, .bg-slate-100) td:first-child {
+    background-color: #f0f0f0 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data table tbody td[colspan] {
+    position: static !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data table tbody td[colspan]:is(.py-10, .py-6) {
+    padding: 14px 8px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-data .workspace-table-scroll table thead th {
+    position: sticky;
+    top: 0;
+  }
+
+  /* Status badges */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace [data-badge-variant] {
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 5px !important;
+    border: 1px solid #dedede !important;
+    border-radius: 3px !important;
+    background: #f7f7f7 !important;
+    color: #525252 !important;
+    font-size: 9.5px !important;
+    font-weight: 600 !important;
+    line-height: 14px;
+    letter-spacing: .01em;
+    white-space: nowrap;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace [data-badge-variant="primary"],
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace [data-badge-variant="info"],
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace [data-badge-variant="success"] {
+    border-color: #d6e2dc !important;
+    background: #f2f7f4 !important;
+    color: #365849 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace [data-badge-variant="warning"] {
+    border-color: #e8d8bd !important;
+    background: #fbf5e9 !important;
+    color: #79561a !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace [data-badge-variant="danger"] {
+    border-color: #ead0ce !important;
+    background: #fbf2f1 !important;
+    color: #7a3b36 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace [data-badge-variant="outline"] {
+    border-color: #d4d4d4 !important;
+    background: #fff !important;
+    color: #525252 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace [data-badge-variant="secondary"] {
+    background: #f4f4f4 !important;
+    color: #525252 !important;
+  }
+
+  /* Empty / placeholder states */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .border-dashed {
+    padding: 12px 10px !important;
+    border-color: #dedede !important;
+    border-radius: 5px;
+    background: #fafafa !important;
+    color: #737373;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .border-dashed > div:first-child {
+    margin-bottom: 4px !important;
+    color: #9a9a9a;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .border-dashed svg {
+    width: 22px;
+    height: 22px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .border-dashed h3 {
+    color: #404040;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .border-dashed p {
+    margin-top: 2px !important;
+    color: #737373;
+    font-size: 10px;
+  }
+
+  /* Inline inventory dialogs (Stock Opname, Store Request, Goods Issue) */
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace div.fixed.inset-0 {
+    padding: 8px !important;
+    background-color: rgb(15 17 17 / 38%) !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace div.fixed.inset-0 > .rounded-xl {
+    max-height: calc(100dvh - 16px) !important;
+    padding: 8px 10px !important;
+    border: 1px solid #d4d4d4 !important;
+    border-radius: 6px !important;
+    background: #fff !important;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 18%) !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace div.fixed.inset-0 h2 {
+    margin: 0;
+    color: #262626;
+    font-size: 12px !important;
+    font-weight: 650;
+    line-height: 16px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace div.fixed.inset-0 .mb-5 {
+    margin-bottom: 4px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace div.fixed.inset-0 .mt-5 {
+    margin-top: 6px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace div.fixed.inset-0 :is(.h-10, [class~="h-10"]) {
+    height: 25px !important;
+    min-height: 25px !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace div.fixed.inset-0 label {
+    color: #6b6b6b;
+    font-size: 10px;
+    font-weight: 600;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace div.fixed.inset-0 p.text-xs {
+    font-size: 10px;
+  }
+}
+
+/* Compact Radix inventory dialogs render through a portal, outside the workspace tree. */
+.inventory-ui-dialog {
+  border: 1px solid #d4d4d4 !important;
+  border-radius: 6px !important;
+  box-shadow: 0 12px 36px rgb(0 0 0 / 18%) !important;
+}
+.inventory-ui-dialog [class*="right-3"] {
+  top: 6px !important;
+  right: 6px !important;
+  padding: 3px !important;
+  border-radius: 3px !important;
+}
+.inventory-ui-dialog [class*="right-3"] svg {
+  width: 14px;
+  height: 14px;
+}
+.inventory-ui-dialog > div:first-of-type {
+  padding: 6px 8px !important;
+  border-bottom: 1px solid #dedede !important;
+  background: #f7f7f7 !important;
+}
+.inventory-ui-dialog > div:nth-of-type(2) {
+  padding: 8px 10px !important;
+  font-size: 11px;
+}
+.inventory-ui-dialog > div:last-child {
+  gap: 4px !important;
+  padding: 6px 8px !important;
+  border-top: 1px solid #dedede !important;
+  background: #fafafa !important;
+}
+.inventory-ui-dialog h2 {
+  color: #262626;
+  font-size: 12px !important;
+  font-weight: 650;
+  line-height: 16px !important;
+}
+.inventory-ui-dialog h2 svg {
+  width: 14px;
+  height: 14px;
+  color: #17614e;
+}
+.inventory-ui-dialog label,
+.inventory-ui-dialog .block > span {
+  color: #6b6b6b !important;
+  font-size: 10px !important;
+  font-weight: 600;
+}
+.inventory-ui-dialog :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+  height: 25px !important;
+  min-height: 25px !important;
+  padding: 0 5px !important;
+  border: 1px solid #d4d4d4 !important;
+  border-radius: 4px !important;
+  background: #fff !important;
+  color: #262626 !important;
+  font-size: 10px !important;
+  line-height: 14px !important;
+  box-shadow: none !important;
+}
+.inventory-ui-dialog textarea {
+  min-height: 48px !important;
+  padding: 3px 5px !important;
+  border: 1px solid #d4d4d4 !important;
+  border-radius: 4px !important;
+  font-size: 10px !important;
+  line-height: 14px !important;
+  box-shadow: none !important;
+}
+.inventory-ui-dialog button:not(.block) {
+  height: 23px !important;
+  min-height: 23px !important;
+  padding: 0 7px !important;
+  border-radius: 4px !important;
+  font-size: 10px !important;
+  line-height: 14px !important;
+}
+.inventory-ui-dialog button svg {
+  width: 12px;
+  height: 12px;
+}
+.inventory-ui-dialog :is(.mt-2, .mt-3, .mt-4, .mt-5) {
+  margin-top: 4px !important;
+}
+.inventory-ui-dialog :is(.mb-1, .mb-2) {
+  margin-bottom: 2px !important;
+}
+.inventory-ui-dialog :is(.gap-2, .gap-3, .gap-4) {
+  gap: 4px !important;
+}
+.inventory-ui-dialog .space-y-4 {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.inventory-ui-dialog .space-y-4 > * {
+  margin-top: 0 !important;
+}
+.inventory-ui-dialog [class~="h-10"] {
+  height: 25px !important;
+  min-height: 25px !important;
+}
+.inventory-ui-dialog [class~="h-20"] {
+  height: 48px !important;
+  min-height: 48px !important;
+}
+.inventory-ui-dialog .text-sm {
+  font-size: 11px !important;
+}
+.inventory-ui-dialog .text-xs {
+  font-size: 10px !important;
+}
+.inventory-ui-dialog div.rounded-md.border {
+  padding: 4px 6px !important;
+  border-color: #dedede !important;
+  border-radius: 4px !important;
+}
+.inventory-ui-dialog table {
+  width: 100%;
+  color: #3f3f3f;
+  font-size: 10px;
+  line-height: 14px;
+  border-collapse: collapse;
+}
+.inventory-ui-dialog table :is(th, td) {
+  height: 20px !important;
+  padding: 1px 5px !important;
+  border-bottom: 1px solid #ededed;
+  font-size: 10px !important;
+  line-height: 14px;
+}
+.inventory-ui-dialog table thead th {
+  height: 22px !important;
+  background: #f2f2f2 !important;
+  color: #525252 !important;
+  font-weight: 650;
+  text-transform: none;
+}
+.inventory-ui-dialog table tbody tr:nth-child(even) td {
+  background: #fafafa;
+}
+
+/* Movement's always-visible filter card: inline labels keep the toolbar at the GL 31px desktop target. */
+@media screen and (min-width: 1024px) {
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-panel:not(:has(.workspace-filter-heading)) {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 3px 6px !important;
+    background: #fff !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-panel:not(:has(.workspace-filter-heading)) > div {
+    width: 100%;
+    min-width: 0;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-panel:not(:has(.workspace-filter-heading)) label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    min-height: 23px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-filter-panel:not(:has(.workspace-filter-heading)) label :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+    height: 23px !important;
+    min-height: 23px !important;
+    margin-top: 0 !important;
+    padding: 0 5px !important;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    font-size: 10px !important;
+  }
+}
+
+/* Detail page sub-header line stays a single compact row. */
+@media screen and (min-width: 1024px) {
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header h1 + button {
+    width: 15px !important;
+    height: 15px !important;
+    min-height: 15px !important;
+    padding: 0 !important;
+    border: 0 !important;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header h1 + button svg {
+    width: 13px;
+    height: 13px;
+  }
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace .workspace-page-header .workspace-page-identity > div > .mt-1 {
+    flex-wrap: nowrap;
+    gap: 4px !important;
+    margin-top: 1px !important;
+    font-size: 10px;
+    line-height: 14px;
+    white-space: nowrap;
+  }
+}
+
+/* Multi-line compact cells (e.g. item name + code) keep tight line spacing. */
+@media screen and (min-width: 1024px) {
+  main [data-inventory-workspace] .data-workspace.inventory-module-workspace table tbody td > div {
+    line-height: 11px;
+  }
+}
