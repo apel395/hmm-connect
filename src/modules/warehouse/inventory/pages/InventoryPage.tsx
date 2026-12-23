@@ -696,7 +696,7 @@ export default function InventoryPage() {
           if (!open) setSelected(null);
         }}
       >
-        <DialogContent className="stock-side-panel">
+        <DialogContent className="stock-side-panel stock-ui-dialog">
           <DialogHeader>
             <div className="stock-eyebrow">ITEM OVERVIEW</div>
             <DialogTitle className="mt-1 pr-5 text-base font-semibold">
@@ -755,7 +755,7 @@ export default function InventoryPage() {
         </DialogContent>
       </Dialog>
       <Dialog open={showTotals} onOpenChange={setShowTotals}>
-        <DialogContent className="stock-side-panel">
+        <DialogContent className="stock-side-panel stock-ui-dialog">
           <DialogHeader>
             <div className="stock-eyebrow">VALUATION</div>
             <DialogTitle className="mt-1 text-base font-semibold">

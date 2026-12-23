@@ -33,12 +33,19 @@ try{
  });
  await page.goto(`http://127.0.0.1:${port}/${suffix}.html`);
  await page.getByRole('button',{name:'View BEEF BALL',exact:true}).waitFor();
+ if(process.env.QA_SCREENSHOT_DIR){await page.screenshot({path:`${process.env.QA_SCREENSHOT_DIR}/inventory-desktop.png`});}
+ const metrics=await page.evaluate(()=>{const box=s=>document.querySelector(s)?.getBoundingClientRect(),style=s=>getComputedStyle(document.querySelector(s));return {heading:box('.stock-page-heading')?.height,toolbar:box('.stock-toolbar')?.height,summary:box('.stock-summary-strip')?.height,th:box('.stock-data-table thead th')?.height,row:box('.stock-data-table tbody tr td')?.height,font:style('.stock-data-table tbody tr td')?.fontSize,panelRadius:style('.stock-workbench')?.borderRadius,pageOverflow:document.documentElement.scrollWidth>innerWidth};});
+ assert.ok(metrics.heading>=28&&metrics.heading<=31,`Header stays 29px, got ${metrics.heading}`);assert.ok(metrics.toolbar>=29&&metrics.toolbar<=32,`Toolbar stays 31px, got ${metrics.toolbar}`);assert.ok(metrics.summary>=29&&metrics.summary<=32,`Summary stays 30px, got ${metrics.summary}`);assert.equal(Math.round(metrics.th),22,'Table header is 22px');assert.equal(Math.round(metrics.row),20,'Dense row is 20px');assert.equal(metrics.font,'10px','Dense table text is 10px');assert.equal(metrics.panelRadius,'5px','Worksheet radius is 5px');assert.equal(metrics.pageOverflow,false,'Desktop must not overflow');
+ await page.setViewportSize({width:1024,height:768});
+ const compact1024=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth,toolbar:document.querySelector('.stock-toolbar')?.getBoundingClientRect().height,summary:document.querySelector('.stock-summary-strip')?.getBoundingClientRect().height,heading:document.querySelector('.stock-page-heading')?.getBoundingClientRect().height}));
+ assert.equal(compact1024.overflow,false,'1024px must not overflow the page');assert.ok(compact1024.toolbar>=29&&compact1024.toolbar<=32,'1024px toolbar stays single-line');assert.ok(compact1024.summary>=29&&compact1024.summary<=32,'1024px summary stays compact');assert.ok(compact1024.heading>=28&&compact1024.heading<=31,'1024px header stays compact');
+ await page.setViewportSize({width:1440,height:1000});
  const desktop=await page.locator('.stock-table-scroll').boundingBox();assert.ok(desktop.height>630,'Table must dominate desktop workspace');
  const headerY=await page.getByRole('columnheader',{name:'Item code',exact:true}).evaluate(el=>el.getBoundingClientRect().top);
  await page.locator('.stock-table-scroll').evaluate(el=>{el.scrollTop=400});
  assert.ok(Math.abs(headerY-await page.getByRole('columnheader',{name:'Item code',exact:true}).evaluate(el=>el.getBoundingClientRect().top))<1,'Header must stay fixed');
  await page.locator('.stock-table-scroll').evaluate(el=>{el.scrollTop=0});
- await page.getByRole('button',{name:'View BEEF BALL',exact:true}).click();await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/BEEF BALL/);await page.getByRole('button',{name:'Close',exact:true}).click();
+ await page.getByRole('button',{name:'View BEEF BALL',exact:true}).click();await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/BEEF BALL/);if(process.env.QA_SCREENSHOT_DIR){await page.screenshot({path:`${process.env.QA_SCREENSHOT_DIR}/inventory-detail.png`});}await page.getByRole('button',{name:'Close',exact:true}).click();
  await page.getByRole('button',{name:'Account totals',exact:true}).click();await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/Inv Makanan/);await page.getByRole('button',{name:'Close',exact:true}).click();
  await page.getByRole('textbox',{name:'Search item or warehouse'}).fill('CHICKEN');await page.waitForFunction(()=>document.querySelector('.stock-footer')?.textContent.includes('of 8 stock lines'));
  const before=requests.length;await page.getByRole('textbox',{name:'Search item or warehouse'}).fill('CHICKEN ');await pause(800);assert.equal(requests.length,before,'Trailing whitespace must not refetch forever');
@@ -57,8 +64,8 @@ try{
  await page.reload();await page.getByRole('button',{name:'View BEEF BALL',exact:true}).waitFor();assert.equal(await page.getByRole('columnheader',{name:'Avg. cost',exact:true}).count(),0);assert.ok(await page.locator('.stock-table-dense').count());
  const print=page.getByRole('button',{name:'Print complete inventory report',exact:true});await print.click();await page.getByRole('dialog').waitFor();await page.frameLocator('iframe').getByText('Grand total',{exact:true}).waitFor();assert.match(await page.frameLocator('iframe').locator('body').innerText(),/80/);await page.getByRole('button',{name:'Close',exact:true}).first().click();
  await page.setViewportSize({width:390,height:844});await pause(100);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Mobile must not overflow the page');
- if(process.env.QA_SCREENSHOT_DIR){await page.screenshot({path:`${process.env.QA_SCREENSHOT_DIR}/inventory-mobile.png`});await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:`${process.env.QA_SCREENSHOT_DIR}/inventory-desktop.png`});}
+ if(process.env.QA_SCREENSHOT_DIR){await page.screenshot({path:`${process.env.QA_SCREENSHOT_DIR}/inventory-mobile.png`});}
  await page.emulateMedia({media:'print'});assert.equal(await page.locator('.stock-table-scroll').evaluate(el=>getComputedStyle(el).overflow),'visible','Print must not clip the table to its screen viewport');await page.emulateMedia({media:'screen'});
  assert.deepEqual(errors,[]);
- console.log('PASS: desktop/mobile layout, frozen header, details, totals, search, pagination, date boundaries, one-tab filters, saved columns/density, full print preview and zero writes.');
+ console.log('PASS: desktop/mobile layout, tight stock dimensions, frozen header, details, totals, search, pagination, date boundaries, one-tab filters, saved columns/density, full print preview and zero writes.');
 }finally{await browser?.close();server?.kill();await Promise.all([unlink(html).catch(()=>{}),unlink(entry).catch(()=>{})]);}

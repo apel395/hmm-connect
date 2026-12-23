@@ -46,7 +46,7 @@ export default function InventoryTable({
         aria-label="Stock by item and warehouse"
         style={{
           minWidth:
-            452 +
+            402 +
             STOCK_COLUMNS.filter((c) => visible(c.id)).reduce(
               (sum, c) => sum + c.width,
               0,
@@ -54,7 +54,7 @@ export default function InventoryTable({
         }}
       >
         <colgroup>
-          <col style={{ width: 142 }} />
+          <col style={{ width: 132 }} />
           <col />
           {STOCK_COLUMNS.filter((c) => visible(c.id)).map((c) => (
             <col key={c.id} style={{ width: c.width }} />
@@ -170,14 +170,10 @@ export default function InventoryTable({
           {!rows.length && (
             <tr>
               <td colSpan={3 + (columns?.length ?? 6)}>
-                <div className="flex min-h-52 flex-col items-center justify-center gap-2 text-slate-400">
-                  <PackageOpen size={32} strokeWidth={1.3} />
-                  <strong className="text-sm font-medium text-slate-700">
-                    No stock matches this view
-                  </strong>
-                  <span className="text-xs">
-                    Try another item, warehouse or date.
-                  </span>
+                <div className="stock-empty-state">
+                  <PackageOpen size={24} strokeWidth={1.3} />
+                  <strong>No stock matches this view</strong>
+                  <span>Try another item, warehouse or date.</span>
                 </div>
               </td>
             </tr>
