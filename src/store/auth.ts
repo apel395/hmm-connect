@@ -32,6 +32,8 @@ export interface User {
   business_unit_id?: number | null;
   department_id?: number | null;
   location_id?: number | null;
+  location_ids?: number[];
+  access_locations?: { id: number; code: string; name: string; location_type?: string }[];
   default_business_unit_id?: number | null;
   default_department_id?: number | null;
   default_location_id?: number | null;

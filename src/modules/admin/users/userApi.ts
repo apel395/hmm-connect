@@ -70,6 +70,9 @@ export const userApi = {
   async replaceRoles(userId: number, roleIds: number[]): Promise<EditableUser> {
     return (await api.put<EditableUser>(`/users/${userId}/roles`, { role_ids: roleIds })).data;
   },
+  async replaceLocations(userId: number, locationIds: number[]): Promise<EditableUser> {
+    return (await api.put<EditableUser>(`/users/${userId}/locations`, { location_ids: locationIds })).data;
+  },
   async remove(userId: number): Promise<void> {
     await api.delete(`/users/${userId}`);
   },
