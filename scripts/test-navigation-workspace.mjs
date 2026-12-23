@@ -1,6 +1,7 @@
 /* global localStorage */
 /** Navigation regression against actual app shell with synthetic users and routes. */
 import assert from 'node:assert/strict';
+import {URL} from 'node:url';
 import {spawn} from 'node:child_process';
 import {writeFile,unlink,mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
@@ -9,7 +10,7 @@ let server,browser;
 const saved=[{path:'/dashboard',title:'Dashboard',pinned:true},...Array.from({length:30},(_,i)=>({path:`/products?search=${i}`,title:'Catering Items',group:undefined,lastActiveAt:i})),{path:'/organization-dimensions?section=departments',title:'Departments'},{path:'/organization-dimensions?section=locations',title:'Locations'},{path:'/journal?status=DRAFT',title:'Journal'},{path:'/journal?status=POSTED',title:'Journal',lastActiveAt:100},{path:'/payments/46?source=ap',title:'Payment #46'},{path:'/payments/47',title:'Payment #47'},{path:'/purchase-orders/7',title:'PO #7'}].map((t,i)=>({...t,id:t.path,lastActiveAt:t.lastActiveAt??i}));
 try {
  await writeFile(`${root}/${name}.html`,`<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/${name}.tsx"></script></body></html>`);
- await writeFile(`${root}/${name}.tsx`,`import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,Link,useLocation,useSearchParams}from'react-router-dom';import{QueryClientProvider,QueryClient}from'@tanstack/react-query';import AppLayout from'./src/layouts/AppLayout';import FinanceSetupWorkspacePage from'./src/modules/finance/setup/FinanceSetupWorkspacePage';import useAuth from'./src/store/auth';import './src/styles/index.css';import './src/styles/workspaceDensity.css';const restricted=new URLSearchParams(window.location.search).has('restricted');useAuth.setState({user:{id:restricted?2:1,full_name:'QA User',roles:restricted?[{name:'WAREHOUSE',permissions:['inventory.view']}]:[{name:'SYSTEM_ADMINISTRATOR'}]},loading:false,authenticated:true});function Probe(){const route=useLocation();const[params,setParams]=useSearchParams();return <div><h1>Navigation QA</h1><p data-testid="route">{route.pathname+route.search}</p><button onClick={()=>setParams({search:String(Number(params.get('search')||0)+1)})}>Change filter</button><div className="flex gap-3"><Link to="/payments/48">Payment 48</Link><Link to="/payments/49">Payment 49</Link></div></div>}const client=new QueryClient({defaultOptions:{queries:{retry:false}}});createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[restricted?'/inventory':'/products']}><Routes><Route element={<AppLayout/>}><Route path="/finance-setup" element={<FinanceSetupWorkspacePage section="coa"/>}/><Route path="/finance-setup/reports" element={<FinanceSetupWorkspacePage section="reports"/>}/><Route path="*" element={<Probe/>}/></Route></Routes></MemoryRouter></QueryClientProvider>);`);
+ await writeFile(`${root}/${name}.tsx`,`import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,Link,useLocation,useSearchParams}from'react-router-dom';import{QueryClientProvider,QueryClient}from'@tanstack/react-query';import AppLayout from'./src/layouts/AppLayout';import InventoryPeriodReportPage from'./src/modules/warehouse/inventory/pages/InventoryPeriodReportPage';import FinanceSetupWorkspacePage from'./src/modules/finance/setup/FinanceSetupWorkspacePage';import useAuth from'./src/store/auth';import './src/styles/index.css';import './src/styles/workspaceDensity.css';const restricted=new URLSearchParams(window.location.search).has('restricted');useAuth.setState({user:{id:restricted?2:1,full_name:'QA User',roles:restricted?[{name:'WAREHOUSE',permissions:['inventory.view']}]:[{name:'SYSTEM_ADMINISTRATOR'}]},loading:false,authenticated:true});function Probe(){const route=useLocation();const[params,setParams]=useSearchParams();return <div><h1>Navigation QA</h1><p data-testid="route">{route.pathname+route.search}</p><button onClick={()=>setParams({search:String(Number(params.get('search')||0)+1)})}>Change filter</button><div className="flex gap-3"><Link to="/payments/48">Payment 48</Link><Link to="/payments/49">Payment 49</Link></div></div>}const client=new QueryClient({defaultOptions:{queries:{retry:false}}});createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[restricted?'/inventory':'/products']}><Routes><Route element={<AppLayout/>}><Route path="/inventory/period-report" element={<InventoryPeriodReportPage/>}/><Route path="/finance-setup" element={<FinanceSetupWorkspacePage section="coa"/>}/><Route path="/finance-setup/reports" element={<FinanceSetupWorkspacePage section="reports"/>}/><Route path="*" element={<Probe/>}/></Route></Routes></MemoryRouter></QueryClientProvider>);`);
  server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:root,stdio:'pipe'});
  const fixtureUrl=`http://127.0.0.1:${port}/${name}.html`;
  let serverOutput='';
@@ -79,5 +80,25 @@ try {
  await setup.getByRole('combobox',{name:'Finance Setup section'}).selectOption('/finance-setup/reports');
  await page.getByRole('heading',{name:'Report Setup',exact:true}).waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
- assert.deepEqual(errors,[]);console.log('PASS: compact rail, tooltip, icon launcher, module picker, permissions, legacy tab consolidation, distinct documents, search/switch/close/reopen/back, keyboard and 320/390/768px mobile. No API calls.');
+ const totals={opening_value:15000,in_value:5000,out_value:0,closing_value:20000,opening_quantity:3,receiving_quantity:1,closing_quantity:4};
+ const accounts=[{account_id:3,account_code:'100-300-100',account_name:'Food Inventory',stock_lines:51,totals,by_uom:[]}];
+ await page.route('**/inventory/period-report?**',route=>{
+  const params=new URL(route.request().url()).searchParams;
+  return route.fulfill({json:params.get('view')==='summary'?{total_items:51,accounts,totals,by_uom:[]}:
+   {items:[{...totals,id:1,product_id:1,product_code:params.get('page')==='2'?'ITEM-002':'ITEM-001',product_name:'Test stock',warehouse_id:1,warehouse:'Main',uom:'KG'}],total_items:51,total_pages:2}});
+ });
+ await page.getByRole('button',{name:'Open modules',exact:true}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Inventory',exact:true}).click();
+ await page.getByRole('dialog').getByRole('link',{name:'Stock Movement Summary',exact:true}).click();
+ const group=page.getByRole('button',{name:/100-300-100/});
+ await group.click();
+ const first=page.getByRole('link',{name:'ITEM-001',exact:true});
+ await first.waitFor();
+ const mobileSize=await first.evaluate(link=>parseFloat(getComputedStyle(link).fontSize));
+ assert.ok(mobileSize>10,'inventory retains mobile reading size');
+ await page.setViewportSize({width:1440,height:1000});
+ assert.equal(await first.evaluate(link=>getComputedStyle(link).fontSize),'10px','stock movement report inherits dense inventory typography');
+ await page.getByRole('button',{name:'Next',exact:true}).click();
+ await page.getByRole('link',{name:'ITEM-002',exact:true}).waitFor();
+ assert.deepEqual(errors,[]);console.log('PASS: compact rail, tooltip, icon launcher, module picker, permissions, legacy tab consolidation, distinct documents, search/switch/close/reopen/back, keyboard and 320/390/768px mobile, and compact Finance Setup and Inventory fixtures.');
 } finally {await browser?.close();server?.kill();await Promise.all([unlink(`${root}/${name}.html`).catch(()=>{}),unlink(`${root}/${name}.tsx`).catch(()=>{})]);}

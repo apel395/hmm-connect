@@ -6,6 +6,8 @@ import WorkspaceBackButton from "@/components/workspace/WorkspaceBackButton";
 import { WorkspaceNavigationContext } from "@/components/workspace/workspaceNavigationContext";
 import WorkspaceTabs from "@/components/workspace/WorkspaceTabs";
 
+const INVENTORY_WORKSPACE_PATH = /^\/(?:inventory|reports\/inventory|stock-adjustments|stock-opnames|store-requests|put-away)(?:\/|$)/;
+
 export default function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
@@ -23,7 +25,7 @@ export default function AppLayout() {
         <Header onMenuClick={() => setSidebarOpen(true)} />
         <div className="print:hidden"><WorkspaceTabs sectionNavigationRef={setSectionNavigation} /></div>
         <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-          <div data-workspace-content className="w-full p-1 sm:p-1.5">
+          <div data-workspace-content data-inventory-workspace={INVENTORY_WORKSPACE_PATH.test(location.pathname) || undefined} className="w-full p-1 sm:p-1.5">
             <WorkspaceNavigationContext.Provider value={sectionNavigation}><Outlet /></WorkspaceNavigationContext.Provider>
           </div>
         </main>
