@@ -443,21 +443,21 @@ def create(data: JournalCreate, db: Session = Depends(get_db), user=Depends(jour
 
 @router.get("/scope")
 def journal_scope(db: Session = Depends(get_db), user=Depends(journal_view_user)):
-    from app.services.location_access import assigned_location_id
-    assigned = assigned_location_id(user)
+    from app.services.location_access import assigned_location_ids
+    allowed_ids = assigned_location_ids(user)
     locations = db.query(Location).filter(Location.is_active.is_(True))
-    if assigned is not None:
-        locations = locations.filter(Location.id == assigned)
+    if allowed_ids:
+        locations = locations.filter(Location.id.in_(allowed_ids))
     rows = locations.order_by(Location.name).all()
     unit_ids = {row.business_unit_id for row in rows if row.business_unit_id is not None}
     units = db.query(BusinessUnit).filter(BusinessUnit.id.in_(unit_ids)).order_by(BusinessUnit.name).all()
-    default_id = assigned or getattr(user, "default_location_id", None) or getattr(user, "location_id", None)
+    default_id = getattr(user, "default_location_id", None) or getattr(user, "location_id", None)
     selected = next((row for row in rows if row.id == default_id), None)
     return {"locations": [{"id": row.id, "name": row.name, "code": row.code, "business_unit_id": row.business_unit_id} for row in rows],
             "units": [{"id": row.id, "name": row.name, "code": row.code} for row in units],
             "default_location_id": selected.id if selected else None,
             "default_business_unit_id": selected.business_unit_id if selected else None,
-            "location_locked": assigned is not None}
+            "location_locked": bool(allowed_ids)}
 
 
 @router.get("/{journal_id}/copy-template")

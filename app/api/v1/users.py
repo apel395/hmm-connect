@@ -21,6 +21,7 @@ from app.schemas.user import (
     LocationSummary,
     UserCreate,
     UserDetailResponse,
+    UserLocationsUpdate,
     UserRolesUpdate,
     UserUpdate,
 )
@@ -43,11 +44,13 @@ def editable_user_query(db: Session):
     return db.query(User).options(
         selectinload(User.department),
         selectinload(User.location),
+        selectinload(User.access_locations),
         selectinload(User.roles).selectinload(Role.permissions),
     )
 
 
 def user_detail(user: User) -> dict:
+    access_locations = list(user.access_locations or [])
     return {
         "id": user.id,
         "username": user.username,
@@ -56,16 +59,47 @@ def user_detail(user: User) -> dict:
         "is_active": user.is_active,
         "department_id": user.department_id,
         "location_id": user.location_id,
+        "location_ids": [location.id for location in access_locations],
         "default_business_unit_id": user.default_business_unit_id,
         "default_location_id": user.default_location_id,
         "default_department_id": user.default_department_id,
         "department": user.department,
         "location": user.location,
+        "access_locations": access_locations,
         "role_ids": [role.id for role in user.roles],
         "roles": user.roles,
         "created_at": user.created_at,
         "updated_at": user.updated_at,
     }
+
+
+def _validate_access_locations(db: Session, location_ids: list[int]) -> list[Location]:
+    ids = list(dict.fromkeys(location_ids))
+    if not ids:
+        return []
+    locations = db.query(Location).filter(Location.id.in_(ids)).all() if ids else []
+    existing = {location.id: location for location in locations}
+    missing = sorted(set(ids) - set(existing))
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "One or more locations do not exist", "location_ids": missing},
+        )
+    return [existing[location_id] for location_id in ids]
+
+
+def _sync_access_locations(db: Session, user: User, location_ids: list[int]) -> None:
+    unique_ids = list(dict.fromkeys(location_ids))
+    locations = _validate_access_locations(db, unique_ids)
+    user.access_locations = locations
+    if user.location_id is not None and user.location_id not in unique_ids:
+        user.location_id = unique_ids[0] if unique_ids else None
+    if user.location_id is None and unique_ids:
+        user.location_id = unique_ids[0]
+    if user.default_location_id is None and unique_ids:
+        user.default_location_id = user.location_id or unique_ids[0]
+    elif user.default_location_id is not None and user.default_location_id not in unique_ids:
+        user.default_location_id = unique_ids[0] if unique_ids else None
 
 
 def get_editable_user(db: Session, user_id: int) -> User:
@@ -131,6 +165,16 @@ def create_user(data: UserCreate, db: Session = Depends(get_db), current_user: U
         raise HTTPException(422, "Department does not exist")
     if data.location_id is not None and not db.get(Location, data.location_id):
         raise HTTPException(422, "Location does not exist")
+    access_location_ids = list(data.location_ids)
+    if not access_location_ids:
+        primary_location = data.default_location_id or data.location_id
+        if primary_location is not None:
+            access_location_ids = [primary_location]
+    elif data.location_id is not None and data.location_id not in access_location_ids:
+        access_location_ids.append(data.location_id)
+    access_locations = _validate_access_locations(db, access_location_ids)
+    primary_location_id = data.location_id or data.default_location_id or (access_locations[0].id if access_locations else None)
+    default_location_id = data.default_location_id or primary_location_id
     roles = _validate_roles(db, data.role_ids)
     user = User(
         username=data.username,
@@ -139,15 +183,16 @@ def create_user(data: UserCreate, db: Session = Depends(get_db), current_user: U
         password_hash=hash_password(data.password),
         is_active=data.is_active,
         department_id=data.department_id,
-        location_id=data.location_id,
+        location_id=primary_location_id,
         default_business_unit_id=data.default_business_unit_id,
-        default_location_id=data.default_location_id,
+        default_location_id=default_location_id,
         default_department_id=data.default_department_id,
     )
     user.roles = roles
+    user.access_locations = access_locations
     db.add(user)
     db.flush()
-    record_audit(db, current_user, "USER_CREATED", "USER", f"Created user {user.username}", entity_id=user.id, after_data={"role_ids": [r.id for r in roles]})
+    record_audit(db, current_user, "USER_CREATED", "USER", f"Created user {user.username}", entity_id=user.id, after_data={"role_ids": [r.id for r in roles], "location_ids": [r.id for r in access_locations]})
     try:
         db.commit()
     except IntegrityError as exc:
@@ -256,6 +301,7 @@ def update_user(user_id: int, data: UserUpdate, db: Session = Depends(get_db), c
     user = get_editable_user(db, user_id)
     changes = data.model_dump(exclude_unset=True)
     new_password = changes.pop("password", None)
+    requested_location_ids = changes.pop("location_ids", None)
     for field in ("username", "email", "full_name", "is_active"):
         if field in changes and changes[field] is None:
             raise HTTPException(status_code=422, detail=f"{field} must not be null")
@@ -271,6 +317,8 @@ def update_user(user_id: int, data: UserUpdate, db: Session = Depends(get_db), c
         raise HTTPException(422, detail="Department does not exist")
     if changes.get("location_id") is not None and not db.get(Location, changes["location_id"]):
         raise HTTPException(422, detail="Location does not exist")
+    if changes.get("default_location_id") is not None and not db.get(Location, changes["default_location_id"]):
+        raise HTTPException(422, detail="Location does not exist")
     business_unit_id = changes.get("default_business_unit_id", user.default_business_unit_id)
     default_location_id = changes.get("default_location_id", user.default_location_id)
     default_department_id = changes.get("default_department_id", user.default_department_id)
@@ -284,21 +332,45 @@ def update_user(user_id: int, data: UserUpdate, db: Session = Depends(get_db), c
             selected_department = db.get(Department, default_department_id)
             if selected_department and selected_department.business_unit_id not in (None, business_unit_id):
                 raise HTTPException(422, detail="Default Department does not belong to Business Unit")
+    before_location_ids = sorted(location.id for location in (user.access_locations or []))
     before_data = {field: getattr(user, field) for field in changes}
+    if requested_location_ids is None and ("location_id" in changes or "default_location_id" in changes):
+        new_location = changes["location_id"] if "location_id" in changes else user.location_id
+        new_default = changes["default_location_id"] if "default_location_id" in changes else user.default_location_id
+        new_primary = new_location or new_default
+        requested_location_ids = [new_primary] if new_primary is not None else []
+    if requested_location_ids is not None:
+        before_data["location_ids"] = before_location_ids
     for field, value in changes.items():
         setattr(user, field, value)
+    if requested_location_ids is not None:
+        _sync_access_locations(db, user, requested_location_ids)
     if new_password is not None:
         user.password_hash = hash_password(new_password)
     after_data = {field: getattr(user, field) for field in changes}
+    if requested_location_ids is not None:
+        after_data["location_ids"] = sorted(location.id for location in (user.access_locations or []))
     if new_password is not None:
         after_data["password_changed"] = True
-    if changes or new_password is not None:
+    if changes or new_password is not None or requested_location_ids is not None:
         record_audit(db, current_user, "USER_UPDATED", "USER", f"Updated user {user.username}", entity_id=user.id, before_data=before_data, after_data=after_data)
     try:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Username or email is already in use") from exc
+    return user_detail(get_editable_user(db, user_id))
+
+
+@router.put("/{user_id}/locations", response_model=UserDetailResponse)
+def replace_user_locations(user_id: int, data: UserLocationsUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+    user = get_editable_user(db, user_id)
+    before_data = {"location_ids": sorted(location.id for location in (user.access_locations or []))}
+    _sync_access_locations(db, user, data.location_ids)
+    after_data = {"location_ids": sorted(location.id for location in (user.access_locations or []))}
+    if before_data["location_ids"] != after_data["location_ids"]:
+        record_audit(db, current_user, "USER_LOCATIONS_UPDATED", "USER", f"Updated location access for user {user.username}", entity_id=user.id, before_data=before_data, after_data=after_data)
+        db.commit()
     return user_detail(get_editable_user(db, user_id))
 
 

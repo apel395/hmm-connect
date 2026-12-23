@@ -26,7 +26,7 @@ from app.services.journal_import_jobs import (
     head_journal_import_object,
     presigned_upload_url,
 )
-from app.services.location_access import assigned_location_id
+from app.services.location_access import assigned_location_ids
 
 
 router = APIRouter(prefix="/journal-imports", tags=["Journal Imports"])
@@ -280,9 +280,9 @@ def _build_xlsx(
 
 def _build_template(db: Session, user: User) -> bytes:
     location_query = db.query(Location).filter(Location.is_active.is_(True))
-    scoped_location = assigned_location_id(user)
-    if scoped_location is not None:
-        location_query = location_query.filter(Location.id == scoped_location)
+    scoped_locations = assigned_location_ids(user)
+    if scoped_locations:
+        location_query = location_query.filter(Location.id.in_(scoped_locations))
     locations = location_query.order_by(Location.code).all()
     units = db.query(BusinessUnit).filter(BusinessUnit.is_active.is_(True)).order_by(BusinessUnit.code).all()
     departments = db.query(Department).filter(Department.is_active.is_(True)).order_by(Department.code).all()

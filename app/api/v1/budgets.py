@@ -9,7 +9,7 @@ from app.models.budget import Budget, BudgetLine
 from app.schemas.budget import BudgetCreate, BudgetUpdate, RejectInput
 from app.services.audit import record_audit
 from app.services.budget_service import BudgetService
-from app.services.location_access import assigned_location_id, enforce_location_access, resolve_location_id
+from app.services.location_access import assigned_location_ids, enforce_location_access, resolve_location_id
 from app.api.v1.profit_loss import serialize
 
 router = APIRouter(prefix="/budgets", tags=["Budgets"])
@@ -20,8 +20,8 @@ def get_budget(db, budget_id, user):
     budget = db.query(Budget).filter_by(id=budget_id).with_for_update().first()
     if not budget:
         raise HTTPException(404, "Budget not found")
-    location = assigned_location_id(user)
-    if location is not None and any(line.location_id != location for line in budget.lines):
+    locations = assigned_location_ids(user)
+    if locations and any(line.location_id not in locations for line in budget.lines):
         raise HTTPException(404, "Budget not found for this location")
     return budget
 
@@ -35,7 +35,12 @@ def validate_access(data, user):
 def listing(fiscal_year: int | None = None, status: str | None = None, search: str | None = None,
             location_id: int | None = None, page: int = Query(1, ge=1), page_size: int = Query(100, ge=1, le=500),
             db: Session = Depends(get_db), user=Depends(view)):
-    location = resolve_location_id(user, location_id)
+    requested_location = resolve_location_id(user, location_id)
+    allowed_locations = assigned_location_ids(user)
+    if location_id is not None:
+        scoped_locations = [requested_location] if requested_location is not None else allowed_locations
+    else:
+        scoped_locations = allowed_locations
     query = db.query(Budget)
     if fiscal_year is not None:
         query = query.filter(Budget.fiscal_year == fiscal_year)
@@ -43,17 +48,17 @@ def listing(fiscal_year: int | None = None, status: str | None = None, search: s
         query = query.filter(Budget.status == status)
     if search:
         query = query.filter(Budget.name.ilike(f"%{search.strip()}%"))
-    if location is not None:
-        query = query.filter(Budget.lines.any(BudgetLine.location_id == location))
+    if scoped_locations:
+        query = query.filter(Budget.lines.any(BudgetLine.location_id.in_(scoped_locations)))
     total = query.count()
     items = []
     for budget in query.order_by(Budget.fiscal_year.desc(), Budget.id.desc()).offset((page-1)*page_size).limit(page_size):
-        scoped_lines = [l for l in budget.lines if location is None or l.location_id == location]
+        scoped_lines = [l for l in budget.lines if not scoped_locations or l.location_id in scoped_locations]
         item = BudgetService(db).serialize(budget)
         item.pop("lines")
         item["total_budget"] = sum((Decimal(l.budget_amount) for l in scoped_lines), Decimal(0))
         item["line_count"] = len(scoped_lines)
-        if location is not None and len(scoped_lines) != len(budget.lines):
+        if scoped_locations and len(scoped_lines) != len(budget.lines):
             item["allowed_actions"] = {}
         items.append(item)
     return serialize({"items": items, "total_items": total, "page": page, "page_size": page_size, "total_pages": ceil(total/page_size)})
@@ -76,10 +81,10 @@ def detail(budget_id: int, db: Session = Depends(get_db), user=Depends(view)):
     budget = db.get(Budget, budget_id)
     if not budget:
         raise HTTPException(404, "Budget not found")
-    location = assigned_location_id(user)
+    locations = assigned_location_ids(user)
     result = BudgetService(db).serialize(budget)
-    if location is not None:
-        lines = [line for line in result["lines"] if line["location_id"] == location]
+    if locations:
+        lines = [line for line in result["lines"] if line["location_id"] in locations]
         if not lines:
             raise HTTPException(404, "Budget not found for this location")
         if len(lines) != len(result["lines"]):

@@ -21,7 +21,7 @@ from app.models.purchase_requisition import PurchaseRequisition
 from app.services.ap_metrics import ap_metrics
 from app.services.finance_dashboard_service import FinanceDashboardService
 from app.services.purchasing_insights_service import PurchasingInsightsService
-from app.services.location_access import apply_location_scope, apply_warehouse_scope, assigned_location_id, resolve_location_id
+from app.services.location_access import apply_location_scope, apply_warehouse_scope, assigned_location_id, assigned_location_ids, resolve_location_id
 
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
@@ -131,11 +131,15 @@ def overview(
     year = year or local_today.year
     if month < 1 or month > 12 or year < 2026 or year > 2100:
         raise HTTPException(422, "Select a valid purchasing month and year")
+    location_ids = assigned_location_ids(user)
     location_id = assigned_location_id(user)
-    location = db.get(Location, location_id) if location_id else None
+    locations = db.query(Location).filter(Location.id.in_(location_ids)).all() if location_ids else []
     result = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "scope": {"location_id": location_id, "location_name": location.name if location else None},
+        "scope": {"location_id": location_id if len(location_ids) == 1 else None,
+                  "location_ids": location_ids,
+                  "location_name": locations[0].name if len(locations) == 1 else None,
+                  "location_names": [location.name for location in locations]},
         "purchasing": {},
         "inventory": None,
         "finance": None,
@@ -231,7 +235,7 @@ def overview(
         }
 
     if has_permission(user, "finance.view"):
-        payable, _ = ap_metrics(db, as_of_date=date.today(), location_id=location_id)
+        payable, _ = ap_metrics(db, as_of_date=date.today(), location_id=location_id if len(location_ids) <= 1 else None)
         result["finance"] = {
             "ap_outstanding": payable["total_outstanding_ap"],
             "ap_overdue": payable["overdue_ap"],

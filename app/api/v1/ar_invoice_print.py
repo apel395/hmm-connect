@@ -13,7 +13,7 @@ from app.models.sales_transaction import SalesTransaction
 from app.models.customer_payment import CustomerPayment
 from app.services.ar_invoice_service import scoped_receivables
 from app.services.audit import record_audit
-from app.services.location_access import assigned_location_id
+from app.services.location_access import assigned_location_ids
 
 router = APIRouter(prefix="/ar-invoice-print", tags=["AR Invoice Print"])
 view = require_permission("finance.view")
@@ -86,7 +86,7 @@ def resolved_layout(configuration, customer):
 
 def consolidated(user):
     # Legacy receivables have no location dimension; never imply a scoped read.
-    if assigned_location_id(user) is not None:
+    if assigned_location_ids(user):
         raise HTTPException(403, "Legacy AR invoices require consolidated finance access")
 
 

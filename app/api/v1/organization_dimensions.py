@@ -18,7 +18,7 @@ from app.schemas.organization_dimensions import (
 )
 from app.services import department_outlets
 from app.services.audit import record_audit
-from app.services.location_access import assigned_location_id
+from app.services.location_access import assigned_location_ids
 from app.services.organization_access import business_unit_scope, department_scope, resolve_organization_access
 
 
@@ -237,9 +237,9 @@ def list_locations(
     if business_unit_id is not None:
         validate_business_unit(db,business_unit_id,required=True)
         query=query.filter(Location.business_unit_id==business_unit_id)
-    location_id=assigned_location_id(user)
-    if location_id is not None:
-        query=query.filter(Location.id==location_id)
+    location_ids=assigned_location_ids(user)
+    if location_ids:
+        query=query.filter(Location.id.in_(location_ids))
     unit_scope=business_unit_scope(db,user)
     if unit_scope is not None:
         query=query.filter(Location.business_unit_id==unit_scope)

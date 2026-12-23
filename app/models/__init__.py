@@ -62,6 +62,7 @@ from app.models.tax import CompanyTaxProfile, TaxCredit
 from app.models.supplier_invoice import SupplierInvoice, SupplierInvoiceLine
 from app.models.supplier_product import SupplierProduct
 from app.models.user import User
+from app.models.user_location_access import UserLocationAccess
 from app.models.user_role import UserRole
 from app.models.warehouse import Warehouse
 from app.models.payment_voucher import PaymentVoucher, PaymentVoucherAllocation

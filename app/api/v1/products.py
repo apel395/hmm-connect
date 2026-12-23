@@ -33,7 +33,7 @@ from app.services.item_reference_cost import (
     serialize_item,
     validate_reference_profile,
 )
-from app.services.location_access import apply_location_scope, assigned_location_id
+from app.services.location_access import apply_location_scope, assigned_location_ids
 from app.models.warehouse import Warehouse
 
 router = APIRouter(prefix="/products", tags=["Products"])
@@ -505,10 +505,13 @@ def product_detail(product_id: int, db: Session = Depends(get_db), user=Depends(
     if product is None:
         raise HTTPException(status_code=404, detail="Item not found")
 
+    allowed_locations = assigned_location_ids(user)
+    order_location_filter = [PurchaseOrder.location_id.in_(allowed_locations)] if allowed_locations else []
+    receipt_location_filter = [GoodsReceipt.location_id.in_(allowed_locations)] if allowed_locations else []
     stock = []
     if product.inventory_treatment in {"STOCK", "PER_RECEIPT"}:
         inventory_rows = (db.query(Inventory).options(selectinload(Inventory.warehouse))
-                          .filter(Inventory.product_id == product_id, *([Inventory.warehouse.has(Warehouse.location_id == assigned_location_id(user))] if assigned_location_id(user) else []))
+                          .filter(Inventory.product_id == product_id, *([Inventory.warehouse.has(Warehouse.location_id.in_(allowed_locations))] if allowed_locations else []))
                           .order_by(Inventory.warehouse_id).all())
         stock = [{"warehouse_id": row.warehouse_id,
                   "warehouse": row.warehouse.name if row.warehouse else None,
@@ -519,7 +522,7 @@ def product_detail(product_id: int, db: Session = Depends(get_db), user=Depends(
               .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderItem.purchase_order_id)
               .join(Supplier, Supplier.id == PurchaseOrder.supplier_id)
               .filter(PurchaseOrderItem.product_id == product_id,
-                      PurchaseOrder.status.notin_(("DRAFT", "REJECTED", "CANCELLED", "EXPIRED")), *([PurchaseOrder.location_id == assigned_location_id(user)] if assigned_location_id(user) else []))
+                      PurchaseOrder.status.notin_(("DRAFT", "REJECTED", "CANCELLED", "EXPIRED")), *order_location_filter)
               .order_by(PurchaseOrder.order_date.desc(), PurchaseOrder.id.desc(), PurchaseOrderItem.id.desc())
               .limit(20).all())
     purchases = [{"order_id": order.id, "po_number": order.po_number,
@@ -529,7 +532,7 @@ def product_detail(product_id: int, db: Session = Depends(get_db), user=Depends(
 
     receipts = (db.query(GoodsReceiptItem, GoodsReceipt)
                 .join(GoodsReceipt, GoodsReceipt.id == GoodsReceiptItem.goods_receipt_id)
-                .filter(GoodsReceiptItem.product_id == product_id, GoodsReceipt.status == "POSTED", *([GoodsReceipt.location_id == assigned_location_id(user)] if assigned_location_id(user) else []))
+                .filter(GoodsReceiptItem.product_id == product_id, GoodsReceipt.status == "POSTED", *receipt_location_filter)
                 .order_by(GoodsReceipt.received_at.desc(), GoodsReceipt.id.desc(), GoodsReceiptItem.id.desc())
                 .limit(20).all())
     receiving = [{"receipt_id": receipt.id, "receipt_number": receipt.receipt_number,

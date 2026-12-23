@@ -21,7 +21,7 @@ from app.services.purchase_order_service import PurchaseOrderService
 from app.services.document_context import document_context, print_metadata
 from app.services.location_access import (
     apply_location_scope,
-    assigned_location_id,
+    assigned_location_ids,
     require_location_access,
     resolve_location_id,
 )
@@ -274,9 +274,9 @@ def list_purchase_orders(
 @router.get("/form-options")
 def purchase_order_form_options(db: Session = Depends(get_db), user=Depends(po_create_user)):
     location_query = db.query(Location).filter(Location.is_active.is_(True))
-    location_id = assigned_location_id(user)
-    if location_id is not None:
-        location_query = location_query.filter(Location.id == location_id)
+    location_ids = assigned_location_ids(user)
+    if location_ids:
+        location_query = location_query.filter(Location.id.in_(location_ids))
     return {
         "departments": [{"id": row.id, "code": row.code, "name": row.name} for row in db.query(Department).filter(Department.is_active.is_(True)).order_by(Department.name)],
         "locations": [{"id": row.id, "code": row.code, "name": row.name} for row in location_query.order_by(Location.name)],

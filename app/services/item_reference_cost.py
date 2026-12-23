@@ -6,17 +6,19 @@ from sqlalchemy import func
 from app.models.product import Product
 from app.models.goods_receipt import GoodsReceipt, GoodsReceiptItem
 from app.models.location import Location
-from app.services.location_access import assigned_location_id, apply_location_scope
+from app.services.location_access import assigned_location_ids, apply_location_scope, require_location_access
 
 
 def purchasing_unit(db, user, requested=None):
-    location_id = assigned_location_id(user)
-    if location_id:
-        location = db.get(Location, location_id)
-        unit_id = location.business_unit_id if location else None
-        if requested is not None and requested != unit_id:
+    location_ids = assigned_location_ids(user)
+    if location_ids:
+        locations = db.query(Location).filter(Location.id.in_(location_ids)).all()
+        units = {location.business_unit_id for location in locations if location.business_unit_id is not None}
+        if not units:
+            return requested
+        if requested is not None and requested not in units:
             raise HTTPException(403, "Item business unit is outside your assigned location")
-        return unit_id
+        return requested if requested in units else next(iter(units))
     return requested
 
 
@@ -65,9 +67,7 @@ def receipt_costs(db, product_ids, user, business_unit_id=None, location_id=None
         return {}
     query = _receipt_history_query(db, product_ids)
     if location_id is not None:
-        assigned = assigned_location_id(user)
-        if assigned is not None and assigned != location_id:
-            raise HTTPException(403, "Price history is outside your assigned location")
+        require_location_access(location_id, user)
         location = db.get(Location, location_id)
         query = query.filter(GoodsReceipt.location_id == location_id)
         unit_id = location.business_unit_id if location else None

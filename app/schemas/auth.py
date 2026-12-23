@@ -27,6 +27,7 @@ class UserSummary(BaseModel):
     business_unit_id: int | None = None
     department_id: int | None = None
     location_id: int | None = None
+    location_ids: list[int] = Field(default_factory=list)
     default_business_unit_id: int | None = None
     default_department_id: int | None = None
     default_location_id: int | None = None

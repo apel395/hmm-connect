@@ -63,6 +63,11 @@ def _user_summary(db: Session, user: User) -> UserSummary:
         if invalid_business_unit or invalid_location:
             resolved_department_id = None
 
+    access_location_ids = [location.id for location in (getattr(user, "access_locations", None) or [])]
+    if not access_location_ids:
+        fallback_location = user.default_location_id or user.location_id
+        if fallback_location is not None:
+            access_location_ids = [fallback_location]
     return UserSummary(
         id=user.id,
         username=user.username,
@@ -72,6 +77,7 @@ def _user_summary(db: Session, user: User) -> UserSummary:
         business_unit_id=resolved_business_unit_id,
         department_id=resolved_department_id,
         location_id=user.default_location_id or user.location_id,
+        location_ids=access_location_ids,
         default_business_unit_id=user.default_business_unit_id,
         default_department_id=user.default_department_id,
         default_location_id=user.default_location_id,

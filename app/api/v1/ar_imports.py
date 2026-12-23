@@ -23,7 +23,7 @@ from app.models.location_department import LocationDepartment
 from app.models.sales_transaction import SalesTransaction
 from app.models.user import User
 from app.services.ar_import_staging import HARD, issue, parse_catering_workbook
-from app.services.location_access import assigned_location_id
+from app.services.location_access import assigned_location_ids
 
 router = APIRouter(prefix="/ar-imports", tags=["AR Excel Import Staging"])
 reviewer = require_permission("finance.manage")
@@ -84,7 +84,7 @@ def validate_master_references(db: Session, user: User, rows: list[dict]) -> Non
             func.lower(JournalEntry.document_number).in_(invoice_numbers)
         ).all())
 
-    allowed_location = assigned_location_id(user)
+    allowed_locations = assigned_location_ids(user)
     for row in rows:
         problems = row["issues"]
         code = row["location_code"]
@@ -97,7 +97,7 @@ def validate_master_references(db: Session, user: User, rows: list[dict]) -> Non
             problems.append(issue("INVALID_CATERING_DIMENSIONS", "Location belongs to another Business Unit"))
         elif dept and (location.id, dept.id) not in links:
             problems.append(issue("INVALID_CATERING_DIMENSIONS", "Operasional department not mapped to this location"))
-        if location and allowed_location is not None and location.id != allowed_location:
+        if location and allowed_locations and location.id not in allowed_locations:
             problems.append(issue("LOCATION_ACCESS_DENIED", "User cannot stage invoices for this location"))
         key = row["invoice_number"].strip().lower()
         if key and key in existing_ar:

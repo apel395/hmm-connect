@@ -1,5 +1,5 @@
 from app.dependencies.authorization import is_superuser
-from app.services.location_access import assigned_location_id
+from app.services.location_access import assigned_location_ids
 from decimal import Decimal
 from math import ceil
 
@@ -22,7 +22,7 @@ warehouse_user = require_permission("stock_opname.manage")
 
 
 def _blind_count(user):
-    return user is not None and not is_superuser(user) and assigned_location_id(user) is not None
+    return user is not None and not is_superuser(user) and bool(assigned_location_ids(user))
 
 
 def _row(opname: StockOpname, user=None):

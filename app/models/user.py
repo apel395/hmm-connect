@@ -4,6 +4,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
+from app.models.user_location_access import UserLocationAccess
 from app.models.user_role import UserRole
 
 
@@ -64,6 +65,12 @@ class User(Base, TimestampMixin):
     location = relationship(
         "Location",
         back_populates="users", foreign_keys=[location_id],
+    )
+
+    access_locations = relationship(
+        "Location",
+        secondary=UserLocationAccess.__table__,
+        order_by="Location.code",
     )
 
     roles = relationship(

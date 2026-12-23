@@ -8,7 +8,7 @@ from app.models.bank_account import BankAccount
 from app.models.chart_of_account import ChartOfAccount
 from app.schemas.bank_account import BankAccountInput
 from app.services.organization_dimensions import validate_dimensions
-from app.services.location_access import assigned_location_id, enforce_location_access, resolve_location_id
+from app.services.location_access import assigned_location_ids, enforce_location_access, resolve_location_id
 
 router = APIRouter(prefix="/bank-accounts", tags=["Bank Accounts"])
 
@@ -58,9 +58,9 @@ def serialize(row: BankAccount):
 def listing(active_only: bool = False, funding_only: bool = False, db: Session = Depends(get_db), user=Depends(get_current_user)):
     access(user)
     query = db.query(BankAccount)
-    assigned = assigned_location_id(user)
-    if assigned is not None:
-        query = query.filter((BankAccount.location_id == assigned) | BankAccount.location_id.is_(None))
+    assigned = assigned_location_ids(user)
+    if assigned:
+        query = query.filter(BankAccount.location_id.in_(assigned) | BankAccount.location_id.is_(None))
     if active_only:
         query = query.filter(BankAccount.is_active.is_(True))
     if funding_only:
@@ -71,7 +71,7 @@ def listing(active_only: bool = False, funding_only: bool = False, db: Session =
 @router.post("", status_code=201)
 def create(data: BankAccountInput, db: Session = Depends(get_db), user=Depends(get_current_user)):
     access(user)
-    if assigned_location_id(user) is not None:
+    if assigned_location_ids(user):
         data.location_id = resolve_location_id(user, data.location_id)
     validate(db, data)
     row = BankAccount(**data.model_dump())
@@ -88,8 +88,8 @@ def update(bank_account_id: int, data: BankAccountInput, db: Session = Depends(g
     row = db.get(BankAccount, bank_account_id)
     if not row:
         raise HTTPException(404, "Bank account not found")
-    assigned = assigned_location_id(user)
-    if assigned is not None:
+    assigned = assigned_location_ids(user)
+    if assigned:
         if row.location_id is not None:
             enforce_location_access(user, row.location_id)
         data.location_id = resolve_location_id(user, data.location_id)

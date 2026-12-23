@@ -30,11 +30,13 @@ class UserResponse(BaseModel):
     is_active: bool
     department_id: int | None = None
     location_id: int | None = None
+    location_ids: list[int] = Field(default_factory=list)
     default_business_unit_id: int | None = None
     default_location_id: int | None = None
     default_department_id: int | None = None
     department: DepartmentSummary | None = None
     location: LocationSummary | None = None
+    access_locations: list[LocationSummary] = Field(default_factory=list)
     roles: list[RoleSummary] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
@@ -54,6 +56,7 @@ class UserCreate(BaseModel):
     is_active: bool = True
     department_id: int | None = None
     location_id: int | None = None
+    location_ids: list[int] = Field(default_factory=list)
     default_business_unit_id: int | None = None
     default_location_id: int | None = None
     default_department_id: int | None = None
@@ -88,6 +91,7 @@ class UserUpdate(BaseModel):
     is_active: bool | None = None
     department_id: int | None = None
     location_id: int | None = None
+    location_ids: list[int] | None = None
     default_business_unit_id: int | None = None
     default_location_id: int | None = None
     default_department_id: int | None = None
@@ -106,6 +110,17 @@ class UserUpdate(BaseModel):
     @classmethod
     def normalize_email(cls, value: str | None) -> str | None:
         return value.lower() if value is not None else None
+
+
+class UserLocationsUpdate(BaseModel):
+    location_ids: list[int] = Field(default_factory=list)
+
+    @field_validator("location_ids")
+    @classmethod
+    def reject_duplicate_locations(cls, value: list[int]) -> list[int]:
+        if len(value) != len(set(value)):
+            raise ValueError("location_ids must not contain duplicates")
+        return value
 
 
 class UserRolesUpdate(BaseModel):

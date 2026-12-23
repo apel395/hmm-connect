@@ -9,7 +9,7 @@ from app.core.database import get_db
 from app.dependencies.authorization import require_permission
 
 from app.services.year_end_service import YearEndService
-from app.services.location_access import assigned_location_id
+from app.services.location_access import assigned_location_ids
 
 router = APIRouter(
     prefix="/year-end",
@@ -26,7 +26,7 @@ def close_year(
     ),
 ):
 
-    if assigned_location_id(current_user) is not None:
+    if assigned_location_ids(current_user):
         raise HTTPException(403, "Year closing requires access to all locations")
     journal = YearEndService.close_year(
         db=db,

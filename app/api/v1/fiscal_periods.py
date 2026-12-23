@@ -18,7 +18,7 @@ from app.schemas.fiscal_period import (
 )
 from app.services.audit import record_audit
 from app.services.period_closing_service import PeriodClosingService
-from app.services.location_access import assigned_location_id
+from app.services.location_access import assigned_location_ids
 from app.services.fiscal_period_service import FiscalPeriodService
 
 router = APIRouter(prefix="/fiscal-periods", tags=["Fiscal Period"])
@@ -153,7 +153,7 @@ def create_period(
 
 @router.get("/{period_id}/closing-documents")
 def closing_documents(period_id:int,db:Session=Depends(get_db),current_user=Depends(manage_access)):
-    if assigned_location_id(current_user) is not None:
+    if assigned_location_ids(current_user):
         raise HTTPException(403,"Period closing requires access to all locations")
     period=PeriodClosingService.period(db,period_id)
     return {"items":unfinished_documents(db,current_user,period.start_date,period.end_date)}
@@ -165,7 +165,7 @@ def close_period(
     db: Session = Depends(get_db),
     current_user=Depends(manage_access),
 ):
-    if assigned_location_id(current_user) is not None:
+    if assigned_location_ids(current_user):
         raise HTTPException(403, "Closing a company accounting period requires access to all locations")
     period=PeriodClosingService.period(db,period_id)
     unfinished=unfinished_documents(db,current_user,period.start_date,period.end_date)
@@ -182,7 +182,7 @@ def reopen_period(
     db: Session = Depends(get_db),
     current_user=Depends(manage_access),
 ):
-    if assigned_location_id(current_user) is not None:
+    if assigned_location_ids(current_user):
         raise HTTPException(403, "Reopening a company accounting period requires access to all locations")
     result = PeriodClosingService.reopen(db, period_id, current_user, data.reason)
     db.commit()

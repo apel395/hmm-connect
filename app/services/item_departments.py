@@ -4,7 +4,7 @@ from app.models.item_department import ItemDepartment
 from app.models.department import Department
 from app.models.business_unit import BusinessUnit
 from app.models.location_department import LocationDepartment
-from app.services.location_access import assigned_location_id
+from app.services.location_access import assigned_location_ids
 
 
 def available(db):
@@ -16,9 +16,9 @@ def available(db):
 def options(db, user, catalog):
     query = db.query(Department).join(BusinessUnit, BusinessUnit.id == Department.business_unit_id).filter(Department.is_active.is_(True), BusinessUnit.is_active.is_(True))
     query = query.filter(BusinessUnit.name.ilike('%hotel%' if catalog == 'HOTEL' else '%catering%'))
-    loc = assigned_location_id(user)
-    if loc:
-        query = query.join(LocationDepartment, LocationDepartment.department_id == Department.id).filter(LocationDepartment.location_id == loc)
+    loc_ids = assigned_location_ids(user)
+    if loc_ids:
+        query = query.join(LocationDepartment, LocationDepartment.department_id == Department.id).filter(LocationDepartment.location_id.in_(loc_ids)).distinct()
     return query.order_by(Department.name).all()
 
 
