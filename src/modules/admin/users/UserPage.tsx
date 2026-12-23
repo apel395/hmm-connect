@@ -42,6 +42,7 @@ export default function UserPage() {
   const [isActive, setIsActive] = useState(true);
   const [departmentId, setDepartmentId] = useState("");
   const [locationId, setLocationId] = useState("");
+  const [locationIds, setLocationIds] = useState<number[]>([]);
   const [roleIds, setRoleIds] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -56,10 +57,13 @@ export default function UserPage() {
   }, [search]);
 
   useEffect(() => {
-    if (editor === "new") { setUsername(""); setEmail(""); setFullName(""); setPassword(""); setIsActive(true); setDepartmentId(""); setLocationId(""); setRoleIds([]); return; }
+    if (editor === "new") { setUsername(""); setEmail(""); setFullName(""); setPassword(""); setIsActive(true); setDepartmentId(""); setLocationId(""); setLocationIds([]); setRoleIds([]); return; }
     if (!detail.data) return;
-    setUsername(detail.data.username); setEmail(detail.data.email); setFullName(detail.data.full_name); setPassword(""); setIsActive(detail.data.is_active); setDepartmentId(detail.data.department_id ? String(detail.data.department_id) : ""); setLocationId(detail.data.location_id ? String(detail.data.location_id) : ""); setRoleIds(detail.data.role_ids);
+    const primaryLocationId = detail.data.location_id ?? detail.data.default_location_id ?? null;
+    setUsername(detail.data.username); setEmail(detail.data.email); setFullName(detail.data.full_name); setPassword(""); setIsActive(detail.data.is_active); setDepartmentId(detail.data.department_id ? String(detail.data.department_id) : ""); setLocationId(primaryLocationId ? String(primaryLocationId) : ""); setLocationIds(detail.data.location_ids?.length ? detail.data.location_ids : primaryLocationId ? [primaryLocationId] : []); setRoleIds(detail.data.role_ids);
   }, [detail.data, editor]);
+
+  const selectedLocationIds = Array.from(new Set([...locationIds, ...(locationId ? [Number(locationId)] : [])]));
 
   const visibleUsers = users.data?.items ?? [];
   const selectableIds = visibleUsers.filter((user) => user.id !== (currentUser as any)?.id).map((user) => user.id);
@@ -74,8 +78,9 @@ export default function UserPage() {
     if (editor !== "new" && password && password.length < 8) return toast.error("New password must be at least 8 characters.");
     setSaving(true);
     try {
-      if (editor === "new") await userApi.create({ username:username.trim(), email:email.trim(), full_name:fullName.trim(), password, is_active:isActive, department_id:departmentId?Number(departmentId):null, location_id:locationId?Number(locationId):null, role_ids:roleIds });
-      else if (typeof editor === "number") { await userApi.update(editor,{ username:username.trim(), email:email.trim(), full_name:fullName.trim(), ...(password ? { password } : {}), is_active:isActive, department_id:departmentId?Number(departmentId):null, location_id:locationId?Number(locationId):null }); await userApi.replaceRoles(editor,roleIds); }
+      const primaryLocationId = locationId ? Number(locationId) : selectedLocationIds[0] ?? null;
+      if (editor === "new") await userApi.create({ username:username.trim(), email:email.trim(), full_name:fullName.trim(), password, is_active:isActive, department_id:departmentId?Number(departmentId):null, location_id:primaryLocationId, location_ids:selectedLocationIds, role_ids:roleIds });
+      else if (typeof editor === "number") { await userApi.update(editor,{ username:username.trim(), email:email.trim(), full_name:fullName.trim(), ...(password ? { password } : {}), is_active:isActive, department_id:departmentId?Number(departmentId):null, location_id:primaryLocationId, location_ids:selectedLocationIds }); await userApi.replaceRoles(editor,roleIds); }
       await qc.invalidateQueries({queryKey:userKeys.all}); toast.success(editor==="new"?"User created.":"User updated."); setEditor(null);
     } catch (error:any) { toast.error(error?.response?.data?.detail?.message || error?.response?.data?.detail || "User could not be saved."); }
     finally { setSaving(false); }
@@ -141,7 +146,7 @@ export default function UserPage() {
                 <TBody>{visibleUsers.map((user)=><TR key={user.id}>
                   <TD><input type="checkbox" aria-label={`Select ${user.full_name}`} disabled={user.id===(currentUser as any)?.id} checked={selectedIds.includes(user.id)} onChange={(e)=>setSelectedIds((current)=>e.target.checked?[...current,user.id]:current.filter((id)=>id!==user.id))}/></TD>
                   <TD className="max-w-[260px]"><TableCellStack primary={user.full_name} secondary={`${user.username} · ${user.email}`}/></TD>
-                  <TD>{user.department?.name || user.location?.name ? <TableCellStack primary={user.department?.name || user.location?.name} secondary={user.department?.name ? user.location?.name : undefined}/> : "—"}</TD>
+                  <TD>{user.department?.name || user.access_locations?.length || user.location?.name ? <TableCellStack primary={user.department?.name || (user.access_locations?.length ? user.access_locations.map((l) => l.name).join(", ") : user.location?.name)} secondary={user.department?.name ? (user.access_locations?.length ? user.access_locations.map((l) => l.name).join(", ") : user.location?.name) : (user.access_locations && user.access_locations.length > 1 ? `${user.access_locations.length} locations` : undefined)}/> : "—"}</TD>
                   <TD><div className="flex max-w-sm flex-wrap gap-1">{user.roles.map((role)=><Badge key={role.id} variant="outline">{role.name}</Badge>)}</div></TD>
                   <TD><Badge variant={user.is_active?"success":"secondary"}>{user.is_active?"Active":"Inactive"}</Badge></TD>
                   <TD><div className="flex justify-end gap-2"><Button size="sm" variant="outline" onClick={()=>setEditor(user.id)}><Pencil size={14}/> Edit</Button><Button size="sm" variant="danger" disabled={user.id===(currentUser as any)?.id} onClick={()=>remove(user.id)}><Trash2 size={14}/> Delete</Button></div></TD>
@@ -163,7 +168,14 @@ export default function UserPage() {
                 <div><Label required>Email</Label><Input type="email" value={email} onChange={(e)=>setEmail(e.target.value)}/></div>
                 <div><Label required={editor==="new"}>{editor==="new"?"Password":"New Password"}</Label><Input type="password" value={password} onChange={(e)=>setPassword(e.target.value)} placeholder={editor==="new"?"Minimum 8 characters":"Leave blank to keep current password"}/></div>
                 <div><Label>Department</Label><select className={`${FORM_UI.controlBase} ${FORM_UI.density.compact.control} mt-1`} value={departmentId} onChange={(e)=>setDepartmentId(e.target.value)}><option value="">None</option>{(departments.data??[]).map((d)=><option key={d.id} value={d.id}>{d.code} - {d.name}</option>)}</select></div>
-                <div><Label>Location</Label><select className={`${FORM_UI.controlBase} ${FORM_UI.density.compact.control} mt-1`} value={locationId} onChange={(e)=>setLocationId(e.target.value)}><option value="">None</option>{(locations.data??[]).map((l)=><option key={l.id} value={l.id}>{l.code} - {l.name}</option>)}</select></div>
+                <div><Label>Primary Location</Label><select className={`${FORM_UI.controlBase} ${FORM_UI.density.compact.control} mt-1`} value={locationId} onChange={(e)=>{const next=e.target.value; setLocationId(next); if (next) setLocationIds((current)=>current.includes(Number(next))?current:[...current, Number(next)]);}}><option value="">None</option>{(locations.data??[]).map((l)=><option key={l.id} value={l.id}>{l.code} - {l.name}</option>)}</select></div>
+              </div>
+              <div>
+                <Label>Location Access</Label>
+                <p className="text-xs text-slate-500">Select every site this user may work in. The primary location is included automatically.</p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {(locations.data??[]).map((l)=><label key={l.id} className="flex items-center gap-2 rounded border p-2 text-sm"><input type="checkbox" checked={selectedLocationIds.includes(l.id)} onChange={(e)=>setLocationIds((current)=>e.target.checked?Array.from(new Set([...current, l.id])):current.filter((id)=>id!==l.id && id!==(locationId?Number(locationId):-1)))}/><span>{l.code} - {l.name}</span></label>)}
+                </div>
               </div>
               <label className="flex items-center gap-2"><input type="checkbox" checked={isActive} onChange={(e)=>setIsActive(e.target.checked)}/> Active user</label>
               <div><Label>Roles</Label><div className="mt-2 grid gap-2 sm:grid-cols-2">{(roles.data??[]).map((role)=><label key={role.id} className="flex items-center gap-2 rounded border p-3 text-sm"><input type="checkbox" checked={roleIds.includes(role.id)} onChange={(e)=>setRoleIds((current)=>e.target.checked?[...current,role.id]:current.filter((id)=>id!==role.id))}/><span>{role.name}</span></label>)}</div></div>

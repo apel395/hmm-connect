@@ -32,8 +32,11 @@ export interface AdminUser {
   is_active: boolean;
   department_id?: number | null;
   location_id?: number | null;
+  default_location_id?: number | null;
+  location_ids?: number[];
   department?: UserDepartment | null;
   location?: UserLocation | null;
+  access_locations?: UserLocation[];
   roles: UserRole[];
   created_at: string;
   updated_at: string;
@@ -51,6 +54,7 @@ export interface UserCreatePayload {
   is_active?: boolean;
   department_id?: number | null;
   location_id?: number | null;
+  location_ids?: number[];
   role_ids: number[];
 }
 
@@ -62,4 +66,5 @@ export interface UserDetailsUpdate {
   is_active?: boolean;
   department_id?: number | null;
   location_id?: number | null;
+  location_ids?: number[];
 }
