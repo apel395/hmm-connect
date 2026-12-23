@@ -278,7 +278,7 @@ export default function StockAdjustmentPage() {
         <Card className="p-4"><div className="text-xs uppercase tracking-wide text-slate-500">Voided</div><div className="mt-2 text-2xl font-bold text-slate-500">{num(statusCounts.VOID ?? 0)}</div></Card>
       </div>
 
-      <Card className="p-4 print:hidden">
+      <Card className="inventory-filter-card p-4 print:hidden">
         <div className="grid gap-3 md:grid-cols-[1fr_200px_220px_auto]">
           <input className={input} placeholder="Search number, reason or warehouse" value={search} onChange={(e) => setSearch(e.target.value)} />
           <select className={input} value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -339,7 +339,7 @@ export default function StockAdjustmentPage() {
       </Card>
 
       <Dialog open={dialogOpen} onOpenChange={(open: boolean) => { if (!saving) setDialogOpen(open); setFormError(""); }}>
-        <DialogContent className="max-w-4xl">
+        <DialogContent className="inventory-ui-dialog max-w-4xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><Boxes className="h-5 w-5 text-[#0F6758]" />{editing ? `Edit ${editing.adjustment_number}` : "New Stock Adjustment"}</DialogTitle>
           </DialogHeader>
@@ -418,7 +418,7 @@ export default function StockAdjustmentPage() {
       </Dialog>
 
       <Dialog open={detailId !== null} onOpenChange={(open: boolean) => { if (!open) setDetailId(null); }}>
-        <DialogContent>
+        <DialogContent className="inventory-ui-dialog">
           <DialogHeader><DialogTitle className="flex items-center gap-2"><Eye className="h-5 w-5 text-[#0F6758]" />{detail?.adjustment_number ?? "Stock Adjustment"}</DialogTitle></DialogHeader>
           <DialogBody>
             {detailQuery.isLoading || !detail ? <Loading /> : (

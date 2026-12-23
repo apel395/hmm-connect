@@ -28,6 +28,8 @@ export default function DataWorkspace({ area, children, className = "", defaultD
   const customLayout = classes.has("gl-data-first") || classes.has("balance-sheet-workspace") || classes.has("pl-report-workspace");
   classes.add("data-workspace");
   if (!customLayout) classes.add("data-first");
+  // Shared compact GL-style desktop layout for every Inventory module screen. Stock uses its own worksheet class.
+  if (area === "Inventory") classes.add("inventory-module-workspace");
   return <DataWorkspaceContext.Provider value={{ area, dense, toggleDensity }}>
     <section className={[...classes].join(" ")} data-density={dense ? "dense" : "compact"} aria-label={`${area} workspace`}>
       {children}

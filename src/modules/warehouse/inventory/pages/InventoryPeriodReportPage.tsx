@@ -370,7 +370,7 @@ export default function InventoryPeriodReportPage() {
         }
       />
       <WorkspaceFilters context={`${context} · ${measure === "value" ? "Value (IDR)" : "Quantity"}`}>
-      <Card className="flex flex-wrap items-end gap-3 p-3">
+      <Card className="inventory-filter-card flex flex-wrap items-end gap-3 p-3">
         <label className="flex flex-col gap-1 text-xs">
           From
           <input
