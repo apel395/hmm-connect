@@ -1,15 +1,21 @@
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
+from runpy import run_path
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.dependencies.authorization import is_superuser
+from app.dependencies.authorization import has_permission, is_superuser
+from app.api.v1.approvals import approval_inbox
 from app.api.v1.organization_dimensions import require_access
 from app.models import Base
-from app.models.approval_request import ApprovalRequestStep
+from app.models.approval_request import ApprovalRequest, ApprovalRequestStep
+from app.models.approval_workflow import ApprovalWorkflow, ApprovalWorkflowStep
 from app.models.chart_of_account import ChartOfAccount
 from app.models.location import Location
 from app.models.journal_entry import JournalEntry
@@ -22,6 +28,7 @@ from app.services.approval import (
     MARKET_LIST_APPROVAL_CHAIN,
     WORKFLOW_CHAINS,
     can_user_decide_step,
+    start_approval,
 )
 from app.services.financial_statement_service import FinancialStatementService
 from app.services.finance_dashboard_service import FinanceDashboardService
@@ -72,7 +79,63 @@ def test_approval_chains_match_each_document_flow():
     assert WORKFLOW_CHAINS["PO_APPROVAL"] == MANAGER_APPROVAL_CHAIN
     assert [step[2] for step in LOCAL_APPROVAL_CHAIN] == ["STORE", "CHEF", "PM/CAMP BOSS"]
     assert [step[2] for step in MARKET_LIST_APPROVAL_CHAIN] == ["CHEF", "PM/CAMP BOSS"]
-    assert [step[2] for step in MANAGER_APPROVAL_CHAIN] == ["HO PURCHASING", "FINANCE", "GENERAL MANAGER"]
+    assert [step[2] for step in MANAGER_APPROVAL_CHAIN] == ["HO PURCHASING", "COST CONTROL", "GENERAL MANAGER"]
+
+
+def test_po_cost_control_migration_routes_open_steps_and_preserves_history():
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    migration = run_path(str(Path(__file__).resolve().parents[1] / "alembic/versions/20261208_po_cost_control.py"))
+    with sessionmaker(bind=engine)() as db:
+        finance = user_with_role("FINANCE")
+        cost_control = user_with_role("COST_CONTROL")
+        purchasing = user_with_role("HO PURCHASING")
+        gm = user_with_role("GENERAL MANAGER")
+        workflow = ApprovalWorkflow(code="PO_APPROVAL", name="PO", entity_type="PURCHASE_ORDER", steps=[
+            ApprovalWorkflowStep(step_order=1, name="Head Office Purchasing Approval", approver_role=purchasing.roles[0]),
+            ApprovalWorkflowStep(step_order=2, name="Finance Approval", approver_role=finance.roles[0]),
+            ApprovalWorkflowStep(step_order=3, name="General Manager Approval", approver_role=gm.roles[0]),
+        ])
+
+        def request(entity_id, status, step_status):
+            return ApprovalRequest(
+                workflow=workflow, entity_type="PURCHASE_ORDER", entity_id=entity_id,
+                created_by=purchasing, status=status, current_step_order=2 if status == "PENDING" else None,
+                steps=[ApprovalRequestStep(step_order=2, name="Finance Approval",
+                    approver_role_name="FINANCE", status=step_status,
+                    approved_by=finance if step_status == "APPROVED" else None)],
+            )
+
+        pending = request(1, "PENDING", "PENDING")
+        waiting = request(2, "PENDING", "WAITING")
+        decided = request(3, "PENDING", "APPROVED")
+        finished = request(4, "APPROVED", "APPROVED")
+        db.add_all([finance, cost_control, purchasing, gm, pending, waiting, decided, finished])
+        db.commit()
+
+        with Operations.context(MigrationContext.configure(db.connection())):
+            migration["upgrade"]()
+        db.commit()
+
+        assert db.query(Role).count() == 4
+        assert has_permission(cost_control, "po.view")
+        assert has_permission(cost_control, "po.approve")
+        assert workflow.steps[1].approver_role is cost_control.roles[0]
+        for document in (pending, waiting):
+            assert document.steps[0].name == "Cost Control Approval"
+            assert document.steps[0].approver_role_name == "COST_CONTROL"
+        for document in (decided, finished):
+            assert document.steps[0].name == "Finance Approval"
+            assert document.steps[0].approved_by is finance
+        assert can_user_decide_step(pending.steps[0], cost_control)
+        assert not can_user_decide_step(pending.steps[0], finance)
+        assert approval_inbox("pending", 1, 20, db, cost_control)["total_items"] == 1
+        assert approval_inbox("pending", 1, 20, db, finance)["total_items"] == 0
+        new_request = start_approval(db, entity_type="PURCHASE_ORDER", entity_id=5,
+                                     workflow_code="PO_APPROVAL", user=purchasing)
+        assert [step.approver_role_name for step in new_request.steps] == [
+            "HO PURCHASING", "COST_CONTROL", "GENERAL MANAGER",
+        ]
 
 
 def test_local_approval_rejects_wrong_location():
