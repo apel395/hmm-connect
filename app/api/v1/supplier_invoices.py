@@ -528,4 +528,6 @@ def actions(invoice_id: int, db: Session = Depends(get_db), user=Depends(invoice
 
 @router.get("/{invoice_id}/print")
 def printable(invoice_id: int, db: Session = Depends(get_db), user=Depends(invoice_view_user)):
-    return {**result(db, get(db, invoice_id, user), user), "document_type": "Supplier Invoice", **print_metadata(user)}
+    invoice = get(db, invoice_id, user)
+    document_type = "Service Invoice" if invoice.source_type == "SERVICE" else "Supplier Invoice"
+    return {**result(db, invoice, user), "document_type": document_type, **print_metadata(user)}

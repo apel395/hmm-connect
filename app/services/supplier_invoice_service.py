@@ -262,7 +262,12 @@ class SupplierInvoiceService:
                 raise HTTPException(409, "Supplier invoice receipt lines span multiple locations")
             resolved=locations.pop()
         if resolved is None:
-            raise HTTPException(409, "Supplier invoice has no resolvable work location. Repair its source transaction before finance processing.")
+            # Direct and service invoices are not backed by a Receiving or PO;
+            # their work location is the explicitly selected invoice location.
+            if not receipt and not purchase_order and not receipts:
+                resolved = invoice.location_id
+            if resolved is None:
+                raise HTTPException(409, "Supplier invoice has no resolvable work location. Repair its source transaction before finance processing.")
         if invoice.location_id is not None and invoice.location_id != resolved:
             raise HTTPException(409, "Supplier invoice location does not match its source transaction")
         invoice.location_id=resolved
@@ -318,6 +323,41 @@ class SupplierInvoiceService:
         supplier = self.db.get(Supplier, data.supplier_id)
         if not supplier:
             raise HTTPException(404, "Supplier not found")
+
+        if data.source_type == "SERVICE":
+            if data.purchase_order_id or data.goods_receipt_id:
+                raise HTTPException(422, field_error(
+                    "SERVICE_SOURCE_NOT_ALLOWED",
+                    "Service invoices cannot be linked to a Purchase Order or Receiving Report",
+                    "source_type",
+                    "Create service invoices without a Purchase Order or Receiving Report.",
+                ))
+            for index, line in enumerate(data.lines):
+                if line.product_id or line.goods_receipt_item_id or line.purchase_order_item_id:
+                    raise HTTPException(422, field_error(
+                        "SERVICE_LINE_INVENTORY_LINK",
+                        "Service invoice lines cannot reference stock items or receiving links",
+                        f"lines[{index}]",
+                        "Describe the service manually instead of selecting a stock item or receiving line.",
+                    ))
+                if not line.account_id:
+                    raise HTTPException(422, field_error(
+                        "SERVICE_ACCOUNT_REQUIRED",
+                        "Service invoice line requires an expense or fixed asset account",
+                        f"lines[{index}].account_id",
+                        "Select an expense or fixed asset account for this service line.",
+                    ))
+                resolver = DirectCoaService(self.db)
+                try:
+                    account = resolver.account(line.account_id, f"Service invoice line {index + 1}")
+                    resolver.validate_invoice_debit(account, inventory=False)
+                except HTTPException as exc:
+                    raise HTTPException(422, field_error(
+                        "SERVICE_ACCOUNT_INVALID",
+                        str(exc.detail),
+                        f"lines[{index}].account_id",
+                        str(exc.detail),
+                    )) from exc
 
         vendor_reference = (data.supplier_invoice_number or "").strip()
         if vendor_reference:

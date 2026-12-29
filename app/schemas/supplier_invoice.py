@@ -69,7 +69,7 @@ class SupplierInvoiceInput(BaseModel):
     other_fee_account_id: int | None = None
     total_amount: Decimal | None = Field(default=None, ge=0)
     notes: str | None = None
-    source_type: Literal["LIVE", "HISTORICAL_IMPORT"] = "LIVE"
+    source_type: Literal["LIVE", "HISTORICAL_IMPORT", "SERVICE"] = "LIVE"
     lines: list[SupplierInvoiceLineInput]
 
     @model_validator(mode="after")
