@@ -30,6 +30,8 @@ import CurrencyInput from "@/components/form/CurrencyInput";
 import FormRecoveryActions from "@/components/form/FormRecoveryActions";
 import SearchableSelect from "@/components/form/SearchableSelect";
 import DataWorkspace from "@/components/workspace/DataWorkspace";
+import WorkspaceSectionNavigation from "@/components/workspace/WorkspaceSectionNavigation";
+import { cashBankTabs } from "./cashBankTabs";
 import { FORM_UI } from "@/config/formUi";
 import { listDepartments, listLocations } from "@/modules/admin/organization/api";
 import { getAllAccountLookup } from "@/modules/master/chart-of-accounts/api";
@@ -403,6 +405,7 @@ export default function CashierPage() {
 
   return (
     <DataWorkspace area="Accounting" className="data-first">
+      <WorkspaceSectionNavigation title="Cash & Bank" tabs={cashBankTabs} />
       <div className="print-document space-y-2">
         <PageHeader
           title="Petty Cash"

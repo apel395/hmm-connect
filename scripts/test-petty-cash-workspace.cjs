@@ -39,8 +39,9 @@ async function run() {
   assert.ok(!routes.includes("<CashierPage petty />"), "the old petty prop is no longer used");
 
   const workspace = read("src/modules/finance/cash-flow/CashBankWorkspacePage.tsx");
-  assert.ok(!workspace.includes("General Cashier"), "workspace tabs no longer expose General Cashier");
-  assert.ok(workspace.includes('label: "Petty Cash"'), "workspace keeps the Petty Cash tab");
+  const tabs = read("src/modules/finance/cash-flow/cashBankTabs.ts");
+  assert.ok(!workspace.includes("General Cashier") && !tabs.includes("General Cashier"), "workspace tabs no longer expose General Cashier");
+  assert.ok(workspace.includes('cashBankTabs') && tabs.includes('label: "Petty Cash"'), "workspace keeps the Petty Cash tab");
 
   const page = read("src/modules/finance/cash-flow/CashierPage.tsx");
   assert.ok(page.includes("petty_cash: true"), "page still uses the backend petty filter");
