@@ -73,6 +73,13 @@ assert.equal(Object.hasOwn(payload.lines[0], "id"), false, "line id is not submi
 assert.equal(Object.hasOwn(payload.lines[0], "fixed_asset"), false, "display-only line state is not submitted");
 assert.equal(payload.lines[0].description, "Item");
 
+const servicePayload = buildInvoicePayload({ ...form, source_type: "SERVICE", purchase_order_id: null, goods_receipt_id: null, lines: [line({ product_id: undefined, product_name: undefined, description: "Monthly internet service", account_id: 44 })] }, { tax: 0 });
+assert.equal(servicePayload.source_type, "SERVICE", "service invoice source type reaches the API");
+assert.equal(servicePayload.purchase_order_id, null, "service invoice has no PO link");
+assert.equal(servicePayload.goods_receipt_id, null, "service invoice has no receiving link");
+assert.equal(servicePayload.lines[0].account_id, 44, "service line carries its expense or fixed asset account");
+assert.equal(servicePayload.lines[0].description, "Monthly internet service");
+
 const correctedLines = [line({ is_taxable: false, tax_rate: 0 })];
 const synced = withSyncedDocumentTotal(form, correctedLines, totals.total);
 assert.equal(synced.supplier_document_total, 105, "document total follows PPN correction");

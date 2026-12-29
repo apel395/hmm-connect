@@ -134,6 +134,14 @@ async function run() {
   assert.doesNotMatch(invoiceList, /failSubmit\([^\n]*"tax_invoice_(?:number|date)"\)/);
   assert.ok(invoiceList.includes("Document Total does not match the recalculated Invoice Total"), "document-total guard is preserved");
   assert.ok(invoiceList.includes("withSyncedDocumentTotal"), "stale-total sync is preserved");
+  assert.ok(invoiceList.includes("Service Invoice"), "AP exposes the service invoice creation action");
+  assert.ok(invoiceList.includes('openCreate("SERVICE")'), "service invoice opens in service mode");
+  assert.ok(invoiceList.includes('source_type: mode === "SERVICE" ? "SERVICE" : "LIVE"'), "service invoices are tagged as SERVICE");
+  assert.ok(invoiceList.includes("Each service line needs an expense or 100-600 fixed asset account."), "service lines require an expense or fixed asset account");
+  assert.ok(invoiceList.includes('data-field={`lines[${index}].account_id`}'), "service account errors target the line account picker");
+  assert.ok(invoiceList.includes('source_type: filterSourceType'), "service invoice filter reaches the backend query");
+  assert.ok(read("src/modules/finance/supplier-invoices/SupplierInvoiceDetailPage.tsx").includes('variant="info">Service Invoice'), "service invoice detail is clearly labelled");
+  assert.ok(read("src/modules/finance/AccountingPrintPage.tsx").includes('isServiceInvoice ? "Service Invoice" : "Supplier Invoice"'), "service invoice print uses its own document title");
 
   const voucherDetail = read("src/modules/finance/payment-vouchers/pages/PaymentVoucherDetailPage.tsx");
   for (const action of ["can_submit", "can_approve", "can_reject", "can_void", "can_print"]) {

@@ -175,6 +175,7 @@ export type EligibleReceiptSource = {
 export type SupplierInvoiceQuery = FinancePageParams & {
   supplier_id?: number;
   location_id?: number;
+  source_type?: string;
   payment_status?: RawPaymentStatus;
 };
 

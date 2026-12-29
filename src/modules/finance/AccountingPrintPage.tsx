@@ -18,8 +18,9 @@ export default function AccountingPrintPage({ kind }: { kind: "supplier-invoices
   const data = query.data as any;
   const isJournal = kind === "journal-entries";
   const isPayment = kind === "payments";
+  const isServiceInvoice = kind === "supplier-invoices" && data.source_type === "SERVICE";
   const rows: any[] = isPayment ? (data.allocations ?? []) : (data.lines ?? []);
-  const title = isPayment ? "Payment" : isJournal ? "Journal Voucher" : "Supplier Invoice";
+  const title = isPayment ? "Payment" : isJournal ? "Journal Voucher" : isServiceInvoice ? "Service Invoice" : "Supplier Invoice";
   const documentNumber = data.journal_number || data.payment_number || data.internal_invoice_number;
   const documentDate = data.journal_date || data.posting_date || data.payment_date || data.invoice_date;
 
@@ -44,7 +45,7 @@ export default function AccountingPrintPage({ kind }: { kind: "supplier-invoices
     { label: "SUPPLIER", value: data.supplier_name },
     { label: "SUPPLIER INVOICE #", value: data.supplier_invoice_number },
     { label: "PO #", value: data.purchase_order_number },
-    { label: "RECEIVING #", value: data.receipt_number },
+    { label: isServiceInvoice ? "SOURCE" : "RECEIVING #", value: isServiceInvoice ? "Service Invoice (no Receiving required)" : data.receipt_number },
     { label: "BUSINESS UNIT", value: data.business_unit_name ?? (data.business_unit_id ? `#${data.business_unit_id}` : undefined) },
     { label: "LOCATION", value: data.location_name ?? (data.location_id ? `#${data.location_id}` : undefined) },
     { label: "DEPARTMENT", value: data.department_name ?? (data.department_id ? `#${data.department_id}` : undefined) },
