@@ -119,3 +119,21 @@ def test_generic_journal_route_cannot_post_unassigned_cashier_for_department_use
     restricted=SimpleNamespace(id=2,roles=[SimpleNamespace(name='DEPARTMENT')],default_location_id=l.id,default_department_id=d.id)
     with pytest.raises(HTTPException):journals.post_locked_journal(s,journal=s.get(JournalEntry,created['id']),user=restricted)
     assert not s.query(GeneralLedger).count()
+
+
+def test_multi_location_cash_flow_reports_and_cashier_listing_load(db):
+    s,u,l,d,a=db
+    value=data(db);created=cashier.create(value,s,ADMIN);cashier.post(created['id'],s,ADMIN)
+    user=SimpleNamespace(
+        id=2,
+        roles=[SimpleNamespace(name='FINANCE',permissions=[SimpleNamespace(code='finance.view')])],
+        default_location_id=l.id,location_id=l.id,access_locations=[l],
+    )
+    accounts=cash_flow.accounts(date_from=date(2026,1,1),date_to=date(2026,1,31),db=s,user=user)
+    petty=next(x for x in accounts if x['account_id']==a[2].id)
+    assert petty['total_outflow']==30 and petty['total_inflow']==0
+    activity=cash_flow.activity(a[2].id,page=1,page_size=100,db=s,user=user)
+    assert activity['total_items']==1
+    statement=cash_flow.statement(date_from=date(2026,1,1),date_to=date(2026,1,31),db=s,user=user)
+    assert statement['closing_cash']==Decimal('-30') and statement['net_change_in_cash']==Decimal('-30')
+    assert cashier.listing(date(2026,1,1),date(2026,1,31),petty_cash=True,page=1,page_size=100,db=s,user=user)['total_items']==1

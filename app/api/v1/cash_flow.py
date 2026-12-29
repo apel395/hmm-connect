@@ -14,6 +14,9 @@ router=APIRouter(prefix="/cash-flow",tags=["Cash Flow"])
 def access(user):
     if not has_permission(user, "finance.view"):raise HTTPException(403,"Finance access required")
 def subtypes(value):return [x.strip().upper() for x in value.split(",") if x.strip()] if value else None
+def service_scope(scope):
+    # CashFlowService currently filters by the resolved primary location only.
+    return {key: value for key, value in scope.items() if key != "location_ids"}
 
 @router.get("")
 def legacy(posting_date_from:date|None=None,posting_date_to:date|None=None,db:Session=Depends(get_db),user=Depends(get_current_user)):return statement(posting_date_from,posting_date_to,None,None,db,user)
@@ -24,14 +27,14 @@ def accounts(date_from:date|None=None,date_to:date|None=None,location_id:int|Non
     if date_from and date_to and date_from > date_to: raise HTTPException(422,'From date must be before To date')
     from app.services.organization_access import resolve_organization_access
     scope=resolve_organization_access(db,user,location_id=location_id)
-    return CashFlowService(db).accounts_summary(date_from,date_to,**scope)
+    return CashFlowService(db).accounts_summary(date_from,date_to,**service_scope(scope))
 
 @router.get("/accounts/{account_id}/activity")
 def activity(account_id:int,page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=100),date_from:date|None=None,date_to:date|None=None,search:str|None=None,direction:str|None=None,reference_type:str|None=None,cash_flow_category:str|None=None,db:Session=Depends(get_db),user=Depends(get_current_user)):
     access(user)
     from app.services.organization_access import resolve_organization_access
     scope=resolve_organization_access(db,user)
-    try:return CashFlowService(db).activity(account_id,page,page_size,date_from,date_to,search,direction,reference_type,cash_flow_category,**scope)
+    try:return CashFlowService(db).activity(account_id,page,page_size,date_from,date_to,search,direction,reference_type,cash_flow_category,**service_scope(scope))
     except ValueError as exc:raise HTTPException(404,str(exc)) from exc
 
 @router.get("/summary")
@@ -52,7 +55,7 @@ def timeline(date_from:date|None=None,date_to:date|None=None,interval:str=Query(
 def statement(date_from:date|None=None,date_to:date|None=None,account_id:int|None=None,location_id:int|None=None,business_unit_id:int|None=None,db:Session=Depends(get_db),user=Depends(get_current_user)):
     access(user);
     from app.services.organization_access import resolve_organization_access
-    scope=resolve_organization_access(db,user,location_id=location_id,business_unit_id=business_unit_id)
+    scope=service_scope(resolve_organization_access(db,user,location_id=location_id,business_unit_id=business_unit_id))
     svc=CashFlowService(db);summary_data=svc.summary(date_from,date_to,account_id,**scope);sections={key:defaultdict(lambda:{"inflow":ZERO,"outflow":ZERO}) for key in ("OPERATING","INVESTING","FINANCING","UNCLASSIFIED")}
     for m in svc.movements(date_from,date_to,account_id,**scope):
         if m["direction"]=="TRANSFER":continue

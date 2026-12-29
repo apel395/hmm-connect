@@ -65,7 +65,7 @@ def scoped_query(db, user, location_id=None):
     scope = resolve_organization_access(db, user, location_id=location_id)
     query = db.query(JournalEntry).filter(JournalEntry.reference_type == SOURCE)
     for key, value in scope.items():
-        if value is not None:
+        if key != 'location_ids' and value is not None:
             column = effective_business_unit(JournalEntry.business_unit_id, JournalEntry.location_id) if key == 'business_unit_id' else getattr(JournalEntry, key)
             query = query.filter(column == value)
     return query
@@ -115,7 +115,7 @@ def set_draft(db, journal, data, user):
     if scope['business_unit_id'] is None:
         location = db.get(Location, scope['location_id'])
         scope['business_unit_id'] = location.business_unit_id if location else None
-    data = data.model_copy(update=scope)
+    data = data.model_copy(update={key: value for key, value in scope.items() if key != 'location_ids'})
     validate_dimensions(db, data.business_unit_id, data.location_id, data.department_id)
     cash, other = validate_accounts(db, data)
     journal.posting_date = data.posting_date
