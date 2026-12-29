@@ -41,11 +41,14 @@ import { todayLocal } from "@/utils/dateConstraints";
 type Journal = {
   id: number;
   journal_number: string;
-  document_type: string;
+  document_type?: string | null;
+  reference_type?: string | null;
+  operation?: string | null;
+  entry?: { operation?: string | null } | null;
   posting_date: string;
   description: string;
   total_debit: string;
-  status: string;
+  status?: string | null;
 };
 
 type CashSummary = {
@@ -116,21 +119,28 @@ const money = (value: unknown) =>
     maximumFractionDigits: 2,
   });
 
-const titleCase = (value: string) =>
-  value
+const titleCase = (value: unknown, fallback = "Cash entry") => {
+  const text = String(value ?? "").trim();
+  if (!text) return fallback;
+  return text
     .toLowerCase()
     .replaceAll("_", " ")
     .replace(/\b\w/g, (character) => character.toUpperCase());
-
-const eventLabel = (documentType: string) => {
-  const operation = documentType.replace("CASHIER_", "");
-  return EVENT_LABELS[operation] ?? titleCase(operation);
 };
 
-const statusLabel = (status: string) =>
-  ({ POSTED: "Posted", DRAFT: "Draft", VOID: "Voided", VOIDED: "Voided" }[status] ?? titleCase(status));
+const eventLabel = (entry: Pick<Journal, "document_type" | "operation" | "entry">) => {
+  const source = entry.document_type
+    || (entry.entry?.operation ? `CASHIER_${entry.entry.operation}` : entry.operation)
+    || "";
+  if (!source) return "Cash entry";
+  const operation = String(source).replace(/^CASHIER_/, "");
+  return EVENT_LABELS[operation] ?? titleCase(operation, "Cash entry");
+};
 
-const statusVariant = (status: string): BadgeVariant => {
+const statusLabel = (status?: string | null) =>
+  ({ POSTED: "Posted", DRAFT: "Draft", VOID: "Voided", VOIDED: "Voided" }[String(status ?? "")] ?? titleCase(status, "Unknown"));
+
+const statusVariant = (status: string | null | undefined): BadgeVariant => {
   if (status === "POSTED") return "success";
   if (status === "DRAFT") return "warning";
   if (status === "VOID" || status === "VOIDED") return "danger";
@@ -281,7 +291,7 @@ export default function CashierPage() {
           rows: book.items.map((item) => [
             item.journal_number,
             item.posting_date,
-            eventLabel(item.document_type),
+            eventLabel(item),
             item.description,
             money(item.total_debit),
             statusLabel(item.status),
@@ -555,7 +565,7 @@ export default function CashierPage() {
                       </TD>
                       <TD>{entry.posting_date}</TD>
                       <TD>
-                        <Badge variant="outline">{eventLabel(entry.document_type)}</Badge>
+                        <Badge variant="outline">{eventLabel(entry)}</Badge>
                       </TD>
                       <TD className="max-w-md truncate" title={entry.description}>
                         {entry.description}

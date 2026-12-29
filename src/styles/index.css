@@ -2633,3 +2633,8 @@ h6 {
     line-height: 11px;
   }
 }
+
+/* Cash & Bank day-ledger overview: fills the main workspace pane on desktop. */
+@media screen and (min-width: 1024px) {
+  .data-workspace > .cash-bank-workspace { flex: 1 1 0 !important; min-height: 0; }
+}
