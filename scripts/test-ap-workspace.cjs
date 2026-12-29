@@ -138,7 +138,9 @@ async function run() {
   assert.ok(invoiceList.includes('openCreate("SERVICE")'), "service invoice opens in service mode");
   assert.ok(invoiceList.includes('source_type: mode === "SERVICE" ? "SERVICE" : "LIVE"'), "service invoices are tagged as SERVICE");
   assert.ok(invoiceList.includes("Each service line needs an expense or 100-600 fixed asset account."), "service lines require an expense or fixed asset account");
-  assert.ok(invoiceList.includes('data-field={`lines[${index}].account_id`}'), "service account errors target the line account picker");
+  assert.ok(invoiceList.includes('dataField={`lines[${index}].account_id`}'), "service account errors target the line account picker");
+  assert.ok(invoiceList.includes('max-w-7xl'), "invoice dialog uses the wider desktop layout");
+  assert.ok(invoiceList.includes('border-red-500 ring-2 ring-red-200'), "account picker shows its inline error state");
   assert.ok(invoiceList.includes('source_type: filterSourceType'), "service invoice filter reaches the backend query");
   assert.ok(read("src/modules/finance/supplier-invoices/SupplierInvoiceDetailPage.tsx").includes('variant="info">Service Invoice'), "service invoice detail is clearly labelled");
   assert.ok(read("src/modules/finance/AccountingPrintPage.tsx").includes('isServiceInvoice ? "Service Invoice" : "Supplier Invoice"'), "service invoice print uses its own document title");

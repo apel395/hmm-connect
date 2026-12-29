@@ -38,7 +38,9 @@ const addDays = (value: string, days: number) => {
   return date.toISOString().slice(0, 10);
 };
 const blankLine = (): InvoiceLine => ({ description: "", quantity: 0, uom: "", unit_price: 0, account_id: null, is_taxable: false, tax_rate: 0, tax_amount: 0 });
-const input = "h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm";
+const input = "h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900 shadow-sm transition placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500";
+const fieldLabel = "mb-1 block text-xs font-medium text-slate-700";
+const sectionLabel = "text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500";
 const money = (value: unknown) => Number(value || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const emptyForm = (mode: "STANDARD" | "SERVICE" = "STANDARD"): any => ({ supplier_id: 0, supplier_invoice_number: "", supplier_document_total: null, invoice_date: today(), received_date: today(), due_date: addDays(today(), 30), purchase_order_id: null, goods_receipt_id: null, business_unit_id: null, department_id: null, location_id: null, currency: "IDR", discount_amount: 0, withholding_tax_amount: 0, shipping_fee_amount: 0, admin_fee_amount: 0, other_fee_amount: 0, shipping_fee_account_id: null, admin_fee_account_id: null, other_fee_account_id: null, other_fee_description: "", supplier_document_url: "", tax_invoice_number: "", tax_invoice_date: "", notes: "", source_type: mode === "SERVICE" ? "SERVICE" : "LIVE", vat_decision:"", lines: [blankLine()] });
 const validInvoiceInput = (v: unknown): v is ReturnType<typeof emptyForm> => { const x = v as any; return !!x && typeof x.invoice_date === "string" && typeof x.supplier_id === "number" && Array.isArray(x.lines); };
@@ -64,7 +66,7 @@ type AccountOption = {
   account_type?: string | null;
 };
 
-function AccountPicker({ value, selectedCode, selectedName, onChange }: { value: number | null | undefined; selectedCode?: string | null; selectedName?: string | null; onChange: (id: number | null) => void }) {
+function AccountPicker({ value, selectedCode, selectedName, onChange, invalid = false, dataField }: { value: number | null | undefined; selectedCode?: string | null; selectedName?: string | null; onChange: (id: number | null) => void; invalid?: boolean; dataField?: string }) {
   const initialLabel = selectedCode || selectedName ? `${selectedCode ?? ""}${selectedCode && selectedName ? " — " : ""}${selectedName ?? ""}` : "";
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(initialLabel);
@@ -115,10 +117,12 @@ function AccountPicker({ value, selectedCode, selectedName, onChange }: { value:
 
   return <div className="relative">
     <input
-      className={input}
+      className={`${input} ${invalid ? "border-red-500 ring-2 ring-red-200" : ""}`}
       value={query}
       placeholder="Type COA code or name..."
       autoComplete="off"
+      data-field={dataField}
+      aria-invalid={invalid || undefined}
       role="combobox"
       aria-expanded={open}
       aria-haspopup="listbox"
@@ -539,44 +543,330 @@ export default function SupplierInvoiceListPage() {
       </div>
     </Card>
 
-    <Dialog open={open} onOpenChange={next => { if (!save.isPending) setOpen(next); }}><DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto"><DialogHeader><DialogTitle>{editingId ? (serviceMode ? "Edit Draft Service Invoice" : "Edit Draft Supplier Invoice") : (serviceMode ? "Create Service Invoice" : "Create Supplier Invoice")}</DialogTitle></DialogHeader><DialogBody className="space-y-5">
-      {serviceMode && <div className="rounded border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950"><div className="font-semibold">Service Invoice</div><p className="mt-1">For services invoiced before payment. No Receiving Report or Purchase Order is required. Save Draft, Verify &amp; Create Journal, then settle through Payment Voucher or Payment.</p></div>}
-      <div className="grid gap-3 md:grid-cols-3">
-        {!serviceMode && <><label className="text-sm">Posted Receipt<select className={input} value={form.goods_receipt_id ?? ""} onChange={(event) => loadReceipt(Number(event.target.value))}><option value="">Direct / no receipt</option>{receiptOptions.map((row: any) => <option key={row.id} value={row.id}>{row.receipt_number} — {row.supplier_name}</option>)}</select></label>
-        <label className="text-sm">Purchase Order<select disabled={Boolean(form.goods_receipt_id)} className={input} value={form.purchase_order_id ?? ""} onChange={(event) => loadPo(Number(event.target.value))}><option value="">Direct / no PO</option>{purchaseOrders.data?.map((row: any) => <option key={row.id} value={row.id}>{row.po_number}</option>)}</select></label></>}
-        <label className="text-sm">Supplier *<select data-field="supplier_id" disabled={sourceLocked} required className={`${input} ${fieldClass("supplier_id")}`} value={form.supplier_id} onChange={(event) => setForm({ ...form, supplier_id: Number(event.target.value) })}><option value={0}>Select supplier</option>{suppliers.map((supplier: any) => <option key={supplier.id} value={supplier.id}>{supplier.code} — {supplier.name}</option>)}</select><span className="mt-1 flex items-center gap-2 text-xs text-slate-500">Tax status: {selectedSupplier ? <Badge variant={selectedSupplier.is_pkp ? "success" : "secondary"}>{selectedSupplier.is_pkp ? "PKP" : "Non-PKP"}</Badge> : "—"}</span>{fieldError("supplier_id")}</label>
-        <label className="text-sm">Business Unit *<select data-field="business_unit_id" disabled={sourceLocked} required className={`${input} ${fieldClass("business_unit_id")}`} value={form.business_unit_id ?? ""} onChange={(event) => setForm({ ...form, business_unit_id: Number(event.target.value), department_id: null, location_id: null })}><option value="">Select Business Unit</option>{businessUnits.data?.map((row: any) => <option key={row.id} value={row.id}>{row.code} — {row.name}</option>)}</select>{fieldError("business_unit_id")}</label>
-        <label className="text-sm">Department *<select data-field="department_id" disabled={sourceLocked || !form.business_unit_id} required className={`${input} ${fieldClass("department_id")}`} value={form.department_id ?? ""} onChange={(event) => setForm({ ...form, department_id: Number(event.target.value) })}><option value="">Select Department</option>{departments.data?.map((row: any) => <option key={row.id} value={row.id}>{row.code} — {row.name}</option>)}</select>{fieldError("department_id")}</label>
-        <label className="text-sm">Location *<select data-field="location_id" disabled={sourceLocked || !form.business_unit_id} required className={`${input} ${fieldClass("location_id")}`} value={form.location_id ?? ""} onChange={(event) => setForm({ ...form, location_id: Number(event.target.value) })}><option value="">Select Location</option>{locations.data?.map((row: any) => <option key={row.id} value={row.id}>{row.code} — {row.name}</option>)}</select>{fieldError("location_id")}</label>
-        <div className="space-y-1 text-sm"><span className="block">Invoice Number (System)</span><div className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 font-medium text-emerald-800">{form.internal_invoice_number || "Generated automatically on Save Draft"}</div></div>
-        <label className="text-sm">Supplier Reference (optional)<input data-field="supplier_invoice_number" className={`${input} ${fieldClass("supplier_invoice_number")}`} placeholder="Number printed on supplier's invoice, if available" value={form.supplier_invoice_number} onChange={(event) => setForm({ ...form, supplier_invoice_number: event.target.value })} />{fieldError("supplier_invoice_number")}</label>
-        <div className="text-sm" data-field="supplier_document_total"><label>Document Total<CurrencyInput dataField="supplier_document_total" invalid={Boolean(fieldErrors.supplier_document_total)} value={Number(form.supplier_document_total||0)} onValueChange={value=>setForm({...form,supplier_document_total:value||null})}/></label>{fieldError("supplier_document_total")}{!fieldErrors.supplier_document_total && form.supplier_document_total != null && Math.abs(Number(form.supplier_document_total||0)-calculation.total) >= 0.01 ? <span className="mt-1 block text-xs text-amber-700">Differs from calculated Invoice Total ({money(calculation.total)}). Update if you corrected PPN.</span> : null}</div><label className="text-sm">Invoice Date *<input required type="date" className={input} value={form.invoice_date} onChange={(event) => setForm({ ...form, invoice_date: event.target.value, due_date: addDays(event.target.value, 30) })} /></label>
-        <label className="text-sm">Due Date<input type="date" className={input} value={form.due_date} onChange={(event) => setForm({ ...form, due_date: event.target.value })} /></label>
-      </div>
-      <div className="rounded border border-slate-200 p-3"><div className="flex flex-wrap items-center gap-3"><label className="text-xs font-medium">Does this supplier invoice record PPN?<select data-field="vat_decision" aria-label="Invoice PPN confirmation" required className={`ml-2 h-8 rounded border px-2 ${fieldClass("vat_decision")}`} value={form.vat_decision||""} onChange={event=>changeVatDecision(event.target.value)}><option value="">Choose from invoice</option><option value="NO_PPN_RECORDED">No PPN recorded</option><option value="DOCUMENT_PPN">PPN recorded</option></select></label><Badge variant={selectedSupplier?.is_pkp?"success":"secondary"}>{selectedSupplier?.is_pkp?"Supplier PKP":"Supplier non-PKP / unconfirmed"}</Badge>{fieldError("vat_decision")}</div></div>
-      {sourceLocked && <div className="rounded border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">Business Unit, Department and Location follow the source. Confirm PPN below from the supplier invoice.</div>}
+    <Dialog open={open} onOpenChange={next => { if (!save.isPending) setOpen(next); }}>
+      <DialogContent className="max-h-[92vh] max-w-7xl">
+        <DialogHeader className="bg-white px-5 py-4 pr-12">
+          <DialogTitle className="text-base font-semibold text-slate-900">
+            {editingId ? (serviceMode ? "Edit Draft Service Invoice" : "Edit Draft Supplier Invoice") : (serviceMode ? "Create Service Invoice" : "Create Supplier Invoice")}
+          </DialogTitle>
+          <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-500">
+            {serviceMode
+              ? "For services invoiced before payment. No Receiving Report or Purchase Order is required; save Draft, Verify & Create Journal, then settle through Payment Voucher or Payment."
+              : "Create or correct a supplier invoice using an available source document or manual lines. AP payments remain separate."}
+          </p>
+        </DialogHeader>
 
-      <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-slate-500">{serviceMode ? "Each service line needs an expense or 100-600 fixed asset account." : "Accounting codes are applied automatically; open the account picker only when a line must be overridden."}</span>{!serviceMode && <Button variant="outline" size="sm" onClick={() => setShowAccounts((value) => !value)}>{showAccounts ? "Hide Account Codes" : "Assign Accounts"}</Button>}</div><div className="overflow-x-auto rounded border"><table className="min-w-[1250px] w-full text-sm"><thead><tr><th>{serviceMode ? "Service Description" : "Item / Description"}</th><th>Qty</th><th>UOM</th><th>Unit Price</th><th>Subtotal</th><th>PPN</th><th>Tax</th><th>Line Total</th>{(showAccounts || serviceMode) && <th>{serviceMode ? "Expense / Asset Account *" : "COA (auto if empty)"}</th>}<th/></tr></thead><tbody>{form.lines.map((line: any, index: number) => { const base=Number(line.quantity)*Number(line.unit_price); const lineTax=line.is_taxable?base*Number(line.tax_rate||0)/100:0; return <tr key={index} className="border-t"><td>{line.product_name ? <><div>{line.product_name}</div><div className="text-xs text-slate-500">{line.description}</div></> : <input required data-field={`lines[${index}].description`} className={`${input} ${fieldClass(`lines[${index}].description`)}`} value={line.description} onChange={(event) => setLines(form.lines.map((row: any, rowIndex: number) => rowIndex === index ? { ...row, description: event.target.value } : row))} />}{fieldError(`lines[${index}].description`)}</td><td><QuantityInput dataField={`lines[${index}].quantity`} invalid={Boolean(fieldErrors[`lines[${index}].quantity`])} value={Number(line.quantity)} onValueChange={(value) => setLines(form.lines.map((row: any, rowIndex: number) => rowIndex === index ? { ...row, quantity: value } : row))} />{fieldError(`lines[${index}].quantity`)}</td><td><input className={input} value={line.uom ?? ""} onChange={(event) => setLines(form.lines.map((row: any, rowIndex: number) => rowIndex === index ? { ...row, uom: event.target.value } : row))} /></td><td><CurrencyInput dataField={`lines[${index}].unit_price`} invalid={Boolean(fieldErrors[`lines[${index}].unit_price`])} value={Number(line.unit_price)} onValueChange={(value) => setLines(form.lines.map((row: any, rowIndex: number) => rowIndex === index ? { ...row, unit_price: value } : row))} />{fieldError(`lines[${index}].unit_price`)}</td><td className="text-right">{money(base)}</td><td><div className="flex items-center gap-1"><input data-field={`lines[${index}].is_taxable`} aria-label={`PPN applies to invoice line ${index+1}`} type="checkbox" disabled={form.vat_decision!=="DOCUMENT_PPN"} checked={Boolean(line.is_taxable)} onChange={event=>changeLineTax(index,{is_taxable:event.target.checked,tax_rate:event.target.checked?(form.lines[index]?.tax_rate||0):0})}/><input data-field={`lines[${index}].tax_rate`} aria-label={`Invoice PPN rate for line ${index+1}`} type="number" min="0" max="100" step="0.01" className={`h-8 w-20 rounded border px-2 text-right ${fieldClass(`lines[${index}].tax_rate`)}`} disabled={form.vat_decision!=="DOCUMENT_PPN"||!line.is_taxable} value={line.tax_rate||0} onChange={event=>changeLineTax(index,{tax_rate:Number(event.target.value)})}/><span>%</span></div>{fieldError(`lines[${index}].tax_rate`)}{fieldError(`lines[${index}].is_taxable`)}</td><td className="text-right">{money(lineTax)}</td><td className="text-right font-semibold">{money(base+lineTax)}</td>{(showAccounts || serviceMode) && <td data-field={`lines[${index}].account_id`}><AccountPicker value={line.account_id} selectedCode={line.account_code} selectedName={line.account_name} onChange={(accountId) => setLines(form.lines.map((row: any, rowIndex: number) => rowIndex === index ? { ...row, account_id: accountId } : row))} />{serviceMode && <span className="mt-1 block text-[11px] text-slate-500">Required · expense or fixed asset</span>}{fieldError(`lines[${index}].account_id`)}</td>}<td>{!sourceLocked&&<Button variant="outline" size="xs" onClick={() => setLines(form.lines.filter((_: any, rowIndex: number) => rowIndex !== index))}>Remove</Button>}</td></tr> })}</tbody></table></div>
-      {!sourceLocked && <Button variant="outline" onClick={() => setLines([...form.lines, blankLine()])}>{serviceMode ? "Add Service Line" : "Add Manual Line"}</Button>}
+        <DialogBody className="space-y-4">
+          <section className="space-y-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className={sectionLabel}>Invoice details</h3>
+              {sourceLocked && <span className="text-[11px] text-slate-500">Business Unit, Department, and Location follow the source document.</span>}
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+              <div className="grid gap-x-3 gap-y-3 md:grid-cols-2 xl:grid-cols-3">
+                {!serviceMode && (
+                  <>
+                    <label className="block">
+                      <span className={fieldLabel}>Posted Receipt</span>
+                      <select className={input} value={form.goods_receipt_id ?? ""} onChange={(event) => loadReceipt(Number(event.target.value))}>
+                        <option value="">Direct / no receipt</option>
+                        {receiptOptions.map((row: any) => <option key={row.id} value={row.id}>{row.receipt_number} — {row.supplier_name}</option>)}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className={fieldLabel}>Purchase Order</span>
+                      <select disabled={Boolean(form.goods_receipt_id)} className={input} value={form.purchase_order_id ?? ""} onChange={(event) => loadPo(Number(event.target.value))}>
+                        <option value="">Direct / no PO</option>
+                        {purchaseOrders.data?.map((row: any) => <option key={row.id} value={row.id}>{row.po_number}</option>)}
+                      </select>
+                    </label>
+                  </>
+                )}
+                <label className="block">
+                  <span className="mb-1 flex items-center justify-between gap-2 text-xs font-medium text-slate-700">
+                    <span>Supplier <span className="text-red-500">*</span></span>
+                    {selectedSupplier
+                      ? <Badge variant={selectedSupplier.is_pkp ? "success" : "secondary"}>{selectedSupplier.is_pkp ? "PKP" : "Non-PKP"}</Badge>
+                      : <span className="text-[11px] font-normal text-slate-400">Tax status —</span>}
+                  </span>
+                  <select data-field="supplier_id" disabled={sourceLocked} required className={`${input} ${fieldClass("supplier_id")}`} value={form.supplier_id} onChange={(event) => setForm({ ...form, supplier_id: Number(event.target.value) })}>
+                    <option value={0}>Select supplier</option>
+                    {suppliers.map((supplier: any) => <option key={supplier.id} value={supplier.id}>{supplier.code} — {supplier.name}</option>)}
+                  </select>
+                  {fieldError("supplier_id")}
+                </label>
+                <label className="block">
+                  <span className={fieldLabel}>Business Unit <span className="text-red-500">*</span></span>
+                  <select data-field="business_unit_id" disabled={sourceLocked} required className={`${input} ${fieldClass("business_unit_id")}`} value={form.business_unit_id ?? ""} onChange={(event) => setForm({ ...form, business_unit_id: Number(event.target.value), department_id: null, location_id: null })}>
+                    <option value="">Select Business Unit</option>
+                    {businessUnits.data?.map((row: any) => <option key={row.id} value={row.id}>{row.code} — {row.name}</option>)}
+                  </select>
+                  {fieldError("business_unit_id")}
+                </label>
+                <label className="block">
+                  <span className={fieldLabel}>Department <span className="text-red-500">*</span></span>
+                  <select data-field="department_id" disabled={sourceLocked || !form.business_unit_id} required className={`${input} ${fieldClass("department_id")}`} value={form.department_id ?? ""} onChange={(event) => setForm({ ...form, department_id: Number(event.target.value) })}>
+                    <option value="">Select Department</option>
+                    {departments.data?.map((row: any) => <option key={row.id} value={row.id}>{row.code} — {row.name}</option>)}
+                  </select>
+                  {fieldError("department_id")}
+                </label>
+                <label className="block">
+                  <span className={fieldLabel}>Location <span className="text-red-500">*</span></span>
+                  <select data-field="location_id" disabled={sourceLocked || !form.business_unit_id} required className={`${input} ${fieldClass("location_id")}`} value={form.location_id ?? ""} onChange={(event) => setForm({ ...form, location_id: Number(event.target.value) })}>
+                    <option value="">Select Location</option>
+                    {locations.data?.map((row: any) => <option key={row.id} value={row.id}>{row.code} — {row.name}</option>)}
+                  </select>
+                  {fieldError("location_id")}
+                </label>
+                <div className="block">
+                  <span className={fieldLabel}>Invoice Number (System)</span>
+                  <div className="flex h-8 items-center rounded-md border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-emerald-800">
+                    {form.internal_invoice_number || "Generated automatically on Save Draft"}
+                  </div>
+                </div>
+                <label className="block">
+                  <span className={fieldLabel}>Supplier Reference (optional)</span>
+                  <input data-field="supplier_invoice_number" className={`${input} ${fieldClass("supplier_invoice_number")}`} placeholder="Number printed on supplier's invoice" value={form.supplier_invoice_number} onChange={(event) => setForm({ ...form, supplier_invoice_number: event.target.value })} />
+                  {fieldError("supplier_invoice_number")}
+                </label>
+                <div className="block" data-field="supplier_document_total">
+                  <label className="block">
+                    <span className={fieldLabel}>Document Total</span>
+                    <CurrencyInput dataField="supplier_document_total" invalid={Boolean(fieldErrors.supplier_document_total)} value={Number(form.supplier_document_total||0)} onValueChange={value=>setForm({...form,supplier_document_total:value||null})}/>
+                  </label>
+                  {fieldError("supplier_document_total")}
+                  {!fieldErrors.supplier_document_total && form.supplier_document_total != null && Math.abs(Number(form.supplier_document_total||0)-calculation.total) >= 0.01 ? (
+                    <span className="mt-1 block text-[11px] leading-4 text-amber-700">Differs from calculated Invoice Total ({money(calculation.total)}). Update if you corrected PPN.</span>
+                  ) : null}
+                </div>
+                <label className="block">
+                  <span className={fieldLabel}>Invoice Date <span className="text-red-500">*</span></span>
+                  <input required type="date" className={input} value={form.invoice_date} onChange={(event) => setForm({ ...form, invoice_date: event.target.value, due_date: addDays(event.target.value, 30) })} />
+                </label>
+                <label className="block">
+                  <span className={fieldLabel}>Due Date</span>
+                  <input type="date" className={input} value={form.due_date} onChange={(event) => setForm({ ...form, due_date: event.target.value })} />
+                </label>
+              </div>
+            </div>
+          </section>
 
-      {hasVat && <div className="rounded-lg border border-blue-200 bg-blue-50 p-4"><div className="mb-3 flex items-center justify-between"><div><div className="font-semibold text-blue-950">Faktur Pajak</div><div className="text-xs text-blue-700">Optional when saving a draft.</div></div><Badge variant={selectedSupplier?.is_pkp ? "success" : "danger"}>{selectedSupplier?.is_pkp ? "Supplier PKP" : "Supplier is not PKP"}</Badge></div><div className="grid gap-3 md:grid-cols-2"><label className="text-sm">Faktur Pajak Number<input data-field="tax_invoice_number" className={`${input} ${fieldClass("tax_invoice_number")}`} value={form.tax_invoice_number} onChange={(event)=>setForm({...form,tax_invoice_number:event.target.value})}/>{fieldError("tax_invoice_number")}</label><label className="text-sm">Faktur Pajak Date<input data-field="tax_invoice_date" type="date" className={`${input} ${fieldClass("tax_invoice_date")}`} value={form.tax_invoice_date} onChange={(event)=>setForm({...form,tax_invoice_date:event.target.value})}/>{fieldError("tax_invoice_date")}</label></div></div>}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-3">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-slate-700">Does this supplier invoice record PPN?</div>
+              <div className="mt-0.5 text-[11px] text-slate-500">Confirm the tax treatment shown on the supplier document.</div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select data-field="vat_decision" aria-label="Invoice PPN confirmation" required className={`${input} w-auto min-w-[180px] ${fieldClass("vat_decision")}`} value={form.vat_decision||""} onChange={event=>changeVatDecision(event.target.value)}>
+                <option value="">Choose from invoice</option>
+                <option value="NO_PPN_RECORDED">No PPN recorded</option>
+                <option value="DOCUMENT_PPN">PPN recorded</option>
+              </select>
+              <Badge variant={selectedSupplier?.is_pkp?"success":"secondary"}>{selectedSupplier?.is_pkp?"Supplier PKP":"Supplier non-PKP / unconfirmed"}</Badge>
+            </div>
+            {fieldErrors.vat_decision && <div className="w-full">{fieldError("vat_decision")}</div>}
+          </div>
+          {sourceLocked && <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">Business Unit, Department, and Location follow the source. Confirm PPN from the supplier invoice.</div>}
 
-      <div className="grid gap-3 md:grid-cols-2"><label className="text-sm">Discount<CurrencyInput dataField="discount_amount" invalid={Boolean(fieldErrors.discount_amount)} value={Number(form.discount_amount)} onValueChange={(value) => setForm(withSyncedDocumentTotal(form, form.lines, calculation.total, { discount_amount: value }))} />{fieldError("discount_amount")}</label><label className="text-sm">Withholding Tax<CurrencyInput dataField="withholding_tax_amount" invalid={Boolean(fieldErrors.withholding_tax_amount)} value={Number(form.withholding_tax_amount)} onValueChange={(value) => setForm(withSyncedDocumentTotal(form, form.lines, calculation.total, { withholding_tax_amount: value }))} />{fieldError("withholding_tax_amount")}</label></div>
-      <div className="rounded border border-slate-200 p-3 space-y-3">
-         <h3 className="font-semibold text-sm">Supplier charges (correct only when required)</h3>
-         <div className="grid gap-3 md:grid-cols-3">
-           {(["shipping","admin","other"] as const).map(kind=><div className="space-y-1" key={kind} data-field={`${kind}_fee_account_id`}>
-             <label className="text-sm capitalize">{kind} Fee<CurrencyInput dataField={`${kind}_fee_amount`} invalid={Boolean(fieldErrors[`${kind}_fee_amount`])} value={Number(form[`${kind}_fee_amount`]||0)} onValueChange={value=>setForm((current:any)=>withSyncedDocumentTotal(current,current.lines,computeInvoiceTotals(current.lines,current).total,{ [`${kind}_fee_amount`]: value }))}/>{fieldError(`${kind}_fee_amount`)}</label>
-             <div className="text-xs text-slate-600">Expense account</div>
-             <AccountPicker value={form[`${kind}_fee_account_id`]} onChange={id=>setForm((current:any)=>({...current,[`${kind}_fee_account_id`]:id}))}/>{fieldError(`${kind}_fee_account_id`)}
-           </div>)}
-         </div>
-         {Number(form.other_fee_amount)>0&&<label className="text-sm">Other fee description<input data-field="other_fee_description" className={`${input} ${fieldClass("other_fee_description")}`} value={form.other_fee_description||""} onChange={e=>setForm({...form,other_fee_description:e.target.value})}/>{fieldError("other_fee_description")}</label>}
-         <label className="text-sm">Supplier document link<input type="url" className={input} value={form.supplier_document_url||""} onChange={e=>setForm({...form,supplier_document_url:e.target.value})}/></label>
-       </div>
-       <div className="ml-auto max-w-sm space-y-2 rounded-lg border bg-slate-50 p-4 text-sm"><div className="flex justify-between"><span>Subtotal</span><span>{money(calculation.subtotal)}</span></div><div className="flex justify-between"><span>PPN</span><span>{money(calculation.tax)}</span></div>{Number(form.discount_amount)>0&&<div className="flex justify-between"><span>Discount</span><span>({money(form.discount_amount)})</span></div>}{Number(form.withholding_tax_amount)>0&&<div className="flex justify-between"><span>Withholding</span><span>({money(form.withholding_tax_amount)})</span></div>}<div className="flex justify-between border-t pt-2 text-lg font-bold"><span>Invoice Total</span><span>{money(calculation.total)}</span></div></div>
-      <label className="block text-sm">Notes<textarea className="mt-1 min-h-20 w-full rounded border p-2" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></label>
-      {submitError && <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{submitError}</div>}
-    </DialogBody><DialogFooter><FormRecoveryActions failed={recovery.failed} disabled={save.isPending} onDiscard={() => { recovery.clear(); setOpen(false); setEditingId(null); setForm(emptyForm()); }} /><Button variant="outline" disabled={save.isPending} onClick={() => setOpen(false)}>Close</Button><Button type="button" loading={save.isPending} onClick={submit}>{editingId ? "Save Changes" : "Save Draft"}</Button></DialogFooter></DialogContent></Dialog>
+          <section className="rounded-xl border border-slate-200 bg-slate-50/70">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-3.5 py-3">
+              <div>
+                <h3 className={sectionLabel}>{serviceMode ? "Service lines" : "Invoice lines"}</h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {serviceMode ? "Each service line needs an expense or 100-600 fixed asset account." : "Accounting codes are applied automatically; open the account picker only when a line must be overridden."}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {!serviceMode && <Button variant="outline" size="sm" onClick={() => setShowAccounts((value) => !value)}>{showAccounts ? "Hide Account Codes" : "Assign Accounts"}</Button>}
+                {!sourceLocked && <Button variant="outline" size="sm" onClick={() => setLines([...form.lines, blankLine()])}>{serviceMode ? "Add Service Line" : "Add Manual Line"}</Button>}
+              </div>
+            </div>
+            <div className="p-3">
+              <div className={`overflow-x-auto rounded-lg border border-slate-200 bg-white xl:overflow-visible`}>
+                <table className={serviceMode ? "w-full min-w-[1120px] table-fixed text-xs" : "min-w-[1180px] w-full text-xs"}>
+                  <thead className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-[0.05em] text-slate-500">
+                    <tr>
+                      <th className="px-2 py-2 text-left font-semibold first:pl-3">{serviceMode ? "Service Description" : "Item / Description"}</th>
+                      <th className="w-[82px] px-1.5 py-2 text-right font-semibold">Qty</th>
+                      <th className="w-[72px] px-1.5 py-2 text-left font-semibold">UOM</th>
+                      <th className="w-[132px] px-2 py-2 text-right font-semibold">Unit Price</th>
+                      {!serviceMode && <th className="w-[112px] px-2 py-2 text-right font-semibold">Subtotal</th>}
+                      <th className={`${serviceMode ? "w-[112px]" : "w-[136px]"} px-1.5 py-2 text-center font-semibold`}>PPN</th>
+                      {!serviceMode && <th className="w-[104px] px-2 py-2 text-right font-semibold">Tax</th>}
+                      {(showAccounts || serviceMode) && <th className={`${serviceMode ? "w-[250px]" : "w-[230px]"} px-2 py-2 text-left font-semibold`}>{serviceMode ? <>Expense / Asset Account <span className="text-red-500">*</span></> : "COA"}</th>}
+                      <th className="w-[126px] px-3 py-2 text-right font-semibold">Line Total</th>
+                      {!sourceLocked && <th className="w-[68px] px-2 py-2"><span className="sr-only">Actions</span></th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {form.lines.map((line: any, index: number) => {
+                      const base = Number(line.quantity) * Number(line.unit_price);
+                      const lineTax = line.is_taxable ? base * Number(line.tax_rate || 0) / 100 : 0;
+                      return (
+                        <tr key={index} className="border-b border-slate-100 align-top last:border-b-0">
+                          <td className="px-2 py-2 first:pl-3">
+                            {line.product_name ? (
+                              <>
+                                <div className="font-medium text-slate-800">{line.product_name}</div>
+                                <div className="text-[11px] text-slate-500">{line.description}</div>
+                              </>
+                            ) : (
+                              <input required data-field={`lines[${index}].description`} className={`${input} ${fieldClass(`lines[${index}].description`)}`} placeholder={serviceMode ? "Describe the service..." : undefined} value={line.description} onChange={(event) => setLines(form.lines.map((row: any, rowIndex: number) => rowIndex === index ? { ...row, description: event.target.value } : row))} />
+                            )}
+                            {fieldError(`lines[${index}].description`)}
+                          </td>
+                          <td className="px-1.5 py-2">
+                            <QuantityInput dataField={`lines[${index}].quantity`} invalid={Boolean(fieldErrors[`lines[${index}].quantity`])} value={Number(line.quantity)} onValueChange={(value) => setLines(form.lines.map((row: any, rowIndex: number) => rowIndex === index ? { ...row, quantity: value } : row))} />
+                            {fieldError(`lines[${index}].quantity`)}
+                          </td>
+                          <td className="px-1.5 py-2">
+                            <input className={input} placeholder={serviceMode ? "e.g. month" : undefined} value={line.uom ?? ""} onChange={(event) => setLines(form.lines.map((row: any, rowIndex: number) => rowIndex === index ? { ...row, uom: event.target.value } : row))} />
+                          </td>
+                          <td className="px-2 py-2">
+                            <CurrencyInput dataField={`lines[${index}].unit_price`} invalid={Boolean(fieldErrors[`lines[${index}].unit_price`])} value={Number(line.unit_price)} onValueChange={(value) => setLines(form.lines.map((row: any, rowIndex: number) => rowIndex === index ? { ...row, unit_price: value } : row))} />
+                            {fieldError(`lines[${index}].unit_price`)}
+                          </td>
+                          {!serviceMode && <td className="px-2 py-2 text-right tabular-nums text-slate-600">{money(base)}</td>}
+                          <td className="px-1.5 py-2">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <input data-field={`lines[${index}].is_taxable`} aria-label={`PPN applies to invoice line ${index+1}`} title="Apply PPN to this line" type="checkbox" className="h-4 w-4 rounded border-slate-300 accent-emerald-700 disabled:cursor-not-allowed disabled:opacity-40" disabled={form.vat_decision!=="DOCUMENT_PPN"} checked={Boolean(line.is_taxable)} onChange={event=>changeLineTax(index,{is_taxable:event.target.checked,tax_rate:event.target.checked?(form.lines[index]?.tax_rate||0):0})}/>
+                              <input data-field={`lines[${index}].tax_rate`} aria-label={`Invoice PPN rate for line ${index+1}`} type="number" min="0" max="100" step="0.01" className={`h-8 w-14 rounded-md border border-slate-300 bg-white px-1.5 text-right text-xs tabular-nums focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-100 disabled:text-slate-400 ${fieldClass(`lines[${index}].tax_rate`)}`} disabled={form.vat_decision!=="DOCUMENT_PPN"||!line.is_taxable} value={line.tax_rate||0} onChange={event=>changeLineTax(index,{tax_rate:Number(event.target.value)})}/>
+                              <span className="text-[11px] text-slate-500">%</span>
+                            </div>
+                            {fieldError(`lines[${index}].tax_rate`)}
+                            {fieldError(`lines[${index}].is_taxable`)}
+                          </td>
+                          {!serviceMode && <td className="px-2 py-2 text-right tabular-nums text-slate-600">{money(lineTax)}</td>}
+                          {(showAccounts || serviceMode) && (
+                            <td className="px-2 py-2">
+                              <AccountPicker value={line.account_id} selectedCode={line.account_code} selectedName={line.account_name} invalid={Boolean(fieldErrors[`lines[${index}].account_id`])} dataField={`lines[${index}].account_id`} onChange={(accountId) => setLines(form.lines.map((row: any, rowIndex: number) => rowIndex === index ? { ...row, account_id: accountId } : row))} />
+                              {fieldError(`lines[${index}].account_id`)}
+                            </td>
+                          )}
+                          <td className="px-3 py-2 text-right text-xs font-semibold tabular-nums text-slate-900">{money(base+lineTax)}</td>
+                          {!sourceLocked && (
+                            <td className="px-2 py-2 text-right">
+                              <Button variant="ghost" size="xs" className="px-2 text-slate-500 hover:bg-red-50 hover:text-red-700" onClick={() => setLines(form.lines.filter((_: any, rowIndex: number) => rowIndex !== index))}>Remove</Button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          {hasVat && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-semibold text-blue-950">Faktur Pajak</h3>
+                  <p className="mt-0.5 text-[11px] text-blue-700">Optional when saving a draft. Required before verification.</p>
+                </div>
+                <Badge variant={selectedSupplier?.is_pkp ? "success" : "danger"}>{selectedSupplier?.is_pkp ? "Supplier PKP" : "Supplier is not PKP"}</Badge>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-blue-950">Faktur Pajak Number</span>
+                  <input data-field="tax_invoice_number" className={`${input} ${fieldClass("tax_invoice_number")}`} value={form.tax_invoice_number} onChange={(event)=>setForm({...form,tax_invoice_number:event.target.value})}/>
+                  {fieldError("tax_invoice_number")}
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-blue-950">Faktur Pajak Date</span>
+                  <input data-field="tax_invoice_date" type="date" className={`${input} ${fieldClass("tax_invoice_date")}`} value={form.tax_invoice_date} onChange={(event)=>setForm({...form,tax_invoice_date:event.target.value})}/>
+                  {fieldError("tax_invoice_date")}
+                </label>
+              </div>
+            </div>
+          )}
+
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                <h3 className={`${sectionLabel} mb-2.5`}>Adjustments</h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block">
+                    <span className={fieldLabel}>Discount</span>
+                    <CurrencyInput dataField="discount_amount" invalid={Boolean(fieldErrors.discount_amount)} value={Number(form.discount_amount)} onValueChange={(value) => setForm(withSyncedDocumentTotal(form, form.lines, calculation.total, { discount_amount: value }))} />
+                    {fieldError("discount_amount")}
+                  </label>
+                  <label className="block">
+                    <span className={fieldLabel}>Withholding Tax</span>
+                    <CurrencyInput dataField="withholding_tax_amount" invalid={Boolean(fieldErrors.withholding_tax_amount)} value={Number(form.withholding_tax_amount)} onValueChange={(value) => setForm(withSyncedDocumentTotal(form, form.lines, calculation.total, { withholding_tax_amount: value }))} />
+                    {fieldError("withholding_tax_amount")}
+                  </label>
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                <div className="mb-3">
+                  <h3 className={sectionLabel}>Supplier charges</h3>
+                  <p className="mt-0.5 text-[11px] text-slate-500">Correct only when the supplier document includes additional charges.</p>
+                </div>
+                <div className="grid gap-3 md:grid-cols-3">
+                  {(["shipping","admin","other"] as const).map(kind => (
+                    <div className="space-y-1.5" key={kind}>
+                      <label className="block">
+                        <span className={fieldLabel}>{kind} Fee</span>
+                        <CurrencyInput dataField={`${kind}_fee_amount`} invalid={Boolean(fieldErrors[`${kind}_fee_amount`])} value={Number(form[`${kind}_fee_amount`]||0)} onValueChange={value=>setForm((current:any)=>withSyncedDocumentTotal(current,current.lines,computeInvoiceTotals(current.lines,current).total,{ [`${kind}_fee_amount`]: value }))}/>
+                        {fieldError(`${kind}_fee_amount`)}
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[11px] font-medium text-slate-500">Expense account</span>
+                        <AccountPicker value={form[`${kind}_fee_account_id`]} invalid={Boolean(fieldErrors[`${kind}_fee_account_id`])} dataField={`${kind}_fee_account_id`} onChange={id=>setForm((current:any)=>({...current,[`${kind}_fee_account_id`]:id}))}/>
+                        {fieldError(`${kind}_fee_account_id`)}
+                      </label>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                  {Number(form.other_fee_amount)>0 && (
+                    <label className="block">
+                      <span className={fieldLabel}>Other fee description</span>
+                      <input data-field="other_fee_description" className={`${input} ${fieldClass("other_fee_description")}`} value={form.other_fee_description||""} onChange={e=>setForm({...form,other_fee_description:e.target.value})}/>
+                      {fieldError("other_fee_description")}
+                    </label>
+                  )}
+                  <label className="block md:col-span-2">
+                    <span className={fieldLabel}>Supplier document link</span>
+                    <input type="url" className={input} placeholder="https://..." value={form.supplier_document_url||""} onChange={e=>setForm({...form,supplier_document_url:e.target.value})}/>
+                  </label>
+                </div>
+              </div>
+              <label className="block">
+                <span className={fieldLabel}>Notes</span>
+                <textarea className="min-h-20 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 shadow-sm transition placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
+              </label>
+            </div>
+            <div className="self-start rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-emerald-800">Invoice summary</span>
+                {serviceMode && <Badge variant="info">Service</Badge>}
+              </div>
+              <div className="space-y-2 text-xs text-slate-600">
+                <div className="flex justify-between gap-3"><span>Subtotal</span><span className="tabular-nums">{money(calculation.subtotal)}</span></div>
+                <div className="flex justify-between gap-3"><span>PPN</span><span className="tabular-nums">{money(calculation.tax)}</span></div>
+                {Number(form.discount_amount)>0 && <div className="flex justify-between gap-3"><span>Discount</span><span className="tabular-nums">({money(form.discount_amount)})</span></div>}
+                {Number(form.withholding_tax_amount)>0 && <div className="flex justify-between gap-3"><span>Withholding</span><span className="tabular-nums">({money(form.withholding_tax_amount)})</span></div>}
+                <div className="flex items-baseline justify-between gap-3 border-t border-emerald-200 pt-2.5 text-sm font-semibold text-emerald-950">
+                  <span>Invoice Total</span>
+                  <span className="text-lg font-bold tabular-nums">{money(calculation.total)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {submitError && <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{submitError}</div>}
+        </DialogBody>
+
+        <DialogFooter>
+          <FormRecoveryActions failed={recovery.failed} disabled={save.isPending} onDiscard={() => { recovery.clear(); setOpen(false); setEditingId(null); setForm(emptyForm()); }} />
+          <Button variant="outline" disabled={save.isPending} onClick={() => setOpen(false)}>Close</Button>
+          <Button type="button" loading={save.isPending} onClick={submit}>{editingId ? "Save Changes" : "Save Draft"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </></DataWorkspace>;
 }
