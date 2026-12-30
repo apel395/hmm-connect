@@ -27,6 +27,8 @@ Tanggal bisnis menggunakan Asia/Jakarta. Receiving normal mengikuti waktu submit
 
 Label ekspor menyatakan cakupannya. `Export current page CSV` hanya memakai baris pada halaman yang sedang ditampilkan. `Export all filtered rows CSV` / `to Excel` mengambil seluruh baris yang cocok dengan filter aktif. `Export all rows to Excel` memakai seluruh dataset yang tersedia untuk laporan tersebut. Jangan menganggap ekspor satu halaman sebagai laporan lengkap.
 
+**Journal → Excel** mengambil seluruh jurnal yang cocok dengan periode dan filter aktif. Sheet **Journal Register** menampilkan ringkasan per jurnal dan sheet **Journal Lines** menampilkan satu baris per akun yang dicatat, termasuk kode COA, uraian, debit, kredit, serta dimensi baris yang tersedia. Filter memilih jurnal yang cocok, lalu seluruh baris dari jurnal tersebut ikut diekspor.
+
 Preview cetak tidak mengubah route, template, atau isi dokumen. Catatan di preview hanya penjelas UI dan tersembunyi saat mencetak: journal detail memakai template dokumen akuntansi bersama, sedangkan Journal Register dan Trial Balance memakai layout laporan keuangan bersama. Untuk register formal, buka Journal → Journal Register. Cetak purchasing dan inventory tetap memakai tombol, route, serta tracking yang sudah ada.
 
 ## AP: receiving sampai pembayaran
