@@ -19,12 +19,14 @@ import CurrencyInput from "@/components/form/CurrencyInput";
 import SearchableSelect from "@/components/form/SearchableSelect";
 import JournalBulkImportDialog from "./JournalBulkImportDialog";
 import JournalRegisterTable from "./JournalRegisterTable";
+import JournalLinesTable from "./JournalLinesTable";
+import JournalLinesPreview from "./JournalLinesPreview";
 import { journalMonthRange, journalSelectedMonth } from "./journalRegisterPeriod";
 import { filterBusinessUnits, listDepartments, listLocations } from "@/modules/admin/organization/api";
 import { getAllAccountLookup } from "@/modules/master/chart-of-accounts/api";
 import { supplierApi } from "@/modules/master/suppliers/api/supplierApi";
 import { todayLocal } from "@/utils/dateConstraints";
-import { bulkJournalAction, createJournal, journalAction, listJournals, getJournalScope, getJournalCopyTemplate } from "./api";
+import { bulkJournalAction, createJournal, journalAction, listJournals, getJournalScope, getJournalCopyTemplate, type Journal } from "./api";
 import { paymentAction } from "@/modules/finance/payments/api";
 import useAuthorization from "@/hooks/useAuthorization";
 import { formatMoney } from "@/utils/formatMoney";
@@ -75,6 +77,10 @@ export default function JournalListPage() {
   const { isSuperuser } = useAuthorization();
   const canBulkManage = isSuperuser();
   const [page, setPage] = useState(1);
+  const [view, setView] = useState<"register" | "lines">("register");
+  const [previewId, setPreviewId] = useState<number>();
+  const previewTrigger = useRef<HTMLButtonElement>(null);
+  const showLines = view === "lines";
   const [pageSize, setPageSize] = useState(() => Number(window.localStorage.getItem("journal-page-size")) === 100 ? 100 : 50);
   const [showFilters, setShowFilters] = useState(false);
   const [search, setSearch] = useState("");
@@ -109,7 +115,7 @@ export default function JournalListPage() {
     date_from:dateFrom,date_to:dateTo,account_id:filterAccountId,department_id:filterDepartmentId,reference_type:referenceType,
     balance_state:balanceState,difference_amount:differenceAmount});
   const q = useQuery({ queryKey:["journal-entries",page,pageSize,filterParams],queryFn:()=>listJournals({...filterParams,page,page_size:pageSize}),enabled:scopeReady });
-  const filterAccounts = useQuery({queryKey:["journal-filter-accounts"],queryFn:()=>getAllAccountLookup(),enabled:showFilters});
+  const filterAccounts = useQuery({queryKey:["journal-filter-accounts"],queryFn:()=>getAllAccountLookup(),enabled:showFilters || Boolean(filterAccountId)});
   const filterDepartments = useQuery({queryKey:["journal-filter-departments",filterUnitId,filterLocationId],queryFn:()=>listDepartments({business_unit_id:filterUnitId,location_id:filterLocationId}),enabled:showFilters});
   const accounts = useQuery({ queryKey: ["journal-account-lookup"], queryFn: () => getAllAccountLookup({ is_posting: true, is_active: true }), enabled: open });
   const businessUnits = useQuery({ queryKey: ["business-units", "manual-journal", "active"], queryFn: () => filterBusinessUnits({ is_active: true }), enabled: open });
@@ -132,6 +138,7 @@ export default function JournalListPage() {
     setBusinessUnitId(scope.data.default_business_unit_id??undefined);
     setLocationId(scope.data.default_location_id??undefined);
     setSearch(filters.get("search")||"");setStatus(filters.get("status")||"");
+    setView(filters.get("view") === "lines" ? "lines" : "register");
     setDateFrom(filters.get("date_from")||"");setDateTo(filters.get("date_to")||"");
     setFilterAccountId(Number(filters.get("account_id"))||undefined);
     setFilterDepartmentId(Number(filters.get("department_id"))||undefined);
@@ -151,11 +158,12 @@ export default function JournalListPage() {
     params.set("business_unit_id", filterUnitId ? String(filterUnitId) : "all");
     params.set("location_id", filterLocationId ? String(filterLocationId) : "all");
     params.set("page", String(page));
+    params.set("view", view);
     params.set("page_size", String(pageSize));
     params.set("more_filters", showFilters ? "1" : "0");
     try { window.sessionStorage.setItem(workspaceFiltersKey, params.toString()); } catch { /* storage unavailable */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeReady, search, status, filterUnitId, filterLocationId, filterSupplierId, dateFrom, dateTo, filterAccountId, filterDepartmentId, referenceType, balanceState, differenceAmount, page, pageSize, showFilters]);
+  }, [scopeReady, search, status, filterUnitId, filterLocationId, filterSupplierId, dateFrom, dateTo, filterAccountId, filterDepartmentId, referenceType, balanceState, differenceAmount, page, pageSize, showFilters, view]);
   useEffect(() => { setSelected([]); }, [page,pageSize,search,status,filterUnitId,filterLocationId,filterSupplierId,dateFrom,dateTo,filterAccountId,filterDepartmentId,referenceType,balanceState,differenceAmount]);
   useEffect(() => window.localStorage.setItem("journal-page-size", String(pageSize)), [pageSize]);
   useEffect(() => { if (open && !businessUnitId && businessUnits.data?.length === 1) setBusinessUnitId(businessUnits.data[0].id); }, [open, businessUnitId, businessUnits.data]);
@@ -173,6 +181,8 @@ export default function JournalListPage() {
     filters.set("location_id", filterLocationId ? String(filterLocationId) : "all");
     filters.set("register_query", urlFilters.toString());
     filters.set("page", String(page));
+    filters.set("page_size", String(pageSize));
+    filters.set("view", view);
     filters.set("more_filters", showFilters ? "1" : "0");
     try {
       window.sessionStorage.setItem(registerReturnKey, filters.toString());
@@ -197,7 +207,10 @@ export default function JournalListPage() {
   const valid = Boolean(documentNumber.trim() && businessUnitId && locationId && validLines.length >= 1 && postingDate && (!departmentId || departments.data?.some(department => department.id === departmentId)));
   const changeBusinessUnit = (value?: number) => { setBusinessUnitId(value); setDepartmentId(undefined); setLocationId(undefined); };
   const createJournalEntry = () => { if (!locationId) return toast.error("Select a work location."); save.mutate(); };
-  const visibleRows: any[] = useMemo(() => q.data?.items ?? [], [q.data?.items]);
+  const visibleRows: Journal[] = useMemo(() => q.data?.items ?? [], [q.data?.items]);
+  const previewJournal = visibleRows.find((row) => row.id === previewId);
+  const pageLineCount = visibleRows.reduce((count, row) => count + (row.lines?.length ?? 0), 0);
+  const unitNames = useMemo(() => new Map(scope.data?.units.map(({ id, name }) => [id, name])), [scope.data?.units]);
   const visibleTotals = useMemo(() => visibleRows.reduce((sum, row) => ({ debit: sum.debit + Number(row.total_debit || 0), credit: sum.credit + Number(row.total_credit || 0) }), { debit: 0, credit: 0 }), [visibleRows]);
   const filteredJournalTotals = q.data?.summary?.total_debit != null && q.data?.summary?.total_credit != null
     ? { debit: Number(q.data.summary.total_debit), credit: Number(q.data.summary.total_credit) }
@@ -242,7 +255,7 @@ export default function JournalListPage() {
     referenceType && `Source: ${referenceType.replaceAll("_", " ")}`,
     filterUnitId && `Unit: ${scope.data?.units.find(unit => unit.id === filterUnitId)?.name ?? filterUnitId}`,
     filterLocationId && `Location: ${filterLocationOptions.find(item => item.id === filterLocationId)?.label ?? filterLocationId}`,
-    filterAccountId && `Account: ${filterAccountId}`,
+    filterAccountId && `Account: ${filterAccounts.data?.find(account => account.id === filterAccountId)?.account_code ?? filterAccountId}`,
     filterDepartmentId && `Department: ${filterDepartmentId}`,
     filterSupplierId && `Supplier: ${filterSupplierId}`,
     balanceState !== "ALL" && `Balance: ${balanceState}`,
@@ -260,8 +273,23 @@ export default function JournalListPage() {
     }
   };
 
+  const resultTotals = <>
+      <span><strong>{(q.data?.total_items ?? 0).toLocaleString("id-ID")}</strong> journals</span>
+      <span title={`This page: ${formatAmount(visibleTotals.debit)}`}>Debit <strong>{filteredJournalTotals ? formatAmount(filteredJournalTotals.debit) : "—"}</strong></span>
+      <span title={`This page: ${formatAmount(visibleTotals.credit)}`}>Credit <strong>{filteredJournalTotals ? formatAmount(filteredJournalTotals.credit) : "—"}</strong></span>
+      <span className={hasDifference ? "text-red-700" : ""}>Diff <strong>{filteredDifference === null ? "—" : formatAmount(filteredDifference)}</strong>{hasDifference && <AlertTriangle className="ml-1 inline text-red-600" size={12}/>}</span>
+      {hasDifference && <button type="button" className="font-semibold text-red-700 underline underline-offset-2" onClick={() => { setBalanceState("UNBALANCED"); setShowFilters(true); setPage(1); }}>Review unbalanced</button>}
+  </>;
+
   return <DataWorkspace area="Accounting" className="journal-register-workspace data-first">
     <div className="df-toolbar print:hidden" aria-label="Journal register toolbar">
+      <select aria-label="Journal view" className="df-field" value={view} onChange={(event) => {
+        setView(event.target.value === "lines" ? "lines" : "register");
+        setSelected([]);
+      }}>
+        <option value="register">Journal Register</option>
+        <option value="lines">Journal Lines</option>
+      </select>
       <input className="df-search" placeholder="Journal no., document, or description" aria-label="Find a journal" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
       <input type="month" aria-label="Journal period" className="df-field" value={selectedMonth} onChange={e => changeMonth(e.target.value)} />
       <select aria-label="Journal status" className="df-field" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">All statuses</option><option value="DRAFT">Draft</option><option value="POSTED">Posted</option><option value="VOID">Void</option></select>
@@ -293,14 +321,24 @@ export default function JournalListPage() {
         <SearchableSelect label="Supplier" value={filterSupplierId} disabled={filterSuppliers.isLoading} placeholder={filterSuppliers.isLoading ? "Loading suppliers..." : "Type supplier code or name..."} options={filterSupplierOptions} onChange={(id) => { setFilterSupplierId(id); setPage(1); }} />
       </div>
     </Card>}
+    {showLines && <div className="df-statusbar print:hidden" aria-label="Journal Lines totals">
+      {resultTotals}
+      {!q.isLoading && !q.isError && <span><strong>{pageLineCount.toLocaleString("id-ID")}</strong> lines on this page</span>}
+      {filterAccountId && <span title="The account filter selects journals containing that account. Every line of a matching journal is shown.">All lines of matching journals</span>}
+      <span className="df-spacer" />
+      <span>IDR</span>
+    </div>}
     <Card className="workspace-data overflow-hidden p-0">
-      {canBulkManage && selectedRows.length > 0 && <div role="toolbar" aria-label="Selected journal actions" className="df-chips border-b border-emerald-200 bg-emerald-50 px-2 py-1 print:hidden">
+      {!showLines && canBulkManage && selectedRows.length > 0 && <div role="toolbar" aria-label="Selected journal actions" className="df-chips border-b border-emerald-200 bg-emerald-50 px-2 py-1 print:hidden">
         <span className="font-semibold text-emerald-900">{selectedRows.length} selected</span>
         <Button size="sm" disabled={bulkLifecycle.isPending || bulkCandidates("post").length === 0} loading={bulkLifecycle.isPending} onClick={() => runBulk("post")}>Post ({bulkCandidates("post").length})</Button>
         <Button size="sm" variant="outline" disabled={bulkLifecycle.isPending || bulkCandidates("unpost").length === 0} loading={bulkLifecycle.isPending} onClick={() => runBulk("unpost")}>Unpost ({bulkCandidates("unpost").length})</Button>
         <button type="button" className="ml-auto font-medium text-emerald-800 hover:underline" onClick={() => setSelected([])}>Clear</button>
       </div>}
-      <JournalRegisterTable
+      {showLines ? (
+        <JournalLinesTable journals={visibleRows} loading={(!scopeReady && !scope.isError) || q.isLoading} error={scope.isError || q.isError} unitNames={unitNames}
+          onView={(journal, trigger) => { previewTrigger.current = trigger; setPreviewId(journal.id); }} />
+      ) : <JournalRegisterTable
         rows={visibleRows} loading={q.isLoading} error={q.isError} selectedIds={selected}
         allPageSelected={allVisibleSelected} onTogglePage={toggleAllVisible}
         onToggleRow={(id) => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])}
@@ -309,16 +347,12 @@ export default function JournalListPage() {
         onUnpost={(id) => lifecycle.mutate({ id, action: "unpost" })}
         onVoidPayment={(row) => { if (window.confirm(`Void payment ${row.reference_number} and its draft journal ${row.journal_number}? This releases the invoice reservation and keeps both records as VOID.`)) voidSourcePayment.mutate(row.reference_id); }}
         actionPending={copy.isPending || lifecycle.isPending || voidSourcePayment.isPending}
-      />
+      />}
     </Card>
-    <div className="df-statusbar print:hidden" aria-label="Journal register status">
-      <span><strong>{(q.data?.total_items ?? 0).toLocaleString("id-ID")}</strong> journals</span>
-      <span title={`This page: ${formatAmount(visibleTotals.debit)}`}>Debit <strong>{filteredJournalTotals ? formatAmount(filteredJournalTotals.debit) : "—"}</strong></span>
-      <span title={`This page: ${formatAmount(visibleTotals.credit)}`}>Credit <strong>{filteredJournalTotals ? formatAmount(filteredJournalTotals.credit) : "—"}</strong></span>
-      <span className={hasDifference ? "text-red-700" : ""}>Diff <strong>{filteredDifference === null ? "—" : formatAmount(filteredDifference)}</strong>{hasDifference && <AlertTriangle className="ml-1 inline text-red-600" size={12}/>}</span>
-      {hasDifference && <button type="button" className="font-semibold text-red-700 underline underline-offset-2" onClick={() => { setBalanceState("UNBALANCED"); setShowFilters(true); setPage(1); }}>Review unbalanced</button>}
+    <div className="df-statusbar print:hidden" aria-label={showLines ? "Journal Lines pagination" : "Journal register status"}>
+      {!showLines && resultTotals}
       <span className="df-spacer" />
-      <label>Rows <select className="ml-1 rounded border border-slate-300 bg-white px-1" value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }}><option value={50}>50</option><option value={100}>100</option></select></label>
+      <label>{showLines ? "Journals per page" : "Rows"} <select className="ml-1 rounded border border-slate-300 bg-white px-1" value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }}><option value={50}>50</option><option value={100}>100</option></select></label>
       <span>Page {page} / {Math.max(q.data?.total_pages ?? 0, 1)}</span>
       <Button size="sm" variant="outline" disabled={!q.data?.has_previous} onClick={() => setPage(page - 1)}>‹</Button>
       <Button size="sm" variant="outline" disabled={!q.data?.has_next} onClick={() => setPage(page + 1)}>›</Button>
@@ -326,6 +360,12 @@ export default function JournalListPage() {
 
     <JournalBulkImportDialog open={bulkImportOpen} onOpenChange={setBulkImportOpen} onImported={refreshFinance} />
 
+    {showLines && previewJournal && (
+      <JournalLinesPreview journal={previewJournal} onOpenJournal={openJournal} onClose={() => {
+        setPreviewId(undefined);
+        window.requestAnimationFrame(() => previewTrigger.current?.focus());
+      }} />
+    )}
     <Dialog open={open} onOpenChange={next => { if (!save.isPending) setOpen(next); }}><DialogContent className="max-w-6xl max-h-[92vh]"><DialogHeader className="py-3"><DialogTitle>{copiedFromId ? "Copy Journal Entry" : "Create Journal Entry"}</DialogTitle></DialogHeader><DialogBody className="space-y-3 overflow-y-auto py-3">
       <div className="grid gap-x-3 gap-y-2 md:grid-cols-3">
         <label className="text-sm font-medium">Posting Date<Input className="mt-1" type="date" data-accounting-date="true" value={postingDate} onChange={(e) => setPostingDate(e.target.value)} /></label>
