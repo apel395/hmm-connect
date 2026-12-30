@@ -1,5 +1,6 @@
 import { collectAllPages, excelDate, numberOrBlank, writeExcelWorkbook } from "@/utils/excelWorkbook";
 import { listJournals, type Journal } from "./api";
+import { orderedJournalLines } from "./journalLines";
 
 export async function exportJournalRegisterXlsx(filters: Record<string, unknown>) {
   const rows = await collectAllPages<Journal>(async (page) => {
@@ -33,7 +34,7 @@ export async function exportJournalRegisterXlsx(filters: Record<string, unknown>
     if (!Array.isArray(journal.lines)) {
       throw new Error(`Journal lines are unavailable for ${journal.journal_number}.`);
     }
-    return [...journal.lines].sort((a, b) => (a.line_number ?? 0) - (b.line_number ?? 0)).map((line) => [
+    return orderedJournalLines(journal).map((line) => [
       journal.journal_number,
       excelDate(journal.journal_date),
       journal.reference_number ?? "",

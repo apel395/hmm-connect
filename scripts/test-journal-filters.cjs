@@ -34,7 +34,7 @@ async function run(){
  b.onResolve({filter:/^(@\/|sonner$|lucide-react$|@radix-ui\/react-dropdown-menu$|\.\/JournalBulkImportDialog$)/},a=>({path:a.path,namespace:'mock'}));
  b.onLoad({filter:/.*/,namespace:'mock'},a=>{
  let contents;
- if(a.path==='./api')contents=`export const getJournalScope=async()=>({units:[{id:1,name:'Hotel'}],locations:[{id:8,name:'Hotel',business_unit_id:1}],default_business_unit_id:null,default_location_id:null,location_locked:false});export const listJournals=async p=>{globalThis.__journalRequests.push(p);return {items:[{id:1,journal_number:'DIFF-45000',journal_date:'2026-01-02',reference_type:'MANUAL',business_unit_name:'Hotel',location_name:'Rumin',department_name:'Operasional',created_by_name:'Finance',total_debit:1,total_credit:45001,difference:-45000,status:'POSTED',allowed_actions:{can_unpost:true}}],summary:{total_debit:1,total_credit:45001},reference_types:['MANUAL'],total_items:1,total_pages:1}};export const bulkJournalAction=async(ids,action)=>{globalThis.__journalBulkActions.push({ids,action});return {processed:ids.length,status:'DRAFT'};},createJournal=async()=>{},journalAction=async()=>{},getJournalCopyTemplate=async()=>{};`;
+ if(a.path==='./api')contents=`export const getJournalScope=async()=>({units:[{id:1,name:'Hotel'}],locations:[{id:8,name:'Hotel',business_unit_id:1}],default_business_unit_id:null,default_location_id:null,location_locked:false});export const listJournals=async p=>{globalThis.__journalRequests.push(p);return {items:[{id:1,journal_number:'DIFF-45000',journal_date:'2026-01-02',reference_type:'MANUAL',business_unit_name:'Hotel',location_name:'Rumin',department_name:'Operasional',created_by_name:'Finance',total_debit:1,total_credit:45001,difference:-45000,status:'POSTED',allowed_actions:{can_unpost:true},lines:[{id:2,line_number:2,account_code:'200',account_name:'Counterpart',debit:0,credit:45001},{id:1,line_number:1,account_code:'100',account_name:'Cash',debit:1,credit:0}]}],summary:{total_debit:1,total_credit:45001},reference_types:['MANUAL'],total_items:1,total_pages:1}};export const bulkJournalAction=async(ids,action)=>{globalThis.__journalBulkActions.push({ids,action});return {processed:ids.length,status:'DRAFT'};},createJournal=async()=>{},journalAction=async()=>{},getJournalCopyTemplate=async()=>{};`;
  else if(a.path.includes('organization/api'))contents="export const filterBusinessUnits=async()=>[],listDepartments=async()=>[{id:3,name:'Accounting'}],listLocations=async()=>[];";
  else if(a.path.includes('chart-of-accounts'))contents="export const getAllAccountLookup=async()=>[{id:55,account_code:'100',account_name:'Cash'}];";
  else if(a.path.includes('suppliers/api'))contents="export const supplierApi={lookup:async()=>[]};";
@@ -53,8 +53,8 @@ async function run(){
  else if(a.path.includes('ReportActions'))contents="import React from 'react';export const ExportButton=p=>React.createElement('button',p,p.label||'Excel');";
  else if(a.path.includes('excelWorkbook'))contents="export const collectAllPages=async p=>[],excelDate=()=>null,numberOrBlank=()=>null,writeExcelWorkbook=()=>{};";
  else if(a.path.includes('WorkspaceFullscreenButton'))contents="import React from 'react';export default ()=>React.createElement('button',{type:'button','aria-label':'Fullscreen table view'});";
- else if(a.path.includes('/Table'))contents="import React from 'react';const C=p=>React.createElement('cell',p,p.children);export const Table=C,TBody=C,TD=C,TH=C,THead=C,TR=C,TableCellStack=C;";
- else if(a.path.includes('/Dialog'))contents="import React from 'react';const C=p=>React.createElement('div',null,p.children);export const DialogBody=C,DialogContent=C,DialogFooter=C,DialogHeader=C,DialogTitle=C;export default p=>p.open?React.createElement(C,p):null;";
+ else if(a.path.includes('/Table'))contents="import React from 'react';const C=p=>React.createElement('cell',p,p.children);export const Table=C,TBody=C,TD=C,TFoot=C,TH=C,THead=C,TR=C,TableCellStack=C;";
+ else if(a.path.includes('/Dialog'))contents="import React from 'react';const C=p=>React.createElement('div',null,p.children);export const DialogBody=C,DialogContent=C,DialogDescription=C,DialogFooter=C,DialogHeader=C,DialogTitle=C;export default p=>p.open?React.createElement(C,p):null;";
  else if(a.path.includes('/Button'))contents="import React from 'react';export default p=>React.createElement('button',p,p.children);";
  else if(a.path==='./JournalBulkImportDialog')contents="export default ()=>null;";
  else contents="import React from 'react';export default p=>React.createElement('div',p,p.children);";
@@ -89,6 +89,17 @@ async function run(){
  assert.ok(unpostSelected,'Unpost selected appears after row selection');
  await renderer.act(async()=>unpostSelected.props.onClick());
  assert.deepEqual(global.__journalBulkActions,[{ids:[1],action:'unpost'}]);
+ const journalView=view.root.findByProps({'aria-label':'Journal view'});
+ await renderer.act(async()=>journalView.props.onChange({target:{value:'lines'}}));
+ assert.equal(last().account_id,55,'Switching view retains the selected account');
+ assert.equal(bulkButtons().length,0,'Bulk register actions are unavailable in Journal Lines');
+ const lineTable=view.root.findAllByProps({'aria-label':'Journal lines'}).at(-1);
+ const codes=lineTable.findAllByType('cell').flatMap(node=>node.children).filter(value=>value==='100'||value==='200');
+ assert.deepEqual(codes,['100','200'],'Line order and counterpart survive the account filter');
+ const journalLink=lineTable.findAllByType('button').find(node=>node.children.includes('DIFF-45000'));
+ await renderer.act(async()=>journalLink.props.onClick({currentTarget:null}));
+ assert.ok(view.root.findAllByProps({'aria-label':'Full journal entry'}).length);
+ assert.ok(view.root.findAllByType('button').some(node=>node.children.includes('Open original journal')));
  await renderer.act(async()=>view.unmount());client.clear();
  console.log('Journal filters PASS: scope, month range, single-line journal columns and dimensions, imbalance, print parameters, selected-only bulk unpost.');
 }
